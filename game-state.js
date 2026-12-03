@@ -1,0 +1,147 @@
+import { CANVAS_HEIGHT, CANVAS_WIDTH, OPPONENT_KEYS } from './game-data.js';
+
+export const canvas = document.getElementById('gameCanvas');
+export const ctx = canvas.getContext('2d', { alpha: false });
+
+// ============================================================================
+// 0. AUTO-FIT 16:9 VIEWPORT & FAST TEXT HELPER
+// ============================================================================
+
+function fitCanvasToWindow() {
+  document.documentElement.style.margin = '0';
+  document.documentElement.style.padding = '0';
+  document.documentElement.style.width = '100%';
+  document.documentElement.style.height = '100%';
+  document.documentElement.style.overflow = 'hidden';
+  document.documentElement.style.backgroundColor = '#000';
+
+  document.body.style.margin = '0';
+  document.body.style.padding = '0';
+  document.body.style.width = '100vw';
+  document.body.style.height = '100vh';
+  document.body.style.overflow = 'hidden';
+  document.body.style.display = 'flex';
+  document.body.style.alignItems = 'center';
+  document.body.style.justifyContent = 'center';
+  document.body.style.backgroundColor = '#000';
+
+  canvas.width = CANVAS_WIDTH;
+  canvas.height = CANVAS_HEIGHT;
+  canvas.style.display = 'block';
+  canvas.style.width = '100vw';
+  canvas.style.height = '100vh';
+  canvas.style.objectFit = 'contain';
+  canvas.style.touchAction = 'none';
+}
+
+fitCanvasToWindow();
+window.addEventListener('resize', fitCanvasToWindow);
+
+export function drawShadowText(text, x, y, fill = '#FFFFFF', shadowOffset = 2) {
+  ctx.fillStyle = '#000000';
+  ctx.fillText(text, x + shadowOffset, y + shadowOffset);
+  ctx.fillStyle = fill;
+  ctx.fillText(text, x, y);
+}
+
+// ============================================================================
+// 1. PERSISTENT PREFS & IN-MEMORY CACHED HIGH SCORES
+// ============================================================================
+
+const DEFAULT_PREFS = {
+  layout: 'vslice',
+  downscroll: true,
+  showOpponentNotes: true,
+  ghostTapping: true,
+  opponentId: 'auto',
+  noteOffset: 0,
+  comboOffset: [0, 0, 0, 0],
+  keybinds: ['KeyA', 'KeyS', 'KeyW', 'KeyD'],
+};
+
+export function isPlayerDownscroll(prefs) {
+  return prefs.layout === 'vslice' ? true : Boolean(prefs.downscroll);
+}
+
+export function loadPrefs() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('multifunk_prefs'));
+    if (!saved) {
+      return {
+        ...DEFAULT_PREFS,
+        comboOffset: [...DEFAULT_PREFS.comboOffset],
+        keybinds: [...DEFAULT_PREFS.keybinds],
+      };
+    }
+    const layout = ['vslice', 'middlescroll', 'classic'].includes(saved.layout)
+      ? saved.layout
+      : 'vslice';
+    const validOpps = ['auto', ...OPPONENT_KEYS];
+    return {
+      layout,
+      downscroll: layout === 'vslice' ? true : Boolean(saved.downscroll),
+      showOpponentNotes: saved.showOpponentNotes !== undefined ? Boolean(saved.showOpponentNotes) : true,
+      ghostTapping: saved.ghostTapping !== undefined ? Boolean(saved.ghostTapping) : true,
+      opponentId: validOpps.includes(saved.opponentId) ? saved.opponentId : 'auto',
+      noteOffset: typeof saved.noteOffset === 'number' ? Math.max(-500, Math.min(500, saved.noteOffset)) : 0,
+      comboOffset: Array.isArray(saved.comboOffset) && saved.comboOffset.length === 4
+        ? saved.comboOffset.map(Number)
+        : [0, 0, 0, 0],
+      keybinds: Array.isArray(saved.keybinds) && saved.keybinds.length === 4
+        ? saved.keybinds
+        : [...DEFAULT_PREFS.keybinds],
+    };
+  } catch {
+    return {
+      ...DEFAULT_PREFS,
+      comboOffset: [...DEFAULT_PREFS.comboOffset],
+      keybinds: [...DEFAULT_PREFS.keybinds],
+    };
+  }
+}
+
+export function savePrefs(prefs) {
+  if (prefs.layout === 'vslice') prefs.downscroll = true;
+  localStorage.setItem('multifunk_prefs', JSON.stringify(prefs));
+}
+
+function readScoresFromDisk() {
+  try {
+    return JSON.parse(localStorage.getItem('multifunk_scores')) || {};
+  } catch {
+    return {};
+  }
+}
+
+export let cachedScores = readScoresFromDisk();
+
+export function saveSongScore(songId, diff, score, accuracy, charTag = 'bf') {
+  const key = charTag === 'pico' ? `${songId}_${diff}_pico` : `${songId}_${diff}`;
+  const prev = cachedScores[key] || { score: 0, accuracy: 0 };
+  if (score > prev.score || accuracy > prev.accuracy) {
+    cachedScores[key] = {
+      score: Math.max(score, prev.score),
+      accuracy: Math.max(accuracy, prev.accuracy),
+    };
+    try {
+      localStorage.setItem('multifunk_scores', JSON.stringify(cachedScores));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+}
+
+export function formatKeyCode(code) {
+  if (code.startsWith('Key')) return code.slice(3);
+  if (code.startsWith('Digit')) return code.slice(5);
+  const map = {
+    ArrowLeft: 'LEFT',
+    ArrowDown: 'DOWN',
+    ArrowUp: 'UP',
+    ArrowRight: 'RIGHT',
+    Space: 'SPACE',
+    ShiftLeft: 'L-SHIFT',
+    ShiftRight: 'R-SHIFT',
+  };
+  return map[code] || code.toUpperCase();
+}

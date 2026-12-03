@@ -1,0 +1,78 @@
+{
+  "rules": {
+    ".read": "auth != null",
+    "lobbies": {
+      "$lobbyId": {
+        ".write": "auth != null && ((!data.exists() && newData.exists() && newData.child('hostUid').val() == auth.uid && newData.child('players').hasChild(auth.uid)) || (data.exists() && !newData.exists() && (data.child('hostUid').val() == auth.uid || !data.child('players').hasChildren())))",
+        ".validate": "!newData.exists() || newData.hasChildren(['hostUid', 'createdAt', 'songId', 'hostSide', 'players'])",
+        "hostUid": {
+          ".validate": "newData.isString()"
+        },
+        "createdAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "songId": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 64"
+        },
+        "diffName": {
+          ".validate": "newData.val() == 'easy' || newData.val() == 'normal' || newData.val() == 'hard' || newData.val() == 'erect' || newData.val() == 'nightmare'"
+        },
+        "hostSide": {
+          ".validate": "newData.val() == 'player' || newData.val() == 'opponent'"
+        },
+        "startRequested": {
+          ".write": "auth != null && auth.uid == root.child('lobbies').child($lobbyId).child('hostUid').val() && !data.exists() && newData.val() == true",
+          ".validate": "newData.isBoolean()"
+        },
+        "startAt": {
+          ".write": "auth != null && auth.uid == root.child('lobbies').child($lobbyId).child('hostUid').val() && !data.exists() && newData.isNumber()",
+          ".validate": "newData.isNumber()"
+        },
+        "players": {
+          "$uid": {
+            ".write": "auth != null && auth.uid == $uid && root.child('lobbies').child($lobbyId).child('hostUid').exists()",
+            ".validate": "!newData.exists() || (auth != null && auth.uid == $uid && newData.hasChildren(['username', 'skin', 'joinedAt']) && newData.child('username').isString() && newData.child('username').val().length > 0 && newData.child('username').val().length <= 20 && newData.child('joinedAt').isNumber() && (newData.child('skin').val() == 'boyfriend' || newData.child('skin').val() == 'bf-christmas' || newData.child('skin').val() == 'bf-car' || newData.child('skin').val() == 'bf-pixel'))",
+            "ready": {
+              ".validate": "newData.isBoolean()"
+            },
+            "username": {
+              ".validate": "newData.isString()"
+            },
+            "skin": {
+              ".validate": "newData.val() == 'boyfriend' || newData.val() == 'bf-christmas' || newData.val() == 'bf-car' || newData.val() == 'bf-pixel'"
+            },
+            "joinedAt": {
+              ".validate": "newData.isNumber()"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "events": {
+          "$uid": {
+            ".write": "auth != null && auth.uid == $uid && root.child('lobbies').child($lobbyId).exists() && (root.child('lobbies').child($lobbyId).child('players').child($uid).exists() || !newData.exists())",
+            "$eventId": {
+              ".validate": "newData.hasChildren(['noteIndex', 'dir', 'sentAt']) && newData.child('noteIndex').isNumber() && newData.child('noteIndex').val() >= 0 && newData.child('dir').isNumber() && newData.child('dir').val() >= 0 && newData.child('dir').val() <= 3 && newData.child('sentAt').isNumber()",
+              "noteIndex": {
+                ".validate": "newData.isNumber()"
+              },
+              "dir": {
+                ".validate": "newData.isNumber()"
+              },
+              "sentAt": {
+                ".validate": "newData.isNumber()"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,330 @@
+// ============================================================================
+// 2. ASSET LOADERS, GPU TEXTURE PRE-WARMER & ANIMATE TEXTUREATLAS
+// ============================================================================
+
+export async function loadCustomFont(familyName, url) {
+  try {
+    const face = new FontFace(familyName, `url(${url})`);
+    const loaded = await face.load();
+    document.fonts.add(loaded);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadImage(src, fallbackSrc = null) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => {
+      if (fallbackSrc) {
+        const fb = new Image();
+        fb.onload = () => resolve(fb);
+        fb.onerror = () => reject(new Error(`Failed to load image: ${src}`));
+        fb.src = fallbackSrc;
+      } else {
+        reject(new Error(`Failed to load image: ${src}`));
+      }
+    };
+    img.src = src;
+  });
+}
+
+export function loadOptionalImage(src) {
+  return loadImage(src).catch(() => null);
+}
+
+export async function loadJSON(src) {
+  const res = await fetch(src);
+  if (!res.ok) throw new Error(`Failed to load JSON: ${src}`);
+  return res.json();
+}
+
+export async function loadOptionalJSON(src) {
+  try {
+    const res = await fetch(src);
+    if (!res.ok) return null;
+    const text = await res.text();
+    return JSON.parse(text.replace(/^\uFEFF/, ''));
+  } catch {
+    return null;
+  }
+}
+
+const audioBufferCache = new Map();
+
+export async function loadAudioBuffer(audioCtx, src) {
+  if (audioBufferCache.has(src)) return audioBufferCache.get(src);
+  try {
+    const res = await fetch(src);
+    if (!res.ok) {
+      audioBufferCache.set(src, null);
+      return null;
+    }
+    const arrayBuf = await res.arrayBuffer();
+    if (arrayBuf.byteLength < 64) {
+      audioBufferCache.set(src, null);
+      return null;
+    }
+    const decoded = await audioCtx.decodeAudioData(arrayBuf);
+    audioBufferCache.set(src, decoded);
+    return decoded;
+  } catch {
+    audioBufferCache.set(src, null);
+    return null;
+  }
+}
+
+export async function loadFirstAudioBuffer(audioCtx, urls) {
+  for (const url of urls) {
+    const buf = await loadAudioBuffer(audioCtx, url);
+    if (buf) return buf;
+  }
+  return null;
+}
+
+const warmupCanvas = document.createElement('canvas');
+warmupCanvas.width = 16;
+warmupCanvas.height = 16;
+const warmupCtx = warmupCanvas.getContext('2d');
+
+export async function prewarmImages(images) {
+  for (const img of images) {
+    if (!img) continue;
+    try {
+      if (typeof img.decode === 'function') await img.decode();
+    } catch {
+      // Ignore decode rejection if already decoded
+    }
+    try {
+      warmupCtx.drawImage(img, 0, 0, 4, 4, 0, 0, 4, 4);
+    } catch {
+      // Ignore
+    }
+  }
+}
+
+export async function loadSparrowAtlas(xmlUrl, imageUrl, fallbackXmlUrl = null, fallbackImageUrl = null) {
+  let usedFallback = false;
+  let xmlRes = await fetch(xmlUrl);
+  if (!xmlRes.ok && fallbackXmlUrl) {
+    xmlRes = await fetch(fallbackXmlUrl);
+    usedFallback = true;
+  }
+  if (!xmlRes.ok) throw new Error(`Failed to load Sparrow XML: ${xmlUrl}`);
+
+  const targetImgUrl = usedFallback && fallbackImageUrl ? fallbackImageUrl : imageUrl;
+  const [xmlText, image] = await Promise.all([
+    xmlRes.text(),
+    loadImage(targetImgUrl, fallbackImageUrl),
+  ]);
+
+  const parser = new DOMParser();
+  const xmlDoc = parser.parseFromString(xmlText, 'application/xml');
+  const subTextures = xmlDoc.querySelectorAll('SubTexture');
+  if (!subTextures || subTextures.length === 0) {
+    throw new Error(`No SubTextures found in: ${xmlUrl}`);
+  }
+
+  const frames = [];
+  subTextures.forEach((node) => {
+    const name = node.getAttribute('name');
+    const x = parseInt(node.getAttribute('x'), 10);
+    const y = parseInt(node.getAttribute('y'), 10);
+    const width = parseInt(node.getAttribute('width'), 10);
+    const height = parseInt(node.getAttribute('height'), 10);
+
+    const frameX = node.hasAttribute('frameX') ? parseInt(node.getAttribute('frameX'), 10) : 0;
+    const frameY = node.hasAttribute('frameY') ? parseInt(node.getAttribute('frameY'), 10) : 0;
+    const frameWidth = node.hasAttribute('frameWidth') ? parseInt(node.getAttribute('frameWidth'), 10) : width;
+    const frameHeight = node.hasAttribute('frameHeight') ? parseInt(node.getAttribute('frameHeight'), 10) : height;
+
+    frames.push({
+      name,
+      x,
+      y,
+      width,
+      height,
+      frameX,
+      frameY,
+      frameWidth,
+      frameHeight,
+      baked: null,
+    });
+  });
+
+  return {
+    image,
+    frames,
+    usedFallback,
+    cache: new Map(),
+    useTrimmedCache: image.width >= 2048 || image.height >= 2048,
+  };
+}
+
+export async function loadPackerAtlas(txtUrl, imageUrl) {
+  const [txtRes, image] = await Promise.all([
+    fetch(txtUrl),
+    loadImage(imageUrl),
+  ]);
+  if (!txtRes.ok) throw new Error(`Failed to load Packer TXT: ${txtUrl}`);
+  const text = await txtRes.text();
+  const frames = [];
+
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || !line.includes('=')) continue;
+    const [rawName, rawRect] = line.split('=');
+    const name = rawName.trim();
+    const nums = rawRect.trim().split(/\s+/).map(Number);
+    if (nums.length >= 4) {
+      const [x, y, width, height] = nums;
+      const frameX = nums.length >= 6 ? nums[4] : 0;
+      const frameY = nums.length >= 6 ? nums[5] : 0;
+      const frameWidth = nums.length >= 8 ? nums[6] : width;
+      const frameHeight = nums.length >= 8 ? nums[7] : height;
+      frames.push({
+        name,
+        x,
+        y,
+        width,
+        height,
+        frameX,
+        frameY,
+        frameWidth,
+        frameHeight,
+        baked: null,
+      });
+    }
+  }
+
+  return {
+    image,
+    frames,
+    usedFallback: false,
+    cache: new Map(),
+    useTrimmedCache: image.width >= 2048 || image.height >= 2048,
+  };
+}
+
+export async function loadOptionalSparrowAtlas(xmlUrl, imageUrl) {
+  try {
+    return await loadSparrowAtlas(xmlUrl, imageUrl);
+  } catch {
+    return null;
+  }
+}
+
+export function getAtlasAnimFrames(atlas, prefix) {
+  if (!atlas) return [];
+  if (!atlas.cache) atlas.cache = new Map();
+  const key = prefix.toLowerCase();
+  if (atlas.cache.has(key)) return atlas.cache.get(key);
+
+  const matched = atlas.frames
+    .filter((f) => f.name.toLowerCase().startsWith(key))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  atlas.cache.set(key, matched);
+  return matched;
+}
+
+export function getAtlasAnimFramesMulti(atlas, prefixes) {
+  if (!atlas) return [];
+  for (const p of prefixes) {
+    const matched = getAtlasAnimFrames(atlas, p);
+    if (matched.length > 0) return matched;
+  }
+  return [];
+}
+
+export function getTrimmedFrameCanvas(atlas, frame) {
+  if (frame.baked) return frame.baked;
+  const off = document.createElement('canvas');
+  off.width = Math.max(1, frame.width);
+  off.height = Math.max(1, frame.height);
+  const octx = off.getContext('2d');
+  octx.drawImage(atlas.image, frame.x, frame.y, frame.width, frame.height, 0, 0, frame.width, frame.height);
+  frame.baked = off;
+  return off;
+}
+
+export function drawSparrowFrame(ctx, atlas, frame, x, y, options = {}) {
+  if (!atlas || !frame) return;
+  const {
+    scale = 1,
+    flipX = false,
+    center = false,
+    alpha = 1,
+    overrideCanvas = null,
+    pixelArt = false,
+  } = options;
+
+  let srcImg = overrideCanvas;
+  let sx = 0;
+  let sy = 0;
+
+  if (!srcImg) {
+    if (atlas.useTrimmedCache) {
+      srcImg = getTrimmedFrameCanvas(atlas, frame);
+    } else {
+      srcImg = atlas.image;
+      sx = frame.x;
+      sy = frame.y;
+    }
+  }
+
+  const fullW = frame.frameWidth * scale;
+  const fullH = frame.frameHeight * scale;
+  const baseX = center ? x - fullW / 2 : x;
+  const baseY = center ? y - fullH / 2 : y;
+
+  if (!flipX && alpha === 1 && !pixelArt) {
+    ctx.drawImage(
+      srcImg,
+      sx,
+      sy,
+      frame.width,
+      frame.height,
+      baseX - frame.frameX * scale,
+      baseY - frame.frameY * scale,
+      frame.width * scale,
+      frame.height * scale
+    );
+    return;
+  }
+
+  ctx.save();
+  if (pixelArt) ctx.imageSmoothingEnabled = false;
+  if (alpha !== 1) ctx.globalAlpha = alpha;
+
+  if (flipX) {
+    ctx.translate(baseX + fullW, baseY);
+    ctx.scale(-1, 1);
+    ctx.drawImage(
+      srcImg,
+      sx,
+      sy,
+      frame.width,
+      frame.height,
+      -frame.frameX * scale,
+      -frame.frameY * scale,
+      frame.width * scale,
+      frame.height * scale
+    );
+  } else {
+    ctx.drawImage(
+      srcImg,
+      sx,
+      sy,
+      frame.width,
+      frame.height,
+      baseX - frame.frameX * scale,
+      baseY - frame.frameY * scale,
+      frame.width * scale,
+      frame.height * scale
+    );
+  }
+
+  ctx.restore();
+}
