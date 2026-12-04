@@ -9,6 +9,7 @@ import {
 } from './game-data.js';
 import {
   cachedScores,
+  activeChartState,
   canvas,
   ctx,
   drawShadowText,
@@ -17,6 +18,7 @@ import {
   loadPrefs,
   savePrefs,
   saveSongScore,
+  resetActiveChartEvents,
 } from './game-state.js';
 import {
   drawSparrowFrame,
@@ -28,16 +30,20 @@ import {
   loadImage,
   loadJSON,
   loadOptionalImage,
+  loadOptionalChartJSON,
   loadOptionalJSON,
   loadOptionalSparrowAtlas,
   loadPackerAtlas,
   loadSparrowAtlas,
+  loadSongStem,
   prewarmImages,
 } from './asset-loader.js';
 import {
   AnimateAtlasRenderer,
   FNFAlphabetRenderer,
   FNFCharacter,
+  PhillyStreetsRenderer,
+  StageCamera,
 } from './renderers.js';
 import {
   NoteRenderer,
@@ -60,7 +66,6 @@ export async function init() {
     bfData,
     bfAtlas,
     noteAtlas,
-    noteHoldImg,
     stageBack,
     stageFront,
     stageCurtains,
@@ -92,6 +97,7 @@ export async function init() {
     week5Img,
     week6Img,
     week7Img,
+    weekend1Img,
     fpBgBfImg,
     fpBgPicoImg,
     fpTopLoopImg,
@@ -127,8 +133,7 @@ export async function init() {
     loadJSON(PATHS.stageJson),
     loadJSON(CHARACTER_REGISTRY.boyfriend.json),
     loadSparrowAtlas(CHARACTER_REGISTRY.boyfriend.xml, CHARACTER_REGISTRY.boyfriend.img),
-    loadSparrowAtlas(PATHS.noteXml, PATHS.noteImg, './notes.xml', './notes.png'),
-    loadImage(PATHS.noteHoldImg, './NOTE_hold_assets.png'),
+    loadSparrowAtlas(PATHS.noteXml, PATHS.noteImg),
     loadImage(PATHS.stageBack),
     loadImage(PATHS.stageFront),
     loadImage(PATHS.stageCurtains),
@@ -164,6 +169,7 @@ export async function init() {
     loadOptionalImage('./assets/storymenu/week5.png'),
     loadOptionalImage('./assets/storymenu/week6.png'),
     loadOptionalImage('./assets/storymenu/week7.png'),
+    loadOptionalImage('./assets/storymenu/weekend1.png'),
     loadOptionalImage(PATHS.fpBgBf),
     loadOptionalImage(PATHS.fpBgPico),
     loadOptionalImage(PATHS.fpTopLoop),
@@ -354,7 +360,7 @@ export async function init() {
   const iconImages = {};
   await Promise.all(
     Object.entries(CHARACTER_REGISTRY).map(async ([key, cfg]) => {
-      iconImages[key] = await loadOptionalImage(cfg.icon);
+      if (cfg.icon) iconImages[key] = await loadOptionalImage(cfg.icon);
     })
   );
 
@@ -377,26 +383,32 @@ export async function init() {
         } catch {
           if (cfg.fallbackXml) atlas = await loadSparrowAtlas(cfg.fallbackXml, cfg.img);
         }
-      } else {
+      } else if (cfg.xml || cfg.fallbackXml) {
         atlas = await loadSparrowAtlas(cfg.xml, cfg.img, cfg.fallbackXml || null, cfg.fallbackImg || null);
       }
-      if (!atlas) throw new Error(`Missing atlas for ${charKey}`);
 
       let animationRenderer = null;
+      let spriteImg = null;
       if (cfg.animationJson && cfg.spriteJson && cfg.spriteImg) {
-        const [animationJson, spriteJson, spriteImg] = await Promise.all([
+        const [animationJson, spriteJson, loadedSpriteImg] = await Promise.all([
           loadJSON(cfg.animationJson),
           loadJSON(cfg.spriteJson),
           loadImage(cfg.spriteImg),
         ]);
-        animationRenderer = new AnimateAtlasRenderer(animationJson, spriteJson, spriteImg);
+        spriteImg = loadedSpriteImg;
+        animationRenderer = new AnimateAtlasRenderer(animationJson, spriteJson, loadedSpriteImg);
       }
+      if (!atlas && animationRenderer && spriteImg) {
+        atlas = { image: spriteImg, frames: [], cache: new Map(), useTrimmedCache: false };
+      }
+      if (!atlas) throw new Error(`Missing atlas for ${charKey}`);
 
       const entry = { json, atlas, pixel: Boolean(cfg.pixel), cfg, animationRenderer };
       loadedCharCache.set(charKey, entry);
       return entry;
-    } catch {
+    } catch (err) {
       if (cfg.fallback) {
+        console.warn(`Unable to load ${charKey}; using ${cfg.fallback}.`, err);
         const fb = await ensureCharacterLoaded(cfg.fallback);
         if (fb) {
           const merged = { ...fb, cfg };
@@ -404,6 +416,7 @@ export async function init() {
           return merged;
         }
       }
+      console.error(`Unable to load character ${charKey}.`, err);
       return null;
     }
   }
@@ -438,7 +451,72 @@ export async function init() {
     if (stageId === 'halloween') {
       const bg = await loadOptionalImage('./stages/halloween/halloween_bg.png');
       if (bg) bundle.composite = bakeStageComposite([{ img: bg, x: -200, y: -150, sx: 1.25 }]);
+    } else if (stageId === 'phillyStreets' || stageId === 'phillyStreetsErect') {
+      const erect = stageId === 'phillyStreetsErect';
+      const stageDefinition = await loadOptionalJSON(
+        erect ? PATHS.phillyStreetsErectJson : PATHS.phillyStreetsJson,
+      );
+      if (stageDefinition) {
+        bundle.characters = stageDefinition.characters || {};
+        bundle.defaultZoom = Number(stageDefinition.cameraZoom) || 0.77;
+        bundle.cameraBounds = stageDefinition.cameraBounds || null;
+      }
+      if (stageDefinition && Array.isArray(stageDefinition.props)) {
+        const props = await Promise.all(stageDefinition.props.map(async (prop) => {
+          if (typeof prop.assetPath !== 'string' || prop.assetPath.startsWith('#')) return prop;
+          const assetPath = prop.assetPath.replace(/^phillyStreets\//, '');
+          const imageUrl = `./stages/${assetPath}.png`;
+          const atlas = Array.isArray(prop.animations) && prop.animations.length > 0
+            ? await loadOptionalSparrowAtlas(`./stages/${assetPath}.xml`, imageUrl)
+            : null;
+          const image = atlas ? atlas.image : await loadOptionalImage(imageUrl);
+          if (!image) return null;
+
+          const animation = Array.isArray(prop.animations) ? prop.animations[0] : null;
+          const frames = atlas
+            ? (animation?.prefix || animation?.name
+              ? getAtlasAnimFrames(atlas, animation.prefix || animation.name)
+              : atlas.frames)
+            : [];
+          return {
+            ...prop,
+            atlas,
+            image,
+            frames: frames.length > 0 ? frames : (atlas ? atlas.frames : []),
+          };
+        }));
+        bundle.stageRenderer = new PhillyStreetsRenderer(props.filter(Boolean));
+      }
+
+      if (!bundle.stageRenderer?.hasVisualAssets) {
+        const [sky, city, win, behind, street] = await Promise.all([
+          loadOptionalImage('./stages/philly/sky.png'),
+          loadOptionalImage('./stages/philly/city.png'),
+          loadOptionalImage('./stages/philly/win0.png'),
+          loadOptionalImage('./stages/philly/behindTrain.png'),
+          loadOptionalImage('./stages/philly/street.png'),
+        ]);
+        if (sky) {
+          bundle.composite = bakeStageComposite([
+            { img: sky, x: -180, y: -120, sx: 1.3 },
+            { img: city, x: -180, y: -100, sx: 1.3 },
+            { img: win, x: -180, y: -100, sx: 1.3 },
+            { img: behind, x: -180, y: -100, sx: 1.3 },
+            { img: street, x: -180, y: -100, sx: 1.3 },
+          ]);
+        }
+      }
     } else if (stageId === 'philly') {
+      const stageDefinition = await loadOptionalJSON('./stages/philly/philly.json');
+      if (stageDefinition) {
+        bundle.defaultZoom = Number(stageDefinition.defaultZoom) || 1.05;
+        bundle.characters = {
+          bf: { position: stageDefinition.boyfriend, cameraOffsets: stageDefinition.camera_boyfriend },
+          gf: { position: stageDefinition.girlfriend, cameraOffsets: stageDefinition.camera_girlfriend },
+          dad: { position: stageDefinition.opponent, cameraOffsets: stageDefinition.camera_opponent },
+        };
+      }
+
       const [sky, city, win, behind, street] = await Promise.all([
         loadOptionalImage('./stages/philly/sky.png'),
         loadOptionalImage('./stages/philly/city.png'),
@@ -564,7 +642,7 @@ export async function init() {
 
   const djAnimateRenderer = new AnimateAtlasRenderer(fpDjAnimJson, fpDjSpriteJson, fpDjSpriteImg);
   const alphabetRenderer = new FNFAlphabetRenderer(alphabetAtlas);
-  const noteRenderer = new NoteRenderer(noteAtlas, noteHoldImg);
+  const noteRenderer = new NoteRenderer(noteAtlas);
   const ratingImages = {
     'SICK!!': sickImg,
     'GOOD!': goodImg,
@@ -580,6 +658,7 @@ export async function init() {
     week5: week5Img,
     week6: week6Img,
     week7: week7Img,
+    weekend1: weekend1Img,
   };
 
   function splitMenuButtonFrames(atlas) {
@@ -634,12 +713,24 @@ export async function init() {
   let opponentChar = null;
   let activeOpponentId = 'dad';
   let gfActsAsOpponent = false;
+  let activeSongMeta = SONG_CATALOG[0];
   const boyfriendSkinKeys = ['boyfriend', 'bf-christmas', 'bf-car', 'bf-pixel'];
 
   async function setStageCast(bfKey, gfKey, oppKey, hideSeparateOpponent = false) {
-    const bfStagePos = Array.isArray(stageData.boyfriend) ? stageData.boyfriend : [770, 100];
-    const gfStagePos = Array.isArray(stageData.girlfriend) ? stageData.girlfriend : [400, 130];
-    const oppStagePos = Array.isArray(stageData.opponent) ? stageData.opponent : [100, 100];
+    const isBlazinBrawl = Boolean(activeSongMeta?.blazin);
+    const stageCharacters = loadedStages.get(activeStageId)?.characters || {};
+    const stageBfPos = stageCharacters.bf?.position;
+    const stageGfPos = stageCharacters.gf?.position;
+    const stageOppPos = stageCharacters.dad?.position;
+    const bfStagePos = Array.isArray(stageBfPos)
+      ? stageBfPos
+      : (Array.isArray(stageData.boyfriend) ? stageData.boyfriend : [770, 100]);
+    const gfStagePos = Array.isArray(stageGfPos)
+      ? stageGfPos
+      : (Array.isArray(stageData.girlfriend) ? stageData.girlfriend : [400, 130]);
+    const oppStagePos = Array.isArray(stageOppPos)
+      ? stageOppPos
+      : (Array.isArray(stageData.opponent) ? stageData.opponent : [100, 100]);
 
     gfActsAsOpponent = hideSeparateOpponent;
 
@@ -651,7 +742,9 @@ export async function init() {
 
     if (pEntry) {
       const cfg = pEntry.cfg || CHARACTER_REGISTRY[bfKey] || {};
-      const pPos = cfg.stagePosOverride || bfStagePos;
+      const pPos = isBlazinBrawl
+        ? [1740, 1260]
+        : (Array.isArray(stageBfPos) ? stageBfPos : (cfg.stagePosOverride || bfStagePos));
       const isPicoFallback = bfKey === 'pico-playable' && Boolean(pEntry.atlas?.usedFallback);
       const resolvedFlipX = cfg.forceFlipX !== undefined ? cfg.forceFlipX : null;
       const resolvedSwapLR = bfKey === 'pico-playable'
@@ -662,7 +755,7 @@ export async function init() {
         isPlayer: true,
         swapLeftRight: resolvedSwapLR,
         pixelArt: pEntry.pixel,
-        useRawStagePos: Boolean(cfg.stagePosOverride),
+        useRawStagePos: isBlazinBrawl || (!Array.isArray(stageBfPos) && Boolean(cfg.stagePosOverride)),
         forceFlipX: resolvedFlipX,
         anchorBottomCenter: Boolean(cfg.anchorBottomCenter),
         groundY: cfg.groundY ?? null,
@@ -674,16 +767,17 @@ export async function init() {
 
     if (gfEntry) {
       const cfg = gfEntry.cfg || CHARACTER_REGISTRY[gfKey] || {};
-      const gPos = cfg.stagePosOverride || gfStagePos;
+      const gPos = Array.isArray(stageGfPos) ? stageGfPos : (cfg.stagePosOverride || gfStagePos);
       girlfriend = new FNFCharacter(gfEntry.json, gfEntry.atlas, gPos, {
         isPlayer: false,
         swapLeftRight: false,
         pixelArt: gfEntry.pixel,
-        useRawStagePos: Boolean(cfg.stagePosOverride),
+        useRawStagePos: isBlazinBrawl || (!Array.isArray(stageGfPos) && Boolean(cfg.stagePosOverride)),
         forceFlipX: cfg.forceFlipX !== undefined ? cfg.forceFlipX : null,
         anchorBottomCenter: Boolean(cfg.anchorBottomCenter),
         groundY: cfg.groundY ?? null,
         fallbackAnims: cfg.defaultJson?.animations || null,
+        animationRenderer: gfEntry.animationRenderer || null,
       });
     }
 
@@ -693,16 +787,22 @@ export async function init() {
     } else if (oppEntry) {
       const cfg = oppEntry.cfg || CHARACTER_REGISTRY[oppKey] || {};
       const opponentIsBoyfriendSkin = boyfriendSkinKeys.includes(oppKey);
-      const oPos = opponentIsBoyfriendSkin ? oppStagePos : (cfg.stagePosOverride || oppStagePos);
+      const oPos = isBlazinBrawl
+        ? [1220, 1260]
+        : (Array.isArray(stageOppPos)
+          ? stageOppPos
+          : (opponentIsBoyfriendSkin ? oppStagePos : (cfg.stagePosOverride || oppStagePos)));
       opponentChar = new FNFCharacter(oppEntry.json, oppEntry.atlas, oPos, {
         isPlayer: false,
         swapLeftRight: false,
         pixelArt: oppEntry.pixel,
-        useRawStagePos: !opponentIsBoyfriendSkin && Boolean(cfg.stagePosOverride),
+        useRawStagePos: isBlazinBrawl ||
+          (!Array.isArray(stageOppPos) && !opponentIsBoyfriendSkin && Boolean(cfg.stagePosOverride)),
         forceFlipX: cfg.forceFlipX !== undefined ? cfg.forceFlipX : null,
         anchorBottomCenter: Boolean(cfg.anchorBottomCenter),
         groundY: opponentIsBoyfriendSkin ? null : (cfg.groundY ?? null),
         fallbackAnims: cfg.defaultJson?.animations || null,
+        animationRenderer: oppEntry.animationRenderer || null,
       });
       activeOpponentId = oppKey;
     }
@@ -713,14 +813,7 @@ export async function init() {
   const opponentStrums = new StrumLine(noteRenderer, false);
   const playerStrums = new StrumLine(noteRenderer, true);
 
-  const camera = {
-    scrollX: 120,
-    scrollY: 130,
-    targetScrollX: 120,
-    targetScrollY: 130,
-    zoom: stageData.defaultZoom || 0.9,
-    targetZoom: stageData.defaultZoom || 0.9,
-  };
+  const camera = new StageCamera(120, 130, stageData.defaultZoom || 0.9);
 
   let gameState = 'title';
   let titleEntered = false;
@@ -1197,7 +1290,7 @@ export async function init() {
     ...SONG_CATALOG.map((s) => ({ ...s, isRandom: false })),
   ];
   const FREEPLAY_DIFFS = ['easy', 'normal', 'hard', 'erect', 'nightmare'];
-  const FP_CATEGORIES = ['ALL', 'VOL 1', 'VOL 2', 'ERECT'];
+  const FP_CATEGORIES = ['ALL', 'VOL 1', 'VOL 2', 'ERECT', 'BF MIXES'];
   let fpPlayableChar = 'bf';
   let fpCharSwitchFlash = 0;
   let fpCategoryIdx = 0;
@@ -1215,17 +1308,43 @@ export async function init() {
   let cachedFpKey = '';
   let cachedFpList = FREEPLAY_ITEMS;
 
+  function getFreeplayCategories() {
+    return fpPlayableChar === 'bf' ? FP_CATEGORIES : FP_CATEGORIES.slice(0, -1);
+  }
+
+  function getEffectiveFreeplayDiff(item, diff, playableChar = fpPlayableChar) {
+    if (diff !== 'erect' && diff !== 'nightmare') return diff;
+    if (!item.hasErect || (item.week === 8 && playableChar === 'bf')) return 'hard';
+    return diff;
+  }
+
+  function getFreeplayDisplayTitle(item, playableChar, diff) {
+    if (item.isRandom) return item.title;
+    if (playableChar === 'pico' && item.week < 8 && item.hasPico) {
+      return `${item.title} (Pico Mix)`;
+    }
+    if (playableChar === 'bf' && item.week === 8 && item.bfMix) {
+      return `${item.title} (BF Mix)`;
+    }
+    const effectiveDiff = getEffectiveFreeplayDiff(item, diff, playableChar);
+    return effectiveDiff === 'erect' || effectiveDiff === 'nightmare'
+      ? `${item.title} (Erect)`
+      : item.title;
+  }
+
   function getFilteredFreeplayItems() {
     const key = `${fpPlayableChar}_${fpCategoryIdx}`;
     if (key === cachedFpKey) return cachedFpList;
 
-    const cat = FP_CATEGORIES[fpCategoryIdx];
+    const cat = getFreeplayCategories()[fpCategoryIdx] || 'ALL';
     cachedFpList = FREEPLAY_ITEMS.filter((i) => {
-      if (i.isRandom) return true;
+      if (i.isRandom) return cat !== 'BF MIXES' || fpPlayableChar === 'bf';
       if (fpPlayableChar === 'pico' && !i.hasPico) return false;
+      if (fpPlayableChar === 'bf' && i.week === 8 && !i.bfMix) return false;
       if (cat === 'VOL 1') return i.album === 'FNF OST VOL 1';
       if (cat === 'VOL 2') return i.album === 'FNF OST VOL 2';
-      if (cat === 'ERECT') return i.hasErect;
+      if (cat === 'ERECT') return i.hasErect && !(fpPlayableChar === 'bf' && i.week === 8);
+      if (cat === 'BF MIXES') return fpPlayableChar === 'bf' && Boolean(i.bfMix);
       return true;
     });
     cachedFpKey = key;
@@ -1243,7 +1362,6 @@ export async function init() {
   let activeChart = null;
   let noteScanStart = 0;
   let secScanStart = 0;
-  let activeSongMeta = SONG_CATALOG[0];
   let activeDiffName = 'hard';
   let activeCharVariation = 'bf';
   let activeDuration = 120;
@@ -1390,31 +1508,28 @@ export async function init() {
   }
 
   function getFreeplayScoreKey(item, diff, picoMode) {
-    const isSpecialDiff = diff === 'erect' || diff === 'nightmare';
+    const effectiveDiff = getEffectiveFreeplayDiff(item, diff, picoMode ? 'pico' : 'bf');
     const wantsPico = picoMode && item.hasPico;
-    const wantsErect = !wantsPico && isSpecialDiff && item.hasErect;
-    const effectiveDiff = isSpecialDiff && (wantsPico || !wantsErect) ? 'hard' : diff;
     return wantsPico ? `${item.id}_${effectiveDiff}_pico` : `${item.id}_${effectiveDiff}`;
   }
 
   async function getFreeplayDifficultyRating(item, diff) {
+    const effectiveDiff = getEffectiveFreeplayDiff(item, diff);
     const wantsPico = fpPlayableChar === 'pico' && item.hasPico;
-    const wantsErect = !wantsPico && (diff === 'erect' || diff === 'nightmare') && item.hasErect;
-    const effectiveDiff = (wantsPico || !wantsErect) && (diff === 'erect' || diff === 'nightmare')
-      ? 'hard'
-      : diff;
-    const cacheKey = `${item.id}_${wantsPico ? 'pico' : (wantsErect ? 'erect' : 'bf')}`;
+    const wantsErect = effectiveDiff === 'erect' || effectiveDiff === 'nightmare';
+    const useBfMix = fpPlayableChar === 'bf' && item.bfMix && !wantsErect;
+    const cacheKey = `${item.id}_${useBfMix ? 'bf-mix' : (wantsPico ? 'pico' : (wantsErect ? 'erect' : 'bf'))}`;
 
     if (!fpMetadataCache.has(cacheKey)) {
-      const candidates = wantsPico
-        ? [
-            `./charts/${item.id}/${item.id}-metadata-pico.json`,
-            `./charts/${item.id}/${item.id}-pico-metadata.json`,
-            `./charts/${item.id}/${item.id}-metadata.json`,
-          ]
+      const chartNames = [...new Set([item.chartName || item.id, item.id])];
+      const suffixes = useBfMix
+        ? ['metadata-bf', 'metadata']
         : (wantsErect
-          ? [`./charts/${item.id}/${item.id}-metadata-erect.json`, `./charts/${item.id}/${item.id}-metadata.json`]
-          : [`./charts/${item.id}/${item.id}-metadata.json`]);
+          ? ['metadata-erect', 'metadata']
+          : (wantsPico ? ['metadata-pico', 'pico-metadata', 'metadata'] : ['metadata']));
+      const candidates = suffixes.flatMap((suffix) =>
+        chartNames.map((name) => `./charts/${item.id}/${name}-${suffix}.json`)
+      );
       fpMetadataCache.set(cacheKey, (async () => {
         for (const url of candidates) {
           const metadata = await loadOptionalJSON(url);
@@ -1425,7 +1540,7 @@ export async function init() {
     }
 
     const metadata = await fpMetadataCache.get(cacheKey);
-    const rating = Number(metadata?.playData?.ratings?.[effectiveDiff]);
+    const rating = Number(metadata?.playData?.ratings?.[effectiveDiff] ?? metadata?.ratings?.[effectiveDiff]);
     return Number.isFinite(rating) ? Math.max(0, Math.round(rating)) : 0;
   }
 
@@ -1439,21 +1554,21 @@ export async function init() {
       return;
     }
 
-    const diff = FREEPLAY_DIFFS[fpDiffIdx];
+    const diff = getEffectiveFreeplayDiff(item, FREEPLAY_DIFFS[fpDiffIdx]);
     const wantsPico = fpPlayableChar === 'pico' && item.hasPico;
-    const wantsErect = !wantsPico && (diff === 'erect' || diff === 'nightmare') && item.hasErect;
+    const wantsErect = diff === 'erect' || diff === 'nightmare';
+    const useBfMix = fpPlayableChar === 'bf' && item.bfMix && !wantsErect;
 
     getFreeplayDifficultyRating(item, diff).then((rating) => {
       if (token === fpPreviewToken) fpDifficultyRating = rating;
     });
 
-    const urls = wantsPico
-      ? [`./songs/${item.id}/Inst-pico.ogg`, `./songs/${item.id}/Inst-Pico.ogg`, `./songs/${item.id}/Inst.ogg`]
+    const stems = useBfMix
+      ? ['Inst-bf', 'Inst']
       : (wantsErect
-        ? [`./songs/${item.id}/Inst-erect.ogg`, `./songs/${item.id}/Inst.ogg`]
-        : [`./songs/${item.id}/Inst.ogg`]);
-
-    const buf = await loadFirstAudioBuffer(audioCtx, urls);
+        ? ['Inst-erect', 'Inst']
+        : (wantsPico ? ['Inst-pico', 'Inst-Pico', 'Inst'] : ['Inst']));
+    const buf = await loadSongStem(audioCtx, item.id, stems);
     if (token !== fpPreviewToken || gameState !== 'freeplay') return;
     if (buf) playLoopBuffer(buf, 12, 0.65);
   }
@@ -1498,36 +1613,33 @@ export async function init() {
   async function loadSongPackage(songMeta, diffName, charVar = 'bf') {
     const id = songMeta.id;
     const wantsPico = charVar === 'pico' && songMeta.hasPico;
-    const wantsErect = !wantsPico && (diffName === 'erect' || diffName === 'nightmare') && songMeta.hasErect;
-
-    const effectiveDiff = wantsPico
-      ? (['easy', 'normal', 'hard'].includes(diffName) ? diffName : 'hard')
-      : (wantsErect ? diffName : (diffName === 'erect' || diffName === 'nightmare' ? 'hard' : diffName));
-
-    const chartCandidates = wantsPico
-      ? [
-          `./charts/${id}/${id}-chart-pico.json`,
-          `./charts/${id}/${id}-pico-chart.json`,
-          `./charts/${id}/${id}-pico.json`,
-          `./charts/${id}/${id}-chart.json`,
-        ]
+    const isSpecialDiff = diffName === 'erect' || diffName === 'nightmare';
+    const wantsErect = isSpecialDiff && songMeta.hasErect;
+    const useBfMix = charVar === 'bf' && songMeta.bfMix && !wantsErect;
+    const effectiveDiff = isSpecialDiff && !wantsErect ? 'hard' : diffName;
+    const chartNames = [...new Set([songMeta.chartName || id, id])];
+    const chartSuffixes = useBfMix
+      ? ['chart-bf', 'chart']
       : (wantsErect
-        ? [`./charts/${id}/${id}-chart-erect.json`, `./charts/${id}/${id}-chart.json`]
-        : [`./charts/${id}/${id}-chart.json`]);
-
-    const metaCandidates = wantsPico
-      ? [
-          `./charts/${id}/${id}-metadata-pico.json`,
-          `./charts/${id}/${id}-pico-metadata.json`,
-          `./charts/${id}/${id}-metadata.json`,
-        ]
+        ? ['chart-erect', 'chart']
+        : (wantsPico
+          ? ['chart-pico', 'pico-chart', 'pico', 'chart']
+          : ['chart']));
+    const metadataSuffixes = useBfMix
+      ? ['metadata-bf', 'metadata']
       : (wantsErect
-        ? [`./charts/${id}/${id}-metadata-erect.json`, `./charts/${id}/${id}-metadata.json`]
-        : [`./charts/${id}/${id}-metadata.json`]);
+        ? ['metadata-erect', 'metadata']
+        : (wantsPico ? ['metadata-pico', 'pico-metadata', 'metadata'] : ['metadata']));
+    const chartCandidates = chartSuffixes.flatMap((suffix) =>
+      chartNames.map((name) => `./charts/${id}/${name}-${suffix}.json`)
+    );
+    const metaCandidates = metadataSuffixes.flatMap((suffix) =>
+      chartNames.map((name) => `./charts/${id}/${name}-${suffix}.json`)
+    );
 
     let rawChart = null;
     for (const cUrl of chartCandidates) {
-      rawChart = await loadOptionalJSON(cUrl);
+      rawChart = await loadOptionalChartJSON(cUrl);
       if (rawChart) break;
     }
     if (!rawChart) throw new Error(`Chart file missing for ${songMeta.title}`);
@@ -1538,80 +1650,97 @@ export async function init() {
       if (metaJson) break;
     }
 
-    const instUrls = wantsPico
-      ? [`./songs/${id}/Inst-pico.ogg`, `./songs/${id}/Inst-Pico.ogg`, `./songs/${id}/Inst.ogg`]
-      : (wantsErect
-        ? [`./songs/${id}/Inst-erect.ogg`, `./songs/${id}/Inst.ogg`]
-        : [`./songs/${id}/Inst.ogg`]);
-
-    const playerVoxUrls = wantsPico
-      ? [
-          `./songs/${id}/Voices-pico-playable-pico.ogg`,
-          `./songs/${id}/Voices-pico-playable.ogg`,
-          `./songs/${id}/Voices-pico-christmas-pico.ogg`,
-          `./songs/${id}/Voices-pico-pixel-pico.ogg`,
-          `./songs/${id}/Voices-pico-pico.ogg`,
-          `./songs/${id}/Voices-pico.ogg`,
-          `./songs/${id}/Voices-player-pico.ogg`,
-          `./songs/${id}/Voices-bf.ogg`,
-          `./songs/${id}/Voices.ogg`,
-        ]
-      : (wantsErect
-        ? [
-            `./songs/${id}/Voices-bf-erect.ogg`,
-            `./songs/${id}/Voices-bf-dark-erect.ogg`,
-            `./songs/${id}/Voices-bf-car-erect.ogg`,
-            `./songs/${id}/Voices-bf-christmas-erect.ogg`,
-            `./songs/${id}/Voices-bf-pixel-erect.ogg`,
-            `./songs/${id}/Voices-bf-car.ogg`,
-            `./songs/${id}/Voices-bf.ogg`,
-            `./songs/${id}/Voices.ogg`,
-          ]
-        : [
-            `./songs/${id}/Voices-bf-car.ogg`,
-            `./songs/${id}/Voices-bf.ogg`,
-            `./songs/${id}/Voices.ogg`,
-          ]);
-
     const vOpp = songMeta.voiceOpp || songMeta.opp || 'dad';
-    const oppVoxUrls = wantsPico
-      ? [
-          `./songs/${id}/Voices-${vOpp}-pico.ogg`,
-          `./songs/${id}/Voices-${vOpp}-christmas-pico.ogg`,
-          `./songs/${id}/Voices-${vOpp}-pixel-pico.ogg`,
-          `./songs/${id}/Voices-dad-pico.ogg`,
-          `./songs/${id}/Voices-opponent-pico.ogg`,
-          `./songs/${id}/Voices-${vOpp}.ogg`,
-          `./songs/${id}/Voices-dad.ogg`,
-          `./songs/${id}/Voices.ogg`,
-        ]
+    const instStems = useBfMix
+      ? ['Inst-bf', 'Inst']
       : (wantsErect
-        ? [
-            `./songs/${id}/Voices-${vOpp}-erect.ogg`,
-            `./songs/${id}/Voices-${vOpp}-dark-erect.ogg`,
-            `./songs/${id}/Voices-${vOpp}-car-erect.ogg`,
-            `./songs/${id}/Voices-${vOpp}-angry-erect.ogg`,
-            `./songs/${id}/Voices-${vOpp}-car.ogg`,
-            `./songs/${id}/Voices-${vOpp}.ogg`,
-            `./songs/${id}/Voices-dad-erect.ogg`,
-            `./songs/${id}/Voices-dad.ogg`,
-            `./songs/${id}/Voices.ogg`,
-          ]
-        : [
-            `./songs/${id}/Voices-${vOpp}-car.ogg`,
-            `./songs/${id}/Voices-${vOpp}.ogg`,
-            `./songs/${id}/Voices-dad.ogg`,
-            `./songs/${id}/Voices.ogg`,
-          ]);
+        ? ['Inst-erect', 'Inst']
+        : (wantsPico ? ['Inst-pico', 'Inst-Pico', 'Inst'] : ['Inst']));
+    const playerVoxStems = useBfMix
+      ? ['Voices-bf-bf', 'Voices-bf', 'Voices']
+      : (wantsPico
+        ? (wantsErect
+          ? [
+              'Voices-pico-erect',
+              'Voices-pico-playable-erect',
+              'Voices-pico-playable-pico',
+              'Voices-pico-pico',
+              'Voices-pico',
+              'Voices',
+            ]
+          : [
+              'Voices-pico-playable-pico',
+              'Voices-pico-playable',
+              'Voices-pico-christmas-pico',
+              'Voices-pico-pixel-pico',
+              'Voices-pico-pico',
+              'Voices-pico',
+              'Voices-player-pico',
+              'Voices-bf',
+              'Voices',
+            ])
+        : (wantsErect
+          ? [
+              'Voices-bf-erect',
+              'Voices-bf-dark-erect',
+              'Voices-bf-car-erect',
+              'Voices-bf-christmas-erect',
+              'Voices-bf-pixel-erect',
+              'Voices-bf-car',
+              'Voices-bf',
+              'Voices-bf-bf',
+              'Voices',
+            ]
+          : ['Voices-bf-car', 'Voices-bf', 'Voices-bf-bf', 'Voices']));
+    const oppVoxStems = useBfMix
+      ? [`Voices-${vOpp}-bf`, `Voices-${vOpp}`, 'Voices-darnell-bf', 'Voices']
+      : (wantsPico
+        ? (wantsErect
+          ? [
+              `Voices-${vOpp}-erect`,
+              `Voices-${vOpp}-dark-erect`,
+              `Voices-${vOpp}-pico`,
+              `Voices-${vOpp}`,
+              'Voices-dad-erect',
+              'Voices-dad-pico',
+              'Voices-dad',
+              'Voices',
+            ]
+          : [
+              `Voices-${vOpp}-pico`,
+              `Voices-${vOpp}-christmas-pico`,
+              `Voices-${vOpp}-pixel-pico`,
+              'Voices-dad-pico',
+              'Voices-opponent-pico',
+              `Voices-${vOpp}`,
+              'Voices-dad',
+              'Voices',
+            ])
+        : (wantsErect
+          ? [
+              `Voices-${vOpp}-erect`,
+              `Voices-${vOpp}-dark-erect`,
+              `Voices-${vOpp}-car-erect`,
+              `Voices-${vOpp}-angry-erect`,
+              `Voices-${vOpp}-car`,
+              `Voices-${vOpp}`,
+              'Voices-dad-erect',
+              'Voices-dad',
+              'Voices',
+            ]
+          : [`Voices-${vOpp}-car`, `Voices-${vOpp}`, 'Voices-dad', 'Voices']));
 
     const [instBuf, pVoxBuf, oVoxBuf] = await Promise.all([
-      loadFirstAudioBuffer(audioCtx, instUrls),
-      loadFirstAudioBuffer(audioCtx, playerVoxUrls),
-      loadFirstAudioBuffer(audioCtx, oppVoxUrls),
+      loadSongStem(audioCtx, id, instStems),
+      loadSongStem(audioCtx, id, playerVoxStems),
+      loadSongStem(audioCtx, id, oppVoxStems),
     ]);
 
+    const chart = parseAnyChart(rawChart, metaJson, effectiveDiff, songMeta.title, wantsPico);
+    chart.events = rawChart.events;
+
     return {
-      chart: parseAnyChart(rawChart, metaJson, effectiveDiff, songMeta.title, wantsPico),
+      chart,
       instBuf,
       pVoxBuf,
       oVoxBuf,
@@ -1620,6 +1749,7 @@ export async function init() {
   }
 
   function beginSongCountdown(pkg, waitSeconds = 0) {
+    resetActiveChartEvents(activeChart?.events);
     const beatSec = 60 / (activeChart.bpm || 150);
     countdownState = {
       active: true,
@@ -1685,6 +1815,77 @@ export async function init() {
     return gfActsAsOpponent ? girlfriend : opponentChar;
   }
 
+  function playBrawlAnimation(actor, animation) {
+    if (actor?.animations.has(animation)) actor.playAnim(animation, true, true);
+  }
+
+  function triggerBlazinBrawlAnimations(note, side) {
+    if (!activeSongMeta?.blazin || !boyfriend || !opponentChar) return;
+
+    const noteActor = side === 'player' ? boyfriend : opponentChar;
+    const otherActor = side === 'player' ? opponentChar : boyfriend;
+    const kind = String(note?.noteType || '')
+      .toLowerCase()
+      .replace(/^weekend-1-/, '')
+      .replace(/[^a-z0-9]/g, '');
+    const isHigh = kind.includes('high') || (!kind.includes('low') && (note?.dir === 2 || note?.dir === 3));
+    const punchVariant = (Math.floor((Number(note?.time) || 0) * 1000) + (Number(note?.dir) || 0)) % 2 + 1;
+    const punch = (actor, high) => playBrawlAnimation(actor, `punch${high ? 'High' : 'Low'}${punchVariant}`);
+
+    if (!kind || kind === 'idle') {
+      if (kind === 'idle') return;
+      punch(noteActor, isHigh);
+      playBrawlAnimation(otherActor, 'dodge');
+      return;
+    }
+
+    if (kind.startsWith('darnell') || kind.startsWith('pico')) {
+      const actor = kind.startsWith('pico') ? boyfriend : opponentChar;
+      const action = kind.replace(/^(darnell|pico)/, '');
+      if (action === 'uppercutprep') playBrawlAnimation(actor, 'uppercutPrep');
+      else if (action === 'uppercut') playBrawlAnimation(actor, 'uppercut');
+      else if (action === 'uppercuthit') playBrawlAnimation(actor, 'uppercutHit');
+      return;
+    }
+
+    if (kind === 'uppercutprep' || kind === 'uppercut' || kind === 'uppercuthit') {
+      playBrawlAnimation(noteActor, kind === 'uppercutprep' ? 'uppercutPrep' : kind);
+      return;
+    }
+
+    if (kind === 'fakeout' || kind === 'taunt' || kind === 'taunthold') {
+      playBrawlAnimation(noteActor, kind === 'taunthold' ? 'taunt-hold' : kind);
+      return;
+    }
+
+    if (kind.startsWith('punchhigh') || kind.startsWith('punchlow')) {
+      const high = kind.startsWith('punchhigh');
+      punch(noteActor, high);
+      if (kind.includes('blocked')) playBrawlAnimation(otherActor, 'block');
+      else if (kind.includes('dodged')) playBrawlAnimation(otherActor, 'dodge');
+      else if (kind.includes('spin')) playBrawlAnimation(otherActor, 'hitSpin');
+      else playBrawlAnimation(otherActor, high ? 'hitHigh' : 'hitLow');
+      return;
+    }
+
+    if (kind.startsWith('block')) {
+      playBrawlAnimation(noteActor, 'block');
+      punch(otherActor, isHigh);
+      return;
+    }
+
+    if (kind.startsWith('dodge')) {
+      playBrawlAnimation(noteActor, 'dodge');
+      punch(otherActor, isHigh);
+      return;
+    }
+
+    if (kind.startsWith('hit')) {
+      playBrawlAnimation(noteActor, kind.includes('spin') ? 'hitSpin' : (isHigh ? 'hitHigh' : 'hitLow'));
+      punch(otherActor, isHigh);
+    }
+  }
+
   function handleRemoteLobbyNote(event) {
     if (gameState !== 'playing' && gameState !== 'countdown') return;
     if (!activeChart || !onlineSession || !event) return;
@@ -1707,9 +1908,11 @@ export async function init() {
     const singer = getSingerForSide(note.side);
     strums.setState(note.dir, 'confirm', Math.max(0.11, note.sustain));
     if (singer) singer.playAnim(dirToSingAnim[note.dir], true, false);
+    triggerBlazinBrawlAnimations(note, note.side);
   }
 
   function launchPreparedAudio(pkg) {
+    resetActiveChartEvents(activeChart?.events);
     const startAt = audioCtx.currentTime + 0.04;
     audioStartTime = startAt;
     songTime = -0.04;
@@ -1755,6 +1958,8 @@ export async function init() {
     } = options;
 
     const songMeta = SONG_CATALOG.find((s) => s.id === songId) || SONG_CATALOG[0];
+    const isBlazin = Boolean(songMeta.blazin);
+    const effectiveDiffName = getEffectiveFreeplayDiff(songMeta, diffName, charVariation);
     const token = ++loadState.token;
 
     if (audioCtx.state === 'suspended') await audioCtx.resume();
@@ -1763,14 +1968,19 @@ export async function init() {
     fpReturnMode = returnMode;
     activeSongMeta = songMeta;
     activeCharVariation = charVariation;
-    activeStageId = songMeta.stage || 'stage';
+    const wantsErectStage = (
+      (effectiveDiffName === 'erect' || effectiveDiffName === 'nightmare') &&
+      songMeta.hasErect &&
+      songMeta.stage === 'phillyStreets'
+    );
+    activeStageId = wantsErectStage ? 'phillyStreetsErect' : (songMeta.stage || 'stage');
 
     loadState = {
       progress: 0.12,
       stepText: 'LOADING STAGE...',
-      songTitle: charVariation === 'pico' && songMeta.hasPico ? `${songMeta.title} (Pico Mix)` : songMeta.title,
-      diffLabel: diffName.toUpperCase(),
-      charLabel: charVariation === 'pico' ? 'PICO' : 'BOYFRIEND',
+      songTitle: getFreeplayDisplayTitle(songMeta, charVariation, effectiveDiffName),
+      diffLabel: effectiveDiffName.toUpperCase(),
+      charLabel: charVariation === 'pico' || isBlazin ? 'PICO' : 'BOYFRIEND',
       lockInTimer: 0,
       lockInReady: false,
       pendingStartFn: null,
@@ -1780,22 +1990,27 @@ export async function init() {
 
     try {
       const targetGf = songMeta.gf || 'gf';
-      const hideOpp = onlineSkins
+      const hideOpp = isBlazin
         ? false
-        : Boolean(songMeta.gfIsOpponent && prefs.opponentId === 'auto');
-      const targetOpp = onlineSkins
-        ? onlineSkins.opponent
-        : prefs.opponentId === 'auto'
-          ? songMeta.opp
-          : prefs.opponentId;
-      const targetBf = onlineSkins
-        ? onlineSkins.player
-        : (charVariation === 'pico' && songMeta.hasPico)
-          ? 'pico-playable'
-          : (songMeta.bf || 'boyfriend');
+        : (onlineSkins
+          ? false
+          : Boolean(songMeta.gfIsOpponent && prefs.opponentId === 'auto'));
+      const targetOpp = isBlazin
+        ? 'darnell-blazin'
+        : (onlineSkins
+          ? onlineSkins.opponent
+          : (prefs.opponentId === 'auto' ? songMeta.opp : prefs.opponentId));
+      const targetBf = isBlazin
+        ? 'pico-blazin'
+        : (onlineSkins
+          ? onlineSkins.player
+          : ((charVariation === 'pico' && songMeta.hasPico)
+            ? 'pico-playable'
+            : (songMeta.bf || 'boyfriend')));
 
       await loadStageBundle(activeStageId);
       if (token !== loadState.token) return;
+      camera.setVerticalBounds(loadedStages.get(activeStageId)?.cameraBounds || null);
       loadState.progress = 0.35;
       loadState.stepText = 'LOADING CHARACTERS...';
 
@@ -1804,12 +2019,13 @@ export async function init() {
       loadState.progress = 0.62;
       loadState.stepText = 'LOADING CHART & AUDIO...';
 
-      const pkg = await loadSongPackage(songMeta, diffName, charVariation);
+      const pkg = await loadSongPackage(songMeta, effectiveDiffName, charVariation);
       if (token !== loadState.token) return;
       loadState.progress = 0.85;
       loadState.stepText = 'PRE-WARMING TEXTURES...';
 
       activeChart = pkg.chart;
+      resetActiveChartEvents(activeChart.events);
       noteScanStart = 0;
       secScanStart = 0;
       activeDiffName = pkg.effectiveDiff;
@@ -1832,12 +2048,23 @@ export async function init() {
       lastBeat = -1;
       ratingPopup = null;
       statusBanner.timer = 0;
-      camera.scrollX = 120;
-      camera.scrollY = 130;
-      camera.targetScrollX = 120;
-      camera.targetScrollY = 130;
-      camera.zoom = stageData.defaultZoom || 0.9;
-      camera.targetZoom = stageData.defaultZoom || 0.9;
+      const stageCharacters = loadedStages.get(activeStageId)?.characters;
+      const openingSection = activeChart.sections[0];
+      const openingFocusKey = openingSection?.mustHitSection ? 'boyfriend' : 'opponent';
+      const openingFocus = isBlazin
+        ? getBlazinBrawlFocus(null)
+        : (stageCharacters
+          ? getCameraActorFocus(
+              openingFocusKey === 'boyfriend' ? boyfriend : opponentChar,
+              openingFocusKey,
+              null,
+            )
+          : null);
+      camera.reset(
+        openingFocus?.x ?? 120,
+        openingFocus?.y ?? 130,
+        loadedStages.get(activeStageId)?.defaultZoom || stageData.defaultZoom || 0.9,
+      );
       boyfriend.dance(true);
       if (opponentChar) opponentChar.dance(true);
       if (girlfriend) girlfriend.dance(true);
@@ -1847,7 +2074,6 @@ export async function init() {
         opponentChar?.atlas?.image,
         girlfriend?.atlas?.image,
         noteAtlas.image,
-        noteHoldImg,
         sickImg,
         goodImg,
         badImg,
@@ -1900,6 +2126,7 @@ export async function init() {
     rebindingDir = -1;
     countdownState.active = false;
     activeStageId = 'stage';
+    camera.setVerticalBounds(null);
     camera.targetScrollX = 120;
     camera.targetScrollY = 130;
     camera.targetZoom = stageData.defaultZoom || 0.9;
@@ -1957,6 +2184,7 @@ export async function init() {
 
       localStrums.setState(dir, 'confirm');
       if (localSinger) localSinger.playAnim(dirToSingAnim[dir], true, false);
+      triggerBlazinBrawlAnimations(targetNote, localSide);
       if (onlineMatch) {
         getOnlineModule()
           .then(({ publishLobbyNote }) => publishLobbyNote(onlineSession, targetNoteIndex, dir))
@@ -2084,6 +2312,7 @@ export async function init() {
       if (e.code === 'Tab' && !onlineSongPickMode) {
         e.preventDefault();
         fpPlayableChar = fpPlayableChar === 'bf' ? 'pico' : 'bf';
+        fpCategoryIdx = Math.min(fpCategoryIdx, getFreeplayCategories().length - 1);
         fpCharSwitchFlash = 1.0;
         const updatedList = getFilteredFreeplayItems();
         fpSelected = Math.min(fpSelected, updatedList.length - 1);
@@ -2105,7 +2334,8 @@ export async function init() {
         updateFreeplayPreview();
       } else if (e.code === 'KeyQ' || e.code === 'KeyE') {
         const step = e.code === 'KeyE' ? 1 : -1;
-        fpCategoryIdx = (fpCategoryIdx + step + FP_CATEGORIES.length) % FP_CATEGORIES.length;
+        const categories = getFreeplayCategories();
+        fpCategoryIdx = (fpCategoryIdx + step + categories.length) % categories.length;
         fpSelected = 0;
         fpSelectedFloat = 0;
         updateFreeplayPreview();
@@ -2273,7 +2503,10 @@ export async function init() {
         returnMode: fpReturnMode,
       });
     } else if (idx === 2) {
-      const avail = (activeSongMeta.hasErect && activeCharVariation !== 'pico')
+      const avail = (
+        activeSongMeta.hasErect &&
+        !(activeSongMeta.week === 8 && activeCharVariation === 'bf')
+      )
         ? FREEPLAY_DIFFS
         : ['easy', 'normal', 'hard'];
       const nextDiff = avail[(avail.indexOf(activeDiffName) + 1) % avail.length];
@@ -2298,7 +2531,7 @@ export async function init() {
     storyWeekScore = 0;
     storyPlaylist = [...wk.tracks];
     const firstId = storyPlaylist.shift();
-    startSong({ songId: firstId, diffName: diff, charVariation: 'bf', returnMode: 'story' });
+    startSong({ songId: firstId, diffName: diff, charVariation: wk.charVariation || 'bf', returnMode: 'story' });
   }
 
   function launchFreeplaySelection() {
@@ -2308,12 +2541,10 @@ export async function init() {
       const playable = list.filter((s) => !s.isRandom);
       item = playable[Math.floor(Math.random() * playable.length)];
     }
-    const diffName = FREEPLAY_DIFFS[fpDiffIdx] || 'hard';
+    const diffName = getEffectiveFreeplayDiff(item, FREEPLAY_DIFFS[fpDiffIdx] || 'hard');
     if (onlineSongPickMode) {
       onlineSelectedSongId = item.id;
-      onlineSelectedDiff = (diffName === 'erect' || diffName === 'nightmare') && !item.hasErect
-        ? 'hard'
-        : diffName;
+      onlineSelectedDiff = diffName;
       stopAllAudio();
       onlineSongPickMode = false;
       updateOnlineSongSelection();
@@ -2470,6 +2701,7 @@ export async function init() {
         } else if (gameState === 'freeplay') {
           if (box.action === 'toggleChar' && !onlineSongPickMode) {
             fpPlayableChar = fpPlayableChar === 'bf' ? 'pico' : 'bf';
+            fpCategoryIdx = Math.min(fpCategoryIdx, getFreeplayCategories().length - 1);
             fpCharSwitchFlash = 1.0;
             const updatedList = getFilteredFreeplayItems();
             fpSelected = Math.min(fpSelected, updatedList.length - 1);
@@ -2622,6 +2854,143 @@ export async function init() {
     ctx.restore();
   }
 
+  function getEventDurationSeconds(value, bpm, fallback = 0) {
+    if (value?.duration === undefined) return fallback;
+    const beats = Number(value.duration);
+    if (!Number.isFinite(beats) || beats <= 0) return 0;
+    return beats * (60 / (Number(bpm) || activeChart?.bpm || 150));
+  }
+
+  function getCharacterHeight(actor) {
+    const frame = actor?.currentAnim?.frames?.[0];
+    return (Number(actor?.animationRenderer?.height) || Number(frame?.frameHeight) || 0) * (actor?.scale || 1);
+  }
+
+  function getCameraActorFocus(actor, cameraKey, value) {
+    if (!actor) return null;
+
+    const frame = actor.currentAnim?.frames?.[0];
+    const width = (Number(actor.animationRenderer?.width) || Number(frame?.frameWidth) || 0) * actor.scale;
+    const height = getCharacterHeight(actor);
+    const bottomCentered = actor.anchorBottomCenter || Boolean(actor.animationRenderer);
+    const centerX = bottomCentered ? actor.x : actor.x + width / 2;
+    const centerY = bottomCentered ? actor.y - height / 2 : actor.y + height / 2;
+    const stageCharacterKey = {
+      boyfriend: 'bf',
+      opponent: 'dad',
+      girlfriend: 'gf',
+    }[cameraKey];
+    const stageOffset = loadedStages.get(activeStageId)?.characters?.[stageCharacterKey]?.cameraOffsets
+      || stageData[`camera_${cameraKey}`];
+    const stageOffsetX = Array.isArray(stageOffset) ? Number(stageOffset[0]) || 0 : 0;
+    const stageOffsetY = Array.isArray(stageOffset) ? Number(stageOffset[1]) || 0 : 0;
+    const characterCameraOffset = actor.data?.cameraOffsets || actor.data?.camera_position;
+    const characterOffsetX = Array.isArray(characterCameraOffset) ? Number(characterCameraOffset[0]) || 0 : 0;
+    const characterOffsetY = Array.isArray(characterCameraOffset) ? Number(characterCameraOffset[1]) || 0 : 0;
+    const eventOffsetX = Number(value?.x) || 0;
+    const eventOffsetY = Number(value?.y) || 0;
+
+    return {
+      x: centerX + stageOffsetX + characterOffsetX + eventOffsetX - CANVAS_WIDTH / 2,
+      y: centerY + stageOffsetY + characterOffsetY + eventOffsetY - CANVAS_HEIGHT / 2,
+    };
+  }
+
+  function getBlazinBrawlFocus(value) {
+    if (!boyfriend || !opponentChar) return null;
+    const playerCenterY = boyfriend.y - getCharacterHeight(boyfriend) / 2;
+    const opponentCenterY = opponentChar.y - getCharacterHeight(opponentChar) / 2;
+    return {
+      x: (boyfriend.x + opponentChar.x) / 2 + (Number(value?.x) || 0) - CANVAS_WIDTH / 2,
+      y: (playerCenterY + opponentCenterY) / 2 + (Number(value?.y) || 0) - CANVAS_HEIGHT / 2,
+    };
+  }
+
+  function dispatchChartEvent(event, bpm) {
+    const value = event.value;
+    switch (event.name) {
+      case 'FocusCamera': {
+        const charIndex = Number(value && typeof value === 'object' ? value.char : value);
+        const focusTargets = [
+          { actor: boyfriend, cameraKey: 'boyfriend' },
+          {
+            actor: gfActsAsOpponent ? girlfriend : opponentChar,
+            cameraKey: gfActsAsOpponent ? 'girlfriend' : 'opponent',
+          },
+          { actor: girlfriend, cameraKey: 'girlfriend' },
+        ];
+        const target = focusTargets[charIndex];
+        const focus = activeSongMeta?.blazin
+          ? getBlazinBrawlFocus(value)
+          : (target && getCameraActorFocus(target.actor, target.cameraKey, value));
+        if (!focus) {
+          console.debug('Ignoring FocusCamera event with unavailable character:', value);
+          return;
+        }
+        camera.setFocus(focus.x, focus.y, getEventDurationSeconds(value, bpm, 0.3));
+        break;
+      }
+      case 'ZoomCamera': {
+        const zoom = Number(value?.zoom);
+        if (!Number.isFinite(zoom)) {
+          console.debug('Ignoring ZoomCamera event with invalid zoom:', value);
+          return;
+        }
+        const mode = value.mode || 'direct';
+        const stageZoom = loadedStages.get(activeStageId)?.defaultZoom || stageData.defaultZoom || 0.9;
+        const targetZoom = mode === 'stage' ? stageZoom * zoom : zoom;
+        camera.setZoom(targetZoom, getEventDurationSeconds(value, bpm));
+        break;
+      }
+      case 'PlayAnimation': {
+        const targetName = String(value?.target || '').toLowerCase();
+        const playerTargets = ['boyfriend', 'bf', 'player', String(activePlayerId).toLowerCase()];
+        const opponentTargets = ['dad', 'opponent', String(activeOpponentId).toLowerCase()];
+        const target = playerTargets.includes(targetName)
+          ? boyfriend
+          : opponentTargets.includes(targetName)
+            ? (gfActsAsOpponent ? girlfriend : opponentChar)
+            : ['girlfriend', 'gf', 'nene', String(girlfriend?.data?.name || '').toLowerCase()].includes(targetName)
+              ? girlfriend
+              : null;
+        if (!target || typeof value?.anim !== 'string') {
+          console.debug('Ignoring PlayAnimation event with unavailable target or animation:', value);
+          return;
+        }
+        if (!target.animations.has(value.anim)) {
+          console.debug('Ignoring PlayAnimation event with unknown animation:', value);
+          return;
+        }
+        target.playAnim(value.anim, true, true);
+        break;
+      }
+      case 'SetCameraBop': {
+        const intensity = Number(value?.intensity);
+        const rate = Number(value?.rate);
+        camera.setBop(
+          Number.isFinite(intensity) ? intensity : 0,
+          Number.isFinite(rate) ? rate : camera.bopRate,
+        );
+        break;
+      }
+      default:
+        console.debug('Ignoring unsupported chart event:', event.name);
+    }
+  }
+
+  function triggerChartEvents(songPosition, bpm) {
+    while (
+      activeChartState.nextEventIndex < activeChartState.events.length &&
+      songPosition >= activeChartState.events[activeChartState.nextEventIndex].time
+    ) {
+      const event = activeChartState.events[activeChartState.nextEventIndex];
+      activeChartState.nextEventIndex += 1;
+      if (event.triggered) continue;
+      event.triggered = true;
+      dispatchChartEvent(event, bpm);
+    }
+  }
+
   function drawStageLayer(img, x, y, scrollFactor, flipX = false, scaleX = 1, scaleY = null) {
     if (!img) return;
     const sy = scaleY !== null ? scaleY : scaleX;
@@ -2645,23 +3014,26 @@ export async function init() {
   }
 
   function renderWorld(dt) {
-    camera.scrollX += (camera.targetScrollX - camera.scrollX) * 4.5 * dt;
-    camera.scrollY += (camera.targetScrollY - camera.scrollY) * 4.5 * dt;
-    camera.zoom += (camera.targetZoom - camera.zoom) * 5.0 * dt;
+    camera.update(dt);
 
     ctx.fillStyle = '#1b1528';
     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
     ctx.save();
     ctx.translate(CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2);
-    ctx.scale(camera.zoom, camera.zoom);
+    ctx.scale(camera.drawZoom, camera.drawZoom);
     ctx.translate(-CANVAS_WIDTH / 2, -CANVAS_HEIGHT / 2);
 
     const stg = loadedStages.get(activeStageId);
     const activeComposite = (stg && stg.composite) ? stg.composite : baseStageComposite;
-    const usingBaseStage = activeComposite === baseStageComposite;
+    const usingPhillyStage = Boolean(stg?.stageRenderer?.hasVisualAssets);
+    const usingBaseStage = !usingPhillyStage && activeComposite === baseStageComposite;
 
-    ctx.drawImage(activeComposite, -600 - camera.scrollX * 0.9, -350 - camera.scrollY * 0.9);
+    if (usingPhillyStage) {
+      stg.stageRenderer.draw(ctx, camera.scrollX, camera.scrollY, performance.now() / 1000);
+    } else {
+      ctx.drawImage(activeComposite, -600 - camera.scrollX * 0.9, -350 - camera.scrollY * 0.9);
+    }
 
     ctx.save();
     ctx.translate(-camera.scrollX, -camera.scrollY);
@@ -3104,7 +3476,7 @@ export async function init() {
     fpSelectedFloat += (fpSelected - fpSelectedFloat) * Math.min(1, dt * 12);
 
     const curItem = list[fpSelected] || list[0];
-    const curDiff = FREEPLAY_DIFFS[fpDiffIdx];
+    const curDiff = getEffectiveFreeplayDiff(curItem, FREEPLAY_DIFFS[fpDiffIdx]);
     const scoreKey = getFreeplayScoreKey(curItem, curDiff, isPicoMode);
     const saved = cachedScores[scoreKey] || { score: 0, accuracy: 0 };
 
@@ -3232,7 +3604,7 @@ export async function init() {
     }
 
     FREEPLAY_DIFFS.forEach((dName, idx) => {
-      const isActive = idx === fpDiffIdx;
+      const isActive = dName === curDiff;
       const isErectDot = dName === 'erect' || dName === 'nightmare';
       ctx.beginPath();
       ctx.arc(diffX - 60 + idx * 30, diffY + 70, isActive ? 7 : 5, 0, Math.PI * 2);
@@ -3247,7 +3619,7 @@ export async function init() {
     if (fpMiniArrowImg) {
       ctx.drawImage(fpMiniArrowImg, catStartX - 24, catY, 16, 20);
     }
-    FP_CATEGORIES.forEach((catLabel, cIdx) => {
+    getFreeplayCategories().forEach((catLabel, cIdx) => {
       const cx = catStartX + cIdx * 82;
       const active = cIdx === fpCategoryIdx;
       hoverBoxes.push({ x: cx - 6, y: catY - 6, w: 74, h: 32, action: 'cat', index: cIdx });
@@ -3260,7 +3632,6 @@ export async function init() {
     const activeCapAtlas = (isPicoMode && fpCapsulePicoAtlas) ? fpCapsulePicoAtlas : fpCapsuleAtlas;
     const activeCapFrames = (isPicoMode && fpCapsuleFramesPico.length > 0) ? fpCapsuleFramesPico : fpCapsuleFramesBf;
     const capFrame = activeCapFrames[0] || null;
-    const isErectMode = !isPicoMode && (curDiff === 'erect' || curDiff === 'nightmare');
 
     list.forEach((song, idx) => {
       const offset = idx - fpSelectedFloat;
@@ -3303,10 +3674,8 @@ export async function init() {
         drawHealthIcon(song.opp, capX + 56, capY + capH / 2, 0.52, false, false);
       }
 
-      const suffixLabel = isPicoMode && !song.isRandom
-        ? ' (Pico Mix)'
-        : (isErectMode && song.hasErect && !song.isRandom ? ' (Erect)' : '');
-      const displayTitle = `${song.title}${suffixLabel}`;
+      const songDiff = getEffectiveFreeplayDiff(song, FREEPLAY_DIFFS[fpDiffIdx]);
+      const displayTitle = getFreeplayDisplayTitle(song, fpPlayableChar, songDiff);
 
       ctx.textAlign = 'left';
       ctx.font = 'bold 26px "VCR OSD Mono", "Segoe UI", sans-serif';
@@ -3319,7 +3688,7 @@ export async function init() {
       ctx.fillStyle = (selected && !capFrame) ? '#475569' : '#CBD5E1';
       ctx.fillText(subTag, capX + 106, capY + 72);
 
-      const songScoreKey = getFreeplayScoreKey(song, curDiff, isPicoMode);
+      const songScoreKey = getFreeplayScoreKey(song, songDiff, isPicoMode);
       const songScore = cachedScores[songScoreKey] || { score: 0, accuracy: 0 };
       const rank = !song.isRandom && songScore.accuracy > 0 ? getFreeplayRank(songScore.accuracy) : null;
       if (rank) {
@@ -3898,24 +4267,39 @@ export async function init() {
       }
       const currentSec = activeChart.sections[secScanStart] || activeChart.sections[0];
 
-      if (currentSec) {
-        const isMall = activeStageId === 'mall' || activeStageId === 'mallEvil';
-        const localSide = getLocalSide();
-        const localMustHitSection = currentSec.mustHitSection === (localSide === 'player');
-        if (localMustHitSection) {
-          camera.targetScrollX = isMall ? 210 : 160;
-          camera.targetScrollY = 135;
+      if (currentSec && !camera.eventFocusActive) {
+        const stageCharacters = loadedStages.get(activeStageId)?.characters;
+        const followsPlayer = Boolean(currentSec.mustHitSection);
+        const cameraKey = followsPlayer ? 'boyfriend' : 'opponent';
+        const stageFocus = activeSongMeta?.blazin
+          ? getBlazinBrawlFocus(null)
+          : (stageCharacters
+            ? getCameraActorFocus(followsPlayer ? boyfriend : opponentChar, cameraKey, null)
+            : null);
+        if (stageFocus) {
+          camera.targetScrollX = stageFocus.x;
+          camera.targetScrollY = stageFocus.y;
         } else {
-          camera.targetScrollX = isMall ? -135 : 20;
-          camera.targetScrollY = 120;
+          const isMall = activeStageId === 'mall' || activeStageId === 'mallEvil';
+          const localSide = getLocalSide();
+          const localMustHitSection = currentSec.mustHitSection === (localSide === 'player');
+          if (localMustHitSection) {
+            camera.targetScrollX = isMall ? 210 : 160;
+            camera.targetScrollY = 135;
+          } else {
+            camera.targetScrollX = isMall ? -135 : 20;
+            camera.targetScrollY = 120;
+          }
         }
       }
 
       const activeBpm = currentSec ? currentSec.bpm : activeChart.bpm;
+      triggerChartEvents(songTime * 1000, activeBpm);
       const curBeat = Math.floor(songTime / (60 / activeBpm));
       if (curBeat > lastBeat) {
         lastBeat = curBeat;
         iconBeatScale = 1.18;
+        camera.pulseBop(curBeat);
         if (girlfriend && !gfActsAsOpponent) girlfriend.dance(false);
         if (curBeat % 2 === 0) {
           boyfriend.dance(false);
@@ -3957,6 +4341,7 @@ export async function init() {
             if (n.sustain > 0.05) n.holding = true;
             const singer = gfActsAsOpponent ? girlfriend : opponentChar;
             if (singer) singer.playAnim(dirToSingAnim[n.dir], true, false);
+            triggerBlazinBrawlAnimations(n, n.side);
             if (prefs.showOpponentNotes) {
               getStrumsForSide(n.side).setState(n.dir, 'confirm', Math.max(0.11, n.sustain));
             }

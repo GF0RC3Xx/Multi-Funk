@@ -115,6 +115,19 @@ function readScoresFromDisk() {
 
 export let cachedScores = readScoresFromDisk();
 
+export const activeChartState = {
+  events: [],
+  nextEventIndex: 0,
+};
+
+export function resetActiveChartEvents(events = activeChartState.events) {
+  activeChartState.events = Array.isArray(events) ? events : [];
+  for (const event of activeChartState.events) {
+    event.triggered = false;
+  }
+  activeChartState.nextEventIndex = 0;
+}
+
 export function saveSongScore(songId, diff, score, accuracy, charTag = 'bf') {
   const key = charTag === 'pico' ? `${songId}_${diff}_pico` : `${songId}_${diff}`;
   const prev = cachedScores[key] || { score: 0, accuracy: 0 };

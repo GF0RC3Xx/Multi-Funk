@@ -2,7 +2,6 @@ import { CANVAS_WIDTH } from './game-data.js';
 import {
   drawSparrowFrame,
   getAtlasAnimFrames,
-  getTrimmedFrameCanvas,
 } from './asset-loader.js';
 
 // ============================================================================
@@ -12,16 +11,15 @@ import {
 const NOTE_DIRS = ['left', 'down', 'up', 'right'];
 
 const DIR_CONFIG = {
-  left: { xmlPrefix: 'noteLeft', holdColIndex: 0 },
-  down: { xmlPrefix: 'noteDown', holdColIndex: 2 },
-  up: { xmlPrefix: 'noteUp', holdColIndex: 4 },
-  right: { xmlPrefix: 'noteRight', holdColIndex: 6 },
+  left: { note: 'purple', static: '10000', press: 'left press', confirm: 'left confirm', hold: 'purple' },
+  down: { note: 'blue', static: '20000', press: 'down press', confirm: 'down confirm', hold: 'blue' },
+  up: { note: 'green', static: '40000', press: 'up press', confirm: 'up confirm', hold: 'green' },
+  right: { note: 'red', static: '30000', press: 'right press', confirm: 'right confirm', hold: 'red' },
 };
 
 export class NoteRenderer {
-  constructor(noteAtlas, holdImage) {
+  constructor(noteAtlas) {
     this.atlas = noteAtlas;
-    this.holdImage = holdImage;
     this.noteFrames = new Map();
     this.receptorSprites = new Map();
     this.holdSprites = new Map();
@@ -33,115 +31,54 @@ export class NoteRenderer {
   _initNoteAndReceptorSprites() {
     for (const dir of NOTE_DIRS) {
       const cfg = DIR_CONFIG[dir];
-      const matched = getAtlasAnimFrames(this.atlas, cfg.xmlPrefix);
-      const frame = matched[0] || this.atlas.frames[0];
-      if (!frame) continue;
-
-      this.noteFrames.set(dir, frame);
-      this.receptorSprites.set(`${dir}_static`, this._bakeReceptorVariant(frame, 'static'));
-      this.receptorSprites.set(`${dir}_press`, this._bakeReceptorVariant(frame, 'press'));
-      this.receptorSprites.set(`${dir}_confirm`, this._bakeReceptorVariant(frame, 'confirm'));
+      const noteFrame = getAtlasAnimFrames(this.atlas, `${cfg.note} instance`)[0];
+      const staticFrame = getAtlasAnimFrames(this.atlas, `arrow static instance ${cfg.static}`)[0];
+      const pressFrame = getAtlasAnimFrames(this.atlas, cfg.press)[0];
+      const confirmFrame = getAtlasAnimFrames(this.atlas, cfg.confirm)[0];
+      if (noteFrame) this.noteFrames.set(dir, noteFrame);
+      if (staticFrame) this.receptorSprites.set(`${dir}_static`, staticFrame);
+      if (pressFrame) this.receptorSprites.set(`${dir}_press`, pressFrame);
+      if (confirmFrame) this.receptorSprites.set(`${dir}_confirm`, confirmFrame);
     }
   }
 
-  _bakeReceptorVariant(frame, mode) {
-    const w = frame.width;
-    const h = frame.height;
-    const off = document.createElement('canvas');
-    off.width = w;
-    off.height = h;
-    const octx = off.getContext('2d');
-
-    octx.drawImage(this.atlas.image, frame.x, frame.y, w, h, 0, 0, w, h);
-    const imgData = octx.getImageData(0, 0, w, h);
-    const d = imgData.data;
-
-    for (let i = 0; i < d.length; i += 4) {
-      const a = d[i + 3];
-      if (a === 0) continue;
-
-      const r = d[i];
-      const g = d[i + 1];
-      const b = d[i + 2];
-
-      if (mode === 'static') {
-        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        const gray = Math.round(lum * 0.72 + 52);
-        d[i] = gray;
-        d[i + 1] = gray;
-        d[i + 2] = Math.min(255, gray + 8);
-        d[i + 3] = Math.round(a * 0.88);
-      } else if (mode === 'press') {
-        d[i] = Math.round(r * 0.65);
-        d[i + 1] = Math.round(g * 0.65);
-        d[i + 2] = Math.round(b * 0.65);
-      } else if (mode === 'confirm') {
-        d[i] = Math.min(255, Math.round(r * 1.15 + 65));
-        d[i + 1] = Math.min(255, Math.round(g * 1.15 + 65));
-        d[i + 2] = Math.min(255, Math.round(b * 1.15 + 65));
-      }
-    }
-
-    octx.putImageData(imgData, 0, 0);
-    return off;
+  _frameToCanvas(frame) {
+    const canvas = document.createElement('canvas');
+    canvas.width = frame.width;
+    canvas.height = frame.height;
+    canvas.getContext('2d').drawImage(
+      this.atlas.image,
+      frame.x,
+      frame.y,
+      frame.width,
+      frame.height,
+      0,
+      0,
+      frame.width,
+      frame.height
+    );
+    return canvas;
   }
 
   _initHoldSprites() {
-    if (!this.holdImage) return;
-
-    const imgW = this.holdImage.width;
-    const imgH = this.holdImage.height;
-    const colW = imgW / 8;
-
-    const extractColumn = (colIdx) => {
-      const sx = Math.round(colIdx * colW);
-      const sw = Math.max(1, Math.round((colIdx + 1) * colW) - sx);
-
-      const temp = document.createElement('canvas');
-      temp.width = sw;
-      temp.height = imgH;
-      const tctx = temp.getContext('2d');
-      tctx.drawImage(this.holdImage, sx, 0, sw, imgH, 0, 0, sw, imgH);
-
-      const data = tctx.getImageData(0, 0, sw, imgH).data;
-      let trimH = imgH;
-      for (let y = 10; y < imgH; y++) {
-        let rowHasOpaque = false;
-        for (let x = 0; x < sw; x++) {
-          if (data[(y * sw + x) * 4 + 3] > 20) {
-            rowHasOpaque = true;
-            break;
-          }
-        }
-        if (!rowHasOpaque) {
-          trimH = y;
-          break;
-        }
-      }
-
-      const out = document.createElement('canvas');
-      out.width = sw;
-      out.height = Math.max(1, trimH);
-      out.getContext('2d').drawImage(temp, 0, 0, sw, trimH, 0, 0, sw, trimH);
-      return out;
-    };
-
     for (const dir of NOTE_DIRS) {
-      const baseCol = DIR_CONFIG[dir].holdColIndex;
-      this.holdSprites.set(`${dir}_piece`, extractColumn(baseCol));
-      this.holdSprites.set(`${dir}_end`, extractColumn(baseCol + 1));
+      const color = DIR_CONFIG[dir].hold;
+      const piece = getAtlasAnimFrames(this.atlas, `${color} hold piece`)[0];
+      const endPrefix = color === 'purple' ? 'pruple end hold' : `${color} hold end`;
+      const end = getAtlasAnimFrames(this.atlas, endPrefix)[0];
+      if (piece) this.holdSprites.set(`${dir}_piece`, this._frameToCanvas(piece));
+      if (end) this.holdSprites.set(`${dir}_end`, this._frameToCanvas(end));
     }
   }
 
   drawReceptor(ctx, dir, state, x, y, baseScale, animScaleMult = 1.0) {
-    const frame = this.noteFrames.get(dir);
+    const frame = this.receptorSprites.get(`${dir}_${state}`)
+      || this.receptorSprites.get(`${dir}_static`);
     if (!frame) return;
 
-    const sprite = this.receptorSprites.get(`${dir}_${state}`) || this.receptorSprites.get(`${dir}_static`);
     drawSparrowFrame(ctx, this.atlas, frame, x, y, {
       scale: baseScale * animScaleMult,
       center: true,
-      overrideCanvas: sprite,
     });
   }
 

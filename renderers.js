@@ -133,6 +133,8 @@ export class AnimateAtlasRenderer {
     const rawH = Math.max(200, maxY - minY + 40);
     this.centerOffsetX = cx;
     this.bottomOffsetY = bottomY;
+    this.width = rawW;
+    this.height = rawH;
 
     const outW = 480;
     const outH = 480;
@@ -365,6 +367,185 @@ export class FNFAlphabetRenderer {
   }
 }
 
+export class StageCamera {
+  constructor(scrollX, scrollY, zoom) {
+    this.verticalBounds = null;
+    this.reset(scrollX, scrollY, zoom);
+  }
+
+  reset(scrollX, scrollY, zoom) {
+    this.scrollX = scrollX;
+    this.scrollY = this.clampY(scrollY);
+    this.targetScrollX = scrollX;
+    this.targetScrollY = this.clampY(scrollY);
+    this.zoom = zoom;
+    this.targetZoom = zoom;
+    this.focusTween = null;
+    this.zoomTween = null;
+    this.eventFocusActive = false;
+    this.bopIntensity = 1;
+    this.bopRate = 4;
+    this.bopConfigured = false;
+    this.bopOffset = 0;
+  }
+
+  clampY(y) {
+    if (!this.verticalBounds || !Number.isFinite(y)) return y;
+    return Math.max(this.verticalBounds.minY, Math.min(this.verticalBounds.maxY, y));
+  }
+
+  setVerticalBounds(bounds) {
+    const minY = Number(bounds?.minY);
+    const maxY = Number(bounds?.maxY);
+    this.verticalBounds = Number.isFinite(minY) && Number.isFinite(maxY) && maxY >= minY
+      ? { minY, maxY }
+      : null;
+    this.scrollY = this.clampY(this.scrollY);
+    this.targetScrollY = this.clampY(this.targetScrollY);
+    if (this.focusTween) {
+      this.focusTween.fromY = this.clampY(this.focusTween.fromY);
+      this.focusTween.toY = this.clampY(this.focusTween.toY);
+    }
+  }
+
+  get drawZoom() {
+    return this.zoom + this.bopOffset;
+  }
+
+  setFocus(x, y, duration = 0) {
+    this.eventFocusActive = true;
+    this.targetScrollX = x;
+    this.targetScrollY = this.clampY(y);
+    this.focusTween = duration > 0
+      ? {
+          fromX: this.scrollX,
+          fromY: this.scrollY,
+          toX: x,
+          toY: this.targetScrollY,
+          elapsed: 0,
+          duration,
+        }
+      : null;
+    if (!this.focusTween) {
+      this.scrollX = x;
+      this.scrollY = this.targetScrollY;
+    }
+  }
+
+  setZoom(zoom, duration = 0) {
+    this.targetZoom = zoom;
+    this.zoomTween = duration > 0
+      ? {
+          from: this.zoom,
+          to: zoom,
+          elapsed: 0,
+          duration,
+        }
+      : null;
+    if (!this.zoomTween) this.zoom = zoom;
+  }
+
+  setBop(intensity, rate) {
+    this.bopIntensity = Number.isFinite(intensity) ? Math.max(0, intensity) : 0;
+    this.bopRate = Number.isFinite(rate) ? Math.max(0, Math.round(rate)) : this.bopRate;
+    this.bopConfigured = true;
+  }
+
+  pulseBop(beat) {
+    if (!this.bopConfigured || this.bopRate < 1) return;
+    const phase = Math.floor(this.bopRate / 2);
+    if (beat % this.bopRate !== phase) return;
+    this.bopOffset = this.bopIntensity * 0.015;
+  }
+
+  update(dt) {
+    const safeDt = Math.max(0, Number(dt) || 0);
+    if (this.focusTween) {
+      this.focusTween.elapsed += safeDt;
+      const progress = Math.min(1, this.focusTween.elapsed / this.focusTween.duration);
+      const eased = progress * progress * (3 - 2 * progress);
+      this.scrollX = this.focusTween.fromX + (this.focusTween.toX - this.focusTween.fromX) * eased;
+      this.scrollY = this.focusTween.fromY + (this.focusTween.toY - this.focusTween.fromY) * eased;
+      if (progress === 1) this.focusTween = null;
+    } else {
+      const follow = 1 - Math.exp(-4.5 * safeDt);
+      this.scrollX += (this.targetScrollX - this.scrollX) * follow;
+      this.scrollY += (this.targetScrollY - this.scrollY) * follow;
+    }
+    this.scrollY = this.clampY(this.scrollY);
+    this.targetScrollY = this.clampY(this.targetScrollY);
+
+    if (this.zoomTween) {
+      this.zoomTween.elapsed += safeDt;
+      const progress = Math.min(1, this.zoomTween.elapsed / this.zoomTween.duration);
+      const eased = progress * progress * (3 - 2 * progress);
+      this.zoom = this.zoomTween.from + (this.zoomTween.to - this.zoomTween.from) * eased;
+      if (progress === 1) this.zoomTween = null;
+    } else {
+      this.zoom += (this.targetZoom - this.zoom) * (1 - Math.exp(-5 * safeDt));
+    }
+
+    this.bopOffset *= Math.exp(-8 * safeDt);
+  }
+}
+
+export class PhillyStreetsRenderer {
+  constructor(props) {
+    this.props = [...props].sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
+    this.hasVisualAssets = this.props.some((prop) => prop.image || prop.atlas);
+  }
+
+  draw(ctx, cameraX, cameraY, timeSeconds) {
+    for (const prop of this.props) {
+      const position = Array.isArray(prop.position) ? prop.position : [0, 0];
+      const scale = Array.isArray(prop.scale) ? prop.scale : [1, 1];
+      const scroll = Array.isArray(prop.scroll) ? prop.scroll : [1, 1];
+      const x = position[0] - cameraX * (Number(scroll[0]) || 0);
+      const y = position[1] - cameraY * (Number(scroll[1]) || 0);
+      const scaleX = Number(scale[0]) || 1;
+      const scaleY = Number(scale[1]) || scaleX;
+      const alpha = Number.isFinite(Number(prop.alpha)) ? Number(prop.alpha) : 1;
+      if (alpha <= 0) continue;
+
+      ctx.save();
+      ctx.translate(x, y);
+      if (prop.angle) ctx.rotate((Number(prop.angle) * Math.PI) / 180);
+
+      if (typeof prop.assetPath === 'string' && prop.assetPath.startsWith('#')) {
+        ctx.globalAlpha *= alpha;
+        ctx.fillStyle = prop.assetPath;
+        ctx.fillRect(0, 0, scaleX, scaleY);
+        ctx.restore();
+        continue;
+      }
+
+      const animation = Array.isArray(prop.animations) ? prop.animations[0] : null;
+      const frames = prop.frames || [];
+      const frame = frames.length > 0
+        ? frames[Math.floor(timeSeconds * (Number(animation?.frameRate) || 24)) % frames.length]
+        : null;
+      const flipX = Boolean(prop.flipX || animation?.flipX);
+
+      if (prop.atlas && frame) {
+        drawSparrowFrame(ctx, prop.atlas, frame, 0, 0, {
+          scale: scaleX,
+          flipX,
+          alpha,
+        });
+      } else if (prop.image) {
+        ctx.globalAlpha *= alpha;
+        if (flipX) {
+          ctx.translate(prop.image.width * scaleX, 0);
+          ctx.scale(-1, 1);
+        }
+        ctx.drawImage(prop.image, 0, 0, prop.image.width * scaleX, prop.image.height * scaleY);
+      }
+
+      ctx.restore();
+    }
+  }
+}
+
 // ============================================================================
 // 3. UNIVERSAL CHARACTER CONTROLLER (PSYCH ENGINE + V-SLICE JSON SUPPORT)
 // ============================================================================
@@ -526,34 +707,34 @@ export class FNFCharacter {
   }
 
   _addTimelineAnimations() {
-    const swapLabel = this.swapLeftRight;
-    const definitions = [
-      ['singLEFTmiss', swapLabel ? 'Right Miss' : 'Left Miss'],
-      ['singRIGHTmiss', swapLabel ? 'Left Miss' : 'Right Miss'],
-      ['singDOWNmiss', 'Down Miss'],
-      ['singUPmiss', 'Up Miss'],
-      ['hey', 'Hey'],
-      ['cheer', 'Cheer'],
-      ['cock', 'Gun Reload'],
-      ['shootMISS', 'Hit'],
-      ['shoot', 'Shoot'],
-      ['intro1', 'Pissed Off'],
-      ['intro2', 'Shoot and Return'],
-      ['burpShit', '*BURP* ... Shit'],
-      ['burpSmile', 'Burp Smile'],
-      ['shit', 'Burp Censor'],
-    ];
+    for (const animDef of this._normalizeAnimList(this.data.animations)) {
+      const animName = animDef.anim || animDef.name;
+      const labelName = animDef.prefix || animDef.name;
+      if (!animName || !labelName) continue;
 
-    for (const [animName, labelName] of definitions) {
-      const label = this.animationRenderer.labels.get(labelName);
+      let resolvedLabel = labelName;
+      let label = this.animationRenderer.labels.get(labelName);
+      if (!label) {
+        const match = [...this.animationRenderer.labels.entries()]
+          .find(([name]) => name.toLowerCase() === labelName.toLowerCase());
+        if (match) {
+          [resolvedLabel, label] = match;
+        }
+      }
       if (!label) continue;
+
+      const frameIndices = animDef.indices || animDef.frameIndices;
+      const frameCount = Array.isArray(frameIndices) && frameIndices.length > 0
+        ? frameIndices.length
+        : label.duration;
       this.animations.set(animName, {
         name: animName,
-        frames: Array.from({ length: label.duration }, () => null),
-        fps: this.animationRenderer.fps,
-        loop: false,
-        offsets: [0, 0],
-        timelineLabel: labelName,
+        frames: Array.from({ length: frameCount }, () => null),
+        frameIndices: Array.isArray(frameIndices) ? frameIndices : null,
+        fps: animDef.fps || animDef.frameRate || this.animationRenderer.fps,
+        loop: animDef.loop !== undefined ? Boolean(animDef.loop) : Boolean(animDef.looped),
+        offsets: Array.isArray(animDef.offsets) ? animDef.offsets : [0, 0],
+        timelineLabel: resolvedLabel,
       });
     }
   }
@@ -687,12 +868,14 @@ export class FNFCharacter {
     const baseY = overrideY !== null ? overrideY : this.y;
 
     if (this.currentAnim.timelineLabel && this.animationRenderer) {
+      const [offX, offY] = this.currentAnim.offsets || [0, 0];
+      const offsetScale = s / this.scale;
       this.animationRenderer.drawTimelineLabel(
         ctx,
         this.currentAnim.timelineLabel,
-        this.frameIndex,
-        baseX,
-        baseY,
+        this.currentAnim.frameIndices?.[this.frameIndex] ?? this.frameIndex,
+        baseX - offX * offsetScale,
+        baseY - offY * offsetScale,
         s,
         this.flipX
       );

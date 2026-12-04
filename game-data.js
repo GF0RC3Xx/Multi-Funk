@@ -8,9 +8,10 @@ export const PATHS = {
   stageFront: './stages/stage/stagefront.png',
   stageCurtains: './stages/stage/stagecurtains.png',
   stageLight: './stages/stage/stage_light.png',
-  noteXml: './note/notes.xml',
-  noteImg: './note/notes.png',
-  noteHoldImg: './note/NOTE_hold_assets.png',
+  phillyStreetsJson: './stages/phillyStreets/phillyStreets.json',
+  phillyStreetsErectJson: './stages/phillyStreets/phillyStreetsErect.json',
+  noteXml: './note/NOTE_assets.xml',
+  noteImg: './note/NOTE_assets.png',
 
   // Fonts & Gameplay UI
   fontVcr: './assets/fonts/vcr.ttf',
@@ -193,6 +194,15 @@ export const CHARACTER_REGISTRY = {
     stagePosOverride: [984, 856],
     fallback: 'pico',
   },
+  'pico-blazin': {
+    label: "Pico (Blazin')",
+    json: './characters/pico-blazin/pico-blazin.json',
+    animationJson: './characters/pico-blazin/Animation.json',
+    spriteJson: './characters/pico-blazin/spritemap1.json',
+    spriteImg: './characters/pico-blazin/spritemap1.png',
+    color: '#B7D855',
+    fallback: 'pico-playable',
+  },
   gf: {
     label: 'Girlfriend',
     json: './characters/gf/gf.json',
@@ -256,6 +266,32 @@ export const CHARACTER_REGISTRY = {
     color: '#B7D855',
     defaultJson: PICO_DEFAULT_JSON,
   },
+  darnell: {
+    label: 'Darnell',
+    json: './characters/darnell/darnell.json',
+    animationJson: './characters/darnell/Animation.json',
+    spriteJson: './characters/darnell/spritemap1.json',
+    spriteImg: './characters/darnell/spritemap1.png',
+    icon: './assets/icons/icon-darnell.png',
+    color: '#D85535',
+  },
+  nene: {
+    label: 'Nene',
+    json: './characters/nene/nene.json',
+    animationJson: './characters/nene/Animation.json',
+    spriteJson: './characters/nene/spritemap1.json',
+    spriteImg: './characters/nene/spritemap1.png',
+    color: '#E879B9',
+  },
+  'darnell-blazin': {
+    label: "Darnell (Blazin')",
+    json: './characters/darnell-blazin/darnell-blazin.json',
+    animationJson: './characters/darnell-blazin/Animation.json',
+    spriteJson: './characters/darnell-blazin/spritemap1.json',
+    spriteImg: './characters/darnell-blazin/spritemap1.png',
+    icon: './assets/icons/icon-darnell.png',
+    color: '#D85535',
+  },
   mom: {
     label: 'Mommy Mearest',
     json: './characters/mom/mom.json',
@@ -315,7 +351,7 @@ export const CHARACTER_REGISTRY = {
   },
 };
 
-export const OPPONENT_KEYS = ['dad', 'spooky', 'pico', 'mom', 'parents', 'monster', 'senpai', 'spirit', 'tankman'];
+export const OPPONENT_KEYS = ['dad', 'spooky', 'pico', 'darnell', 'darnell-blazin', 'mom', 'parents', 'monster', 'senpai', 'spirit', 'tankman'];
 
 export const SONG_CATALOG = [
   { id: 'tutorial', title: 'Tutorial', week: 0, album: 'FNF OST VOL 1', stage: 'stage', bf: 'boyfriend', gf: 'gf', opp: 'gf', voiceOpp: 'gf', hasErect: false, hasPico: false, gfIsOpponent: true },
@@ -340,6 +376,10 @@ export const SONG_CATALOG = [
   { id: 'ugh', title: 'Ugh', week: 7, album: 'FNF OST VOL 2', stage: 'tank', bf: 'boyfriend', gf: 'gf', opp: 'tankman', voiceOpp: 'tankman', hasErect: true, hasPico: true },
   { id: 'guns', title: 'Guns', week: 7, album: 'FNF OST VOL 2', stage: 'tank', bf: 'boyfriend', gf: 'gf', opp: 'tankman', voiceOpp: 'tankman', hasErect: false, hasPico: true },
   { id: 'stress', title: 'Stress', week: 7, album: 'FNF OST VOL 2', stage: 'tank', bf: 'boyfriend', gf: 'gf', opp: 'tankman', voiceOpp: 'tankman', hasErect: false, hasPico: true },
+  { id: 'darnell', title: 'Darnell', week: 8, album: 'FNF OST VOL 3', stage: 'phillyStreets', bf: 'boyfriend', gf: 'nene', opp: 'darnell', voiceOpp: 'darnell', hasErect: true, hasPico: true, bfMix: true },
+  { id: 'lit_up', title: 'Lit Up', week: 8, album: 'FNF OST VOL 3', stage: 'phillyStreets', chartName: 'lit-up', bf: 'boyfriend', gf: 'nene', opp: 'darnell', voiceOpp: 'darnell', hasErect: false, hasPico: true, bfMix: true },
+  { id: '2hot', title: '2Hot', week: 8, album: 'FNF OST VOL 3', stage: 'phillyStreets', bf: 'boyfriend', gf: 'nene', opp: 'darnell', voiceOpp: 'darnell', hasErect: false, hasPico: true },
+  { id: 'blazin', title: "Blazin'", week: 8, album: 'FNF OST VOL 3', stage: 'phillyStreets', bf: 'boyfriend', gf: 'nene', opp: 'darnell-blazin', voiceOpp: 'darnell', hasErect: false, hasPico: true, blazin: true },
 ];
 
 export const STORY_WEEKS = [
@@ -350,4 +390,5 @@ export const STORY_WEEKS = [
   { id: 'week5', title: 'RED SNOW', tracks: ['cocoa', 'eggnog', 'winter-horrorland'], opp: 'parents' },
   { id: 'week6', title: 'HATING SIMULATOR', tracks: ['senpai', 'roses', 'thorns'], opp: 'senpai' },
   { id: 'week7', title: 'TANKMAN', tracks: ['ugh', 'guns', 'stress'], opp: 'tankman' },
+  { id: 'weekend1', title: 'WEEKEND 1', tracks: ['darnell', 'lit_up', '2hot', 'blazin'], opp: 'darnell', gf: 'nene', bf: 'pico-playable', charVariation: 'pico' },
 ];

@@ -52,6 +52,31 @@ export async function loadOptionalJSON(src) {
   }
 }
 
+export function normalizeVSliceChart(chart) {
+  if (!chart || typeof chart !== 'object' || Array.isArray(chart)) return null;
+  const rawEvents = Array.isArray(chart.events) ? chart.events : [];
+  const events = rawEvents
+    .map((event) => ({
+      time: Number(event?.t),
+      name: event?.e,
+      value: event?.v,
+      triggered: false,
+    }))
+    .filter((event) => {
+      if (Number.isFinite(event.time)) return true;
+      console.warn('Skipping chart event with invalid timestamp:', event);
+      return false;
+    })
+    .sort((a, b) => a.time - b.time);
+
+  return { ...chart, events };
+}
+
+export async function loadOptionalChartJSON(src) {
+  const chart = await loadOptionalJSON(src);
+  return normalizeVSliceChart(chart);
+}
+
 const audioBufferCache = new Map();
 
 export async function loadAudioBuffer(audioCtx, src) {
@@ -82,6 +107,11 @@ export async function loadFirstAudioBuffer(audioCtx, urls) {
     if (buf) return buf;
   }
   return null;
+}
+
+export function loadSongStem(audioCtx, songId, stemNames) {
+  const urls = stemNames.map((stem) => `./songs/${songId}/${stem}.ogg`);
+  return loadFirstAudioBuffer(audioCtx, urls);
 }
 
 const warmupCanvas = document.createElement('canvas');
