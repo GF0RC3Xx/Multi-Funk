@@ -456,9 +456,9 @@ export const SONG_CATALOG = [
   { id: 'target-practice', title: 'Target Practice', week: 9, album: 'WII FUNKIN V3', stage: 'arena', bf: 'bfmii', gf: 'gf', opp: 'matt', voiceOpp: 'matt', hasErect: false, hasPico: false },
   { id: 'sporting', title: 'Sporting', week: 10, album: 'WII FUNKIN V3', stage: 'boxingnight', bf: 'boxing_bf', gf: 'gf', opp: 'boxingmatt', voiceOpp: 'boxingmatt', hasErect: false, hasPico: false },
   { id: 'boxing-match', title: 'Boxing Match', week: 10, album: 'WII FUNKIN V3', stage: 'boxingnight', bf: 'boxing_bf', gf: 'gf', opp: 'boxingmatt', voiceOpp: 'boxingmatt', hasErect: false, hasPico: false },
-  { id: 'shimmy', title: 'Shimmy', week: 11, album: 'WII FUNKIN V3', stage: 'unknownnew', bf: 'bfmii', gf: 'gf', opp: 'swordmatt', voiceOpp: 'matt', hasErect: false, hasPico: false },
-  { id: 'combat', title: 'Combat', week: 11, album: 'WII FUNKIN V3', stage: 'unknownnew', bf: 'bfmii', gf: 'gf', opp: 'swordmatt', voiceOpp: 'matt', hasErect: false, hasPico: false },
-  { id: 'one-hit', title: 'One Hit', week: 11, album: 'WII FUNKIN V3', stage: 'unknownnew', bf: 'bfmii', gf: 'gf', opp: 'swordmatt', voiceOpp: 'matt', hasErect: false, hasPico: false },
+  { id: 'shimmy', title: 'Shimmy', week: 11, album: 'WII FUNKIN V3', stage: 'unknownnew', bf: 'bfmii', gf: null, opp: 'swordmatt', voiceOpp: 'matt', hasErect: false, hasPico: false },
+  { id: 'combat', title: 'Combat', week: 11, album: 'WII FUNKIN V3', stage: 'unknownnew', bf: 'bfmii', gf: null, opp: 'swordmatt', voiceOpp: 'matt', hasErect: false, hasPico: false },
+  { id: 'one-hit', title: 'One Hit', week: 11, album: 'WII FUNKIN V3', stage: 'unknownnew', bf: 'bfmii', gf: null, opp: 'swordmatt', voiceOpp: 'matt', hasErect: false, hasPico: false },
 ];
 
 export const STORY_WEEKS = [
@@ -471,6 +471,7 @@ export const STORY_WEEKS = [
   { id: 'week7', title: 'TANKMAN', tracks: ['ugh', 'guns', 'stress'], opp: 'tankman' },
   { id: 'weekend1', title: 'WEEKEND 1', tracks: ['darnell', 'lit_up', '2hot', 'blazin'], opp: 'darnell', gf: 'nene', bf: 'pico-playable', charVariation: 'pico' },
   { id: 'wiik1', title: 'WIIK 1', tracks: ['light-it-up', 'ruckus', 'target-practice'], opp: 'matt', bf: 'bfmii' },
-  { id: 'wiikz', title: 'WIIK Z', tracks: ['shimmy', 'combat', 'one-hit'], opp: 'swordmatt', bf: 'bfmii' },
+  { id: 'wiik2', title: 'WIIK 2', tracks: ['sporting', 'boxing-match'], opp: 'boxingmatt', bf: 'boxing_bf' },
+  { id: 'wiikz', title: 'WIIK Z', tracks: ['shimmy', 'combat', 'one-hit'], opp: 'swordmatt', bf: 'bfmii', hideGf: true },
 ];
 

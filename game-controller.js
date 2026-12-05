@@ -644,8 +644,8 @@ export async function init() {
           { img: bg, x: -450, y: -100, sx: 2.0 },
           { img: layer4, x: 23, y: 150, sx: 2.0 },
           { img: layer5, x: -458, y: 254, sx: 2.4 },
-          { img: platform, x: 245, y: 685, sx: 1.0 },
-          { img: platform, x: 1485, y: 685, sx: 1.0 },
+          { img: platform, x: 245, y: 745, sx: 1.0 },
+          { img: platform, x: 1485, y: 745, sx: 1.0 },
           { img: split8, x: 0, y: -500, sx: 2.4 },
         ], 3400, 1800);
       }
@@ -835,7 +835,7 @@ export async function init() {
     const alignCharacterToNativeFloor = (charObj, skinId, nativeId, baseStagePos) => {
       if (!charObj || !skinId || skinId === nativeId) return;
       if (charObj.anchorBottomCenter || charObj.animationRenderer) return;
-      const nativeRef = nativeId === 'boyfriend' ? baseBfEntry : null;
+      const nativeRef = nativeId === 'boyfriend' ? baseBfEntry : (CHARACTER_REGISTRY[nativeId] ? null : baseBfEntry);
       const refEntry = nativeRef || baseBfEntry;
       if (!refEntry) return;
       const refPos = Array.isArray(refEntry.json?.position) ? refEntry.json.position : [0, 350];
@@ -844,7 +844,7 @@ export async function init() {
       const refH = (refFrame?.frameHeight || 412) * (refEntry.json?.scale || 1);
       const targetBottomY = baseStagePos[1] + (refPos[1] || 0) + refH;
       const curH = (charObj.currentAnim?.frames?.[0]?.frameHeight || refH) * charObj.scale;
-      charObj.y = targetBottomY - curH;
+      charObj.y = charObj.anchorBottomCenter ? targetBottomY : (targetBottomY - curH);
     };
     const alignBfSkinFloor = (charObj, skinId, baseStagePos) => alignCharacterToNativeFloor(charObj, skinId, activeSongMeta?.bf || 'boyfriend', baseStagePos);
 
@@ -865,7 +865,7 @@ export async function init() {
         pixelArt: pEntry.pixel,
         useRawStagePos: isBlazinBrawl || (!Array.isArray(stageBfPos) && Boolean(cfg.stagePosOverride)),
         forceFlipX: resolvedFlipX,
-        anchorBottomCenter: Boolean(cfg.anchorBottomCenter),
+        anchorBottomCenter: Boolean(cfg.anchorBottomCenter) || skySkinKeys.includes(bfKey),
         groundY: cfg.groundY ?? null,
         fallbackAnims: cfg.defaultJson?.animations || null,
         animationRenderer: pEntry.animationRenderer || null,
@@ -874,7 +874,9 @@ export async function init() {
       if (!isBlazinBrawl) alignBfSkinFloor(boyfriend, bfKey, bfStagePos);
     }
 
-    if (gfEntry) {
+    if (!gfKey || activeStageId === 'unknownnew') {
+      girlfriend = null;
+    } else if (gfEntry) {
       const cfg = gfEntry.cfg || CHARACTER_REGISTRY[gfKey] || {};
       const gPos = Array.isArray(stageGfPos) ? stageGfPos : (cfg.stagePosOverride || gfStagePos);
       girlfriend = new FNFCharacter(gfEntry.json, gfEntry.atlas, gPos, {
@@ -883,7 +885,7 @@ export async function init() {
         pixelArt: gfEntry.pixel,
         useRawStagePos: isBlazinBrawl || (!Array.isArray(stageGfPos) && Boolean(cfg.stagePosOverride)),
         forceFlipX: cfg.forceFlipX !== undefined ? cfg.forceFlipX : null,
-        anchorBottomCenter: Boolean(cfg.anchorBottomCenter),
+        anchorBottomCenter: Boolean(cfg.anchorBottomCenter) || skySkinKeys.includes(bfKey),
         groundY: cfg.groundY ?? null,
         fallbackAnims: cfg.defaultJson?.animations || null,
         animationRenderer: gfEntry.animationRenderer || null,
@@ -908,7 +910,7 @@ export async function init() {
         useRawStagePos: isBlazinBrawl ||
           (!Array.isArray(stageOppPos) && !opponentIsBoyfriendSkin && Boolean(cfg.stagePosOverride)),
         forceFlipX: cfg.forceFlipX !== undefined ? cfg.forceFlipX : null,
-        anchorBottomCenter: Boolean(cfg.anchorBottomCenter),
+        anchorBottomCenter: Boolean(cfg.anchorBottomCenter) || skySkinKeys.includes(bfKey),
         groundY: opponentIsBoyfriendSkin ? null : (cfg.groundY ?? null),
         fallbackAnims: cfg.defaultJson?.animations || null,
         animationRenderer: oppEntry.animationRenderer || null,
@@ -2304,7 +2306,7 @@ export async function init() {
     gameState = 'loading';
 
     try {
-      const targetGf = songMeta.gf || 'gf';
+      const targetGf = (songMeta.gf === null || activeStageId === 'unknownnew') ? null : (songMeta.gf || 'gf');
       const hideOpp = isBlazin
         ? false
         : (onlineSkins

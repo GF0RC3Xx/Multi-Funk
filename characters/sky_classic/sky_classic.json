@@ -8,7 +8,7 @@
   ],
   "no_antialiasing": false,
   "image": "characters/sky_assets",
-  "position": [0, 120],
+  "position": [0, 175],
   "healthicon": "bf",
   "flip_x": false,
   "healthbar_colors": [108, 217, 255],
