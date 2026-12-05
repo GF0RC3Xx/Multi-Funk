@@ -1,4 +1,4 @@
-import { drawShadowText } from './game-state.js';
+﻿import { drawShadowText } from './game-state.js';
 import {
   drawSparrowFrame,
   getAtlasAnimFrames,
@@ -500,8 +500,8 @@ export class PhillyStreetsRenderer {
       const position = Array.isArray(prop.position) ? prop.position : [0, 0];
       const scale = Array.isArray(prop.scale) ? prop.scale : [1, 1];
       const scroll = Array.isArray(prop.scroll) ? prop.scroll : [1, 1];
-      const x = position[0] - cameraX * (Number(scroll[0]) || 0);
-      const y = position[1] - cameraY * (Number(scroll[1]) || 0);
+      const x = position[0] - cameraX * (Number(scroll[0]) || 0) - 340;
+      const y = position[1] - cameraY * (Number(scroll[1]) || 0) - 260;
       const scaleX = Number(scale[0]) || 1;
       const scaleY = Number(scale[1]) || scaleX;
       const alpha = Number.isFinite(Number(prop.alpha)) ? Number(prop.alpha) : 1;
@@ -924,3 +924,4 @@ export class FNFCharacter {
     });
   }
 }
+

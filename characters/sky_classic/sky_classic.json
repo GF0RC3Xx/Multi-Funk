@@ -1,0 +1,18 @@
+﻿{
+  "animations": [
+    { "loop": false, "offsets": [0, 0], "fps": 24, "anim": "idle", "indices": [], "name": "sky idle" },
+    { "loop": false, "offsets": [0, 0], "fps": 24, "anim": "singLEFT", "indices": [], "name": "sky left" },
+    { "loop": false, "offsets": [0, 0], "fps": 24, "anim": "singDOWN", "indices": [], "name": "sky down" },
+    { "loop": false, "offsets": [0, 0], "fps": 24, "anim": "singUP", "indices": [], "name": "sky up" },
+    { "loop": false, "offsets": [0, 0], "fps": 24, "anim": "singRIGHT", "indices": [], "name": "sky right" }
+  ],
+  "no_antialiasing": false,
+  "image": "characters/sky_assets",
+  "position": [0, 120],
+  "healthicon": "bf",
+  "flip_x": false,
+  "healthbar_colors": [108, 217, 255],
+  "camera_position": [0, 0],
+  "sing_duration": 4,
+  "scale": 1
+}

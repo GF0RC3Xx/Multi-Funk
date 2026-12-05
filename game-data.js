@@ -1,4 +1,4 @@
-export const CANVAS_WIDTH = 1280;
+﻿export const CANVAS_WIDTH = 1280;
 export const CANVAS_HEIGHT = 720;
 
 export const PATHS = {
@@ -381,7 +381,38 @@ export const CHARACTER_REGISTRY = {
     icon: './assets/icons/icon-matt.png',
     color: '#FF8C14',
   },
-  boxing_bf: {
+  swordmatt: {
+    label: 'Matt (Wiik Z)',
+    json: './characters/swordmatt/swordmatt.json',
+    xml: './characters/swordmatt/WIIK_Z_MATT.xml',
+    img: './characters/swordmatt/WIIK_Z_MATT.png',
+    icon: './assets/icons/icon-matt.png',
+    color: '#FF8C14',
+  },
+  sky_classic: {
+    label: 'Sky (Classic)',
+    json: './characters/sky_classic/sky_classic.json',
+    xml: './characters/sky_classic/sky_assets.xml',
+    img: './characters/sky_classic/sky_assets.png',
+    icon: './assets/icons/icon-bf.png',
+    color: '#6CD9FF',
+  },
+  sky_redux: {
+    label: 'Sky (Redux)',
+    json: './characters/sky_redux/sky_redux.json',
+    xml: './characters/sky_redux/modsky.xml',
+    img: './characters/sky_redux/modsky.png',
+    icon: './assets/icons/icon-bf.png',
+    color: '#6CD9FF',
+  },
+  sky_manifest: {
+    label: 'Sky (Manifest)',
+    json: './characters/sky_manifest/sky_manifest.json',
+    xml: './characters/sky_manifest/sky_manifest.xml',
+    img: './characters/sky_manifest/sky_manifest.png',
+    icon: './assets/icons/icon-bf.png',
+    color: '#B43CDC',
+  },  boxing_bf: {
     label: 'Boyfriend (Boxing)',
     json: './characters/boxing_bf/boxing_bf.json',
     xml: './characters/boxing_bf/boxing_bf.xml',
@@ -391,7 +422,7 @@ export const CHARACTER_REGISTRY = {
   },
 };
 
-export const OPPONENT_KEYS = ['dad', 'spooky', 'pico', 'darnell', 'darnell-blazin', 'mom', 'parents', 'monster', 'senpai', 'spirit', 'tankman', 'matt', 'boxingmatt'];
+export const OPPONENT_KEYS = ['dad', 'spooky', 'pico', 'darnell', 'darnell-blazin', 'mom', 'parents', 'monster', 'senpai', 'spirit', 'tankman', 'matt', 'boxingmatt', 'swordmatt'];
 
 export const SONG_CATALOG = [
   { id: 'tutorial', title: 'Tutorial', week: 0, album: 'FNF OST VOL 1', stage: 'stage', bf: 'boyfriend', gf: 'gf', opp: 'gf', voiceOpp: 'gf', hasErect: false, hasPico: false, gfIsOpponent: true },
@@ -424,7 +455,9 @@ export const SONG_CATALOG = [
   { id: 'ruckus', title: 'Ruckus', week: 9, album: 'WII FUNKIN V3', stage: 'arena', bf: 'bfmii', gf: 'gf', opp: 'matt', voiceOpp: 'matt', hasErect: false, hasPico: false },
   { id: 'target-practice', title: 'Target Practice', week: 9, album: 'WII FUNKIN V3', stage: 'arena', bf: 'bfmii', gf: 'gf', opp: 'matt', voiceOpp: 'matt', hasErect: false, hasPico: false },
   { id: 'sporting', title: 'Sporting', week: 10, album: 'WII FUNKIN V3', stage: 'boxingnight', bf: 'boxing_bf', gf: 'gf', opp: 'boxingmatt', voiceOpp: 'boxingmatt', hasErect: false, hasPico: false },
-  { id: 'boxing-match', title: 'Boxing Match', week: 10, album: 'WII FUNKIN V3', stage: 'boxingnight', bf: 'boxing_bf', gf: 'gf', opp: 'boxingmatt', voiceOpp: 'boxingmatt', hasErect: false, hasPico: false },
+  { id: 'shimmy', title: 'Shimmy', week: 11, album: 'WII FUNKIN V3', stage: 'unknownnew', bf: 'bfmii', gf: 'gf', opp: 'swordmatt', voiceOpp: 'matt', hasErect: false, hasPico: false },
+  { id: 'combat', title: 'Combat', week: 11, album: 'WII FUNKIN V3', stage: 'unknownnew', bf: 'bfmii', gf: 'gf', opp: 'swordmatt', voiceOpp: 'matt', hasErect: false, hasPico: false },
+  { id: 'one-hit', title: 'One Hit', week: 11, album: 'WII FUNKIN V3', stage: 'unknownnew', bf: 'bfmii', gf: 'gf', opp: 'swordmatt', voiceOpp: 'matt', hasErect: false, hasPico: false },  { id: 'boxing-match', title: 'Boxing Match', week: 10, album: 'WII FUNKIN V3', stage: 'boxingnight', bf: 'boxing_bf', gf: 'gf', opp: 'boxingmatt', voiceOpp: 'boxingmatt', hasErect: false, hasPico: false },
 ];
 
 export const STORY_WEEKS = [
@@ -437,5 +470,6 @@ export const STORY_WEEKS = [
   { id: 'week7', title: 'TANKMAN', tracks: ['ugh', 'guns', 'stress'], opp: 'tankman' },
   { id: 'weekend1', title: 'WEEKEND 1', tracks: ['darnell', 'lit_up', '2hot', 'blazin'], opp: 'darnell', gf: 'nene', bf: 'pico-playable', charVariation: 'pico' },
   { id: 'wiik1', title: 'WIIK 1', tracks: ['light-it-up', 'ruckus', 'target-practice'], opp: 'matt', bf: 'bfmii' },
-  { id: 'wiik2', title: 'WIIK 2', tracks: ['sporting', 'boxing-match'], opp: 'boxingmatt', bf: 'boxing_bf' },
+  { id: 'wiikz', title: 'WIIK Z', tracks: ['shimmy', 'combat', 'one-hit'], opp: 'swordmatt', bf: 'bfmii' },
 ];
+

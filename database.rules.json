@@ -1,4 +1,4 @@
-{
+﻿{
   "rules": {
     ".read": "auth != null",
     "lobbies": {
@@ -12,9 +12,11 @@
           ".validate": "newData.isNumber()"
         },
         "songId": {
+          ".write": "auth != null && auth.uid == root.child('lobbies').child($lobbyId).child('hostUid').val()",
           ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 64"
         },
         "diffName": {
+          ".write": "auth != null && auth.uid == root.child('lobbies').child($lobbyId).child('hostUid').val()",
           ".validate": "newData.val() == 'easy' || newData.val() == 'normal' || newData.val() == 'hard' || newData.val() == 'erect' || newData.val() == 'nightmare'"
         },
         "mode": {
@@ -34,7 +36,7 @@
         "players": {
           "$uid": {
             ".write": "auth != null && auth.uid == $uid && root.child('lobbies').child($lobbyId).child('hostUid').exists()",
-            ".validate": "!newData.exists() || (auth != null && auth.uid == $uid && newData.hasChildren(['username', 'skin', 'joinedAt']) && newData.child('username').isString() && newData.child('username').val().length > 0 && newData.child('username').val().length <= 20 && newData.child('joinedAt').isNumber() && (newData.child('skin').val() == 'boyfriend' || newData.child('skin').val() == 'bf26' || newData.child('skin').val() == 'bf-christmas' || newData.child('skin').val() == 'bf-car' || newData.child('skin').val() == 'bf-pixel' || newData.child('skin').val() == 'bfmii' || newData.child('skin').val() == 'boxing_bf'))",
+            ".validate": "!newData.exists() || (auth != null && auth.uid == $uid && newData.hasChildren(['username', 'skin', 'joinedAt']) && newData.child('username').isString() && newData.child('username').val().length > 0 && newData.child('username').val().length <= 20 && newData.child('joinedAt').isNumber() && (newData.child('skin').val() == 'boyfriend' || newData.child('skin').val() == 'bf26' || newData.child('skin').val() == 'bf-christmas' || newData.child('skin').val() == 'bf-car' || newData.child('skin').val() == 'bf-pixel' || newData.child('skin').val() == 'bfmii' || newData.child('skin').val() == 'boxing_bf' || newData.child('skin').val() == 'sky_classic' || newData.child('skin').val() == 'sky_redux' || newData.child('skin').val() == 'sky_manifest'))",
             "side": {
               ".validate": "newData.val() == 'player' || newData.val() == 'opponent'"
             },
@@ -51,7 +53,7 @@
               ".validate": "newData.isString()"
             },
             "skin": {
-              ".validate": "newData.val() == 'boyfriend' || newData.val() == 'bf26' || newData.val() == 'bf-christmas' || newData.val() == 'bf-car' || newData.val() == 'bf-pixel' || newData.val() == 'bfmii' || newData.val() == 'boxing_bf'"
+              ".validate": "newData.val() == 'boyfriend' || newData.val() == 'bf26' || newData.val() == 'bf-christmas' || newData.val() == 'bf-car' || newData.val() == 'bf-pixel' || newData.val() == 'bfmii' || newData.val() == 'boxing_bf' || newData.val() == 'sky_classic' || newData.val() == 'sky_redux' || newData.val() == 'sky_manifest'"
             },
             "joinedAt": {
               ".validate": "newData.isNumber()"

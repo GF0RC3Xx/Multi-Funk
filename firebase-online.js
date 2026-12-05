@@ -1,4 +1,4 @@
-import { SONG_CATALOG } from './game-data.js';
+﻿import { SONG_CATALOG } from './game-data.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
 import { getAuth, signInAnonymously } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 import {
@@ -79,7 +79,7 @@ async function getUid() {
 
 function makePlayer(username, skin, side = 'player', slot = 0) {
   const cleanUsername = String(username).trim();
-  const allowedSkins = ['boyfriend', 'bf26', 'bf-christmas', 'bf-car', 'bf-pixel', 'bfmii', 'boxing_bf'];
+  const allowedSkins = ['boyfriend', 'bf26', 'bf-christmas', 'bf-car', 'bf-pixel', 'bfmii', 'boxing_bf', 'sky_classic', 'sky_redux', 'sky_manifest'];
   if (!cleanUsername || cleanUsername.length > 20) {
     throw new Error('Choose a username between 1 and 20 characters.');
   }
@@ -452,5 +452,14 @@ export async function leaveLobby(session) {
     const players = current.players || {};
     if (Object.keys(players).length === 0) return null;
     return;
+  });
+}
+export async function updateLobbySong(session, songId, diffName) {
+  if (!session?.isHost) throw new Error('Only the host can change the song.');
+  const validSong = validateSongId(songId);
+  const validDiff = validateDiffName(diffName);
+  await update(ref(database, `lobbies/${session.lobbyId}`), {
+    songId: validSong,
+    diffName: validDiff,
   });
 }

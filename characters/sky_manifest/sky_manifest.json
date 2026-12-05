@@ -1,0 +1,18 @@
+﻿{
+  "animations": [
+    { "loop": false, "offsets": [0, 0], "fps": 24, "anim": "idle", "indices": [], "name": "idle" },
+    { "loop": false, "offsets": [0, 0], "fps": 24, "anim": "singLEFT", "indices": [], "name": "left" },
+    { "loop": false, "offsets": [0, 0], "fps": 24, "anim": "singDOWN", "indices": [], "name": "down" },
+    { "loop": false, "offsets": [0, 0], "fps": 24, "anim": "singUP", "indices": [], "name": "up" },
+    { "loop": false, "offsets": [0, 0], "fps": 24, "anim": "singRIGHT", "indices": [], "name": "right" }
+  ],
+  "no_antialiasing": false,
+  "image": "characters/sky_manifest",
+  "position": [0, 120],
+  "healthicon": "bf",
+  "flip_x": false,
+  "healthbar_colors": [180, 60, 220],
+  "camera_position": [0, 0],
+  "sing_duration": 4,
+  "scale": 1
+}

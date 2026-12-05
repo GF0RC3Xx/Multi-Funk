@@ -1,4 +1,4 @@
-import {
+﻿import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
   CHARACTER_REGISTRY,
@@ -620,6 +620,33 @@ export async function init() {
           { img: ground, x: -380, y: -150, sx: 1.3 },
         ]);
       }
+    } else if (stageId === 'unknownnew') {
+      const stageDefinition = await loadOptionalJSON('./stages/unknownnew/unknownnew.json');
+      if (stageDefinition) {
+        bundle.defaultZoom = Number(stageDefinition.defaultZoom) || 0.85;
+        bundle.characters = {
+          bf: { position: stageDefinition.boyfriend, cameraOffsets: stageDefinition.camera_boyfriend },
+          gf: { position: stageDefinition.girlfriend, cameraOffsets: stageDefinition.camera_girlfriend },
+          dad: { position: stageDefinition.opponent, cameraOffsets: stageDefinition.camera_opponent },
+        };
+      }
+      const [bg, layer4, layer5, split8, platform] = await Promise.all([
+        loadOptionalImage('./stages/unknownnew/unknownBG.png'),
+        loadOptionalImage('./stages/unknownnew/4.png'),
+        loadOptionalImage('./stages/unknownnew/5.png'),
+        loadOptionalImage('./stages/unknownnew/8split.png'),
+        loadOptionalImage('./stages/unknownnew/platform.png'),
+      ]);
+      if (bg || platform) {
+        bundle.composite = bakeStageComposite([
+          { img: bg, x: -450, y: -100, sx: 2.0 },
+          { img: layer4, x: 23, y: 150, sx: 2.0 },
+          { img: layer5, x: -458, y: 254, sx: 2.4 },
+          { img: platform, x: 207, y: 924, sx: 1.0 },
+          { img: platform, x: 1471, y: 924, sx: 1.0 },
+          { img: split8, x: 0, y: -500, sx: 2.4 },
+        ], 3400, 1800);
+      }
     } else if (stageId === 'arena') {
       const stageDefinition = await loadOptionalJSON('./stages/arena/arenanew.json');
       if (stageDefinition) {
@@ -772,7 +799,7 @@ export async function init() {
   let activeOpponentId = 'dad';
   let gfActsAsOpponent = false;
   let activeSongMeta = SONG_CATALOG[0];
-  const boyfriendSkinKeys = ['boyfriend', 'bf26', 'bf-christmas', 'bf-car', 'bf-pixel', 'bfmii', 'boxing_bf'];
+  const boyfriendSkinKeys = ['boyfriend', 'bf26', 'bf-christmas', 'bf-car', 'bf-pixel', 'bfmii', 'boxing_bf', 'sky_classic', 'sky_redux', 'sky_manifest'];
 
   async function setStageCast(bfKey, gfKey, oppKey, hideSeparateOpponent = false, bfPartnerKey = null, oppPartnerKey = null) {
     const isBlazinBrawl = Boolean(activeSongMeta?.blazin);
@@ -801,17 +828,21 @@ export async function init() {
       (!hideSeparateOpponent && oppPartnerKey) ? ensureCharacterLoaded(oppPartnerKey) : Promise.resolve(null),
     ]);
 
-    const alignBfSkinFloor = (charObj, skinId, baseStagePos) => {
-      if (!charObj || !baseBfEntry || skinId === 'boyfriend' || !boyfriendSkinKeys.includes(skinId)) return;
+    const alignCharacterToNativeFloor = (charObj, skinId, nativeId, baseStagePos) => {
+      if (!charObj || !skinId || skinId === nativeId) return;
       if (charObj.anchorBottomCenter || charObj.animationRenderer) return;
-      const basePos = Array.isArray(baseBfEntry.json?.position) ? baseBfEntry.json.position : [0, 350];
-      const baseIdle = (baseBfEntry.json?.animations || []).find((a) => a.anim === 'idle') || baseBfEntry.json?.animations?.[0];
-      const baseFrame = baseIdle ? getAtlasAnimFrames(baseBfEntry.atlas, baseIdle.prefix || baseIdle.name)?.[0] : null;
-      const baseH = (baseFrame?.frameHeight || 412) * (baseBfEntry.json?.scale || 1);
-      const targetBottomY = baseStagePos[1] + (basePos[1] || 0) + baseH;
-      const curH = (charObj.currentAnim?.frames?.[0]?.frameHeight || baseH) * charObj.scale;
+      const nativeRef = nativeId === 'boyfriend' ? baseBfEntry : null;
+      const refEntry = nativeRef || baseBfEntry;
+      if (!refEntry) return;
+      const refPos = Array.isArray(refEntry.json?.position) ? refEntry.json.position : [0, 350];
+      const refIdle = (refEntry.json?.animations || []).find((a) => a.anim === 'idle') || refEntry.json?.animations?.[0];
+      const refFrame = refIdle ? getAtlasAnimFrames(refEntry.atlas, refIdle.prefix || refIdle.name)?.[0] : null;
+      const refH = (refFrame?.frameHeight || 412) * (refEntry.json?.scale || 1);
+      const targetBottomY = baseStagePos[1] + (refPos[1] || 0) + refH;
+      const curH = (charObj.currentAnim?.frames?.[0]?.frameHeight || refH) * charObj.scale;
       charObj.y = targetBottomY - curH;
     };
+    const alignBfSkinFloor = (charObj, skinId, baseStagePos) => alignCharacterToNativeFloor(charObj, skinId, activeSongMeta?.bf || 'boyfriend', baseStagePos);
 
     if (pEntry) {
       const cfg = pEntry.cfg || CHARACTER_REGISTRY[bfKey] || {};
@@ -879,7 +910,7 @@ export async function init() {
         animationRenderer: oppEntry.animationRenderer || null,
       });
       activeOpponentId = oppKey;
-      if (!isBlazinBrawl) alignBfSkinFloor(opponentChar, oppKey, oppStagePos);
+      if (!isBlazinBrawl) alignCharacterToNativeFloor(opponentChar, oppKey, activeSongMeta?.opp || 'dad', oppStagePos);
     }
 
     if (p2Entry && !isBlazinBrawl) {
@@ -962,6 +993,7 @@ export async function init() {
   const onlineRefreshButton = document.getElementById('online-refresh');
   const onlineLeaveButton = document.getElementById('online-leave');
   const onlineStartButton = document.getElementById('online-start');
+  const onlineChangeSongButton = document.getElementById('online-change-song');
   const onlineReadyButton = document.getElementById('online-ready');
   const onlineSwitchSlotButton = document.getElementById('online-switch-slot');
   const onlineProfileStorageKey = 'multifunk_online_profile';
@@ -988,7 +1020,7 @@ export async function init() {
   }
 
   function getOnlineSongLabel(songId, diffName) {
-    return `${getOnlineSongTitle(songId)} — ${String(diffName || 'hard').toUpperCase()}`;
+    return `${getOnlineSongTitle(songId)} â€” ${String(diffName || 'hard').toUpperCase()}`;
   }
 
   function updateOnlineSongSelection() {
@@ -1041,6 +1073,11 @@ export async function init() {
     'bf-christmas': 'BF Xmas',
     'bf-car': 'BF Car',
     'bf-pixel': 'BF Pixel',
+        bfmii: 'BF (Mii)',
+        boxing_bf: 'BF (Boxing)',
+        sky_classic: 'Sky (Classic)',
+        sky_redux: 'Sky (Redux)',
+        sky_manifest: 'Sky (Manifest)',
     bfmii: 'BF (Mii)',
     boxing_bf: 'BF (Boxing)',
   };
@@ -1156,7 +1193,13 @@ export async function init() {
     onlineSongPickMode = false;
     gameState = 'online';
     onlinePanel.hidden = false;
-    showOnlineBrowse();
+    if (onlineSession && onlineLobbyData) {
+      onlinePanel.classList.add('in-lobby');
+      onlineBrowse.hidden = true;
+      onlineActiveLobby.hidden = false;
+    } else {
+      showOnlineBrowse();
+    }
   }
 
   function renderOnlinePlayers(lobby) {
@@ -1173,12 +1216,12 @@ export async function init() {
     }
     const readyCount = players.filter((player) => player.ready === true).length;
     document.getElementById('online-player-count').textContent =
-      `${mode.toUpperCase()}  •  ${players.length}/${expectedTotal} players`;
+      `${mode.toUpperCase()}  â€¢  ${players.length}/${expectedTotal} players`;
     onlineStartButton.disabled = players.length < expectedTotal || Boolean(lobby.startRequested);
     onlineStartButton.textContent = lobby.startRequested
-      ? 'Preparing song…'
+      ? 'Preparing songâ€¦'
       : players.length < expectedTotal
-        ? `Waiting (${players.length}/${expectedTotal})…`
+        ? `Waiting (${players.length}/${expectedTotal})â€¦`
         : 'Start song';
 
     if (fpReturnMode === 'online' && gameState === 'loading' && lobby.startRequested) {
@@ -1197,9 +1240,14 @@ export async function init() {
         'bf-pixel': 'BF Pixel',
         bfmii: 'BF (Mii)',
         boxing_bf: 'BF (Boxing)',
+        sky_classic: 'Sky (Classic)',
+        sky_redux: 'Sky (Redux)',
+        sky_manifest: 'Sky (Manifest)',
+        bfmii: 'BF (Mii)',
+        boxing_bf: 'BF (Boxing)',
       };
-      const readyText = player.ready ? ' — Ready' : '';
-      item.textContent = `${player.username} — ${skinLabels[player.skin] || 'BF'}${readyText}`;
+      const readyText = player.ready ? ' â€” Ready' : '';
+      item.textContent = `${player.username} â€” ${skinLabels[player.skin] || 'BF'}${readyText}`;
       onlinePlayerList.appendChild(item);
     }
   }
@@ -1314,7 +1362,7 @@ export async function init() {
                   const message = 'Host could not schedule the song; waiting for both players to be ready.';
                   setOnlineStatus(message);
                   if (gameState === 'loading') {
-                    loadState.stepText = 'START NOT SCHEDULED — CHECK PLAYER READY STATUS';
+                    loadState.stepText = 'START NOT SCHEDULED â€” CHECK PLAYER READY STATUS';
                     showStatusBanner(message, '#F9393F', 8.0);
                   }
                 })
@@ -1322,7 +1370,7 @@ export async function init() {
                   console.error('Could not schedule the online start:', error);
                   setOnlineStatus(`Could not schedule the start: ${error.message}`);
                   if (gameState === 'loading') {
-                    loadState.stepText = 'START SYNC FAILED — CHECK CONSOLE';
+                    loadState.stepText = 'START SYNC FAILED â€” CHECK CONSOLE';
                     showStatusBanner('Online start sync failed. Check the console for details.', '#F9393F', 8.0);
                   }
                 })
@@ -1354,6 +1402,7 @@ export async function init() {
     onlineBrowse.hidden = true;
     onlineActiveLobby.hidden = false;
     onlineStartButton.hidden = !session.isHost;
+    if (onlineChangeSongButton) onlineChangeSongButton.hidden = !session.isHost;
     document.getElementById('online-lobby-code').textContent = session.lobbyId;
     document.getElementById('online-lobby-song').textContent =
       `Song: ${getOnlineSongLabel(session.songId, session.diffName)}`;
@@ -1367,7 +1416,7 @@ export async function init() {
   async function startOnlineSong() {
     if (!onlineSession || !onlineSession.isHost) return;
     onlineStartButton.disabled = true;
-    setOnlineStatus('Waiting for both players to load the song…');
+    setOnlineStatus('Waiting for both players to load the songâ€¦');
     try {
       const { requestLobbyStart } = await getOnlineModule();
       await requestLobbyStart(onlineSession);
@@ -1379,7 +1428,7 @@ export async function init() {
 
   async function refreshOnlineLobbyList() {
     onlineRefreshButton.disabled = true;
-    setOnlineStatus('Loading lobbies…');
+    setOnlineStatus('Loading lobbiesâ€¦');
     try {
       const { listLobbies } = await getOnlineModule();
       const lobbies = await listLobbies();
@@ -1393,7 +1442,7 @@ export async function init() {
           const item = document.createElement('li');
           const label = document.createElement('span');
           label.textContent =
-            `[${(lobby.mode || '1v1').toUpperCase()}] ${getOnlineSongLabel(lobby.songId, lobby.diffName)} — ${lobby.lobbyId} — ${lobby.playerCount}/${lobby.maxPlayers || 2}`;
+            `[${(lobby.mode || '1v1').toUpperCase()}] ${getOnlineSongLabel(lobby.songId, lobby.diffName)} â€” ${lobby.lobbyId} â€” ${lobby.playerCount}/${lobby.maxPlayers || 2}`;
           const joinButton = document.createElement('button');
           joinButton.type = 'button';
           joinButton.textContent = 'Join';
@@ -1413,7 +1462,7 @@ export async function init() {
   async function createOnlineLobby() {
     onlineCreateButton.disabled = true;
     saveOnlineProfile();
-    setOnlineStatus('Creating lobby…');
+    setOnlineStatus('Creating lobbyâ€¦');
     try {
       if (audioCtx.state === 'suspended') await audioCtx.resume();
       const { createLobby } = await getOnlineModule();
@@ -1435,7 +1484,7 @@ export async function init() {
   async function joinOnlineLobby(lobbyCode = onlineLobbyCodeInput.value) {
     onlineJoinButton.disabled = true;
     saveOnlineProfile();
-    setOnlineStatus('Joining lobby…');
+    setOnlineStatus('Joining lobbyâ€¦');
     try {
       if (audioCtx.state === 'suspended') await audioCtx.resume();
       const { joinLobby } = await getOnlineModule();
@@ -1452,7 +1501,7 @@ export async function init() {
     if (!onlineSession) return;
     onlineLeaveButton.disabled = true;
     leavingOnlineLobby = true;
-    setOnlineStatus('Leaving lobby…');
+    setOnlineStatus('Leaving lobbyâ€¦');
     try {
       const { leaveLobby } = await getOnlineModule();
       await leaveLobby(onlineSession);
@@ -1478,6 +1527,7 @@ export async function init() {
   onlineJoinButton.addEventListener('click', () => joinOnlineLobby());
   onlineRefreshButton.addEventListener('click', refreshOnlineLobbyList);
   onlineChooseSongButton.addEventListener('click', openOnlineSongPicker);
+  if (onlineChangeSongButton) onlineChangeSongButton.addEventListener('click', openOnlineSongPicker);
   onlineLeaveButton.addEventListener('click', leaveOnlineLobby);
   onlineStartButton.addEventListener('click', startOnlineSong);
   onlineReadyButton.addEventListener('click', toggleOnlineReady);
@@ -2038,7 +2088,7 @@ export async function init() {
       console.error('Could not synchronize the online song start:', error);
       setOnlineStatus(`Could not synchronize the song start: ${error.message}`);
       if (gameState === 'loading') {
-        loadState.stepText = 'START SYNC FAILED — CHECK CONSOLE';
+        loadState.stepText = 'START SYNC FAILED â€” CHECK CONSOLE';
         showStatusBanner('Online start sync failed. Check the console for details.', '#F9393F', 8.0);
       }
     }
@@ -2363,7 +2413,7 @@ export async function init() {
         await markLobbyPlayerReady(onlineSession);
         maybeLaunchPreparedOnlineMatch();
       } else {
-        loadState.stepText = 'READY — LOCK IN!';
+        loadState.stepText = 'READY â€” LOCK IN!';
         loadState.lockInReady = true;
         loadState.lockInTimer = 1.0;
         loadState.pendingStartFn = () => beginSongCountdown(pkg);
@@ -2826,9 +2876,21 @@ export async function init() {
       onlineSongPickMode = false;
       updateOnlineSongSelection();
       onlinePanel.hidden = false;
-      showOnlineBrowse();
       gameState = 'online';
-      setOnlineStatus(`${getOnlineSongLabel(onlineSelectedSongId, onlineSelectedDiff)} selected.`);
+      if (onlineSession && onlineLobbyData) {
+        onlinePanel.classList.add('in-lobby');
+        onlineBrowse.hidden = true;
+        onlineActiveLobby.hidden = false;
+        if (onlineSession.isHost) {
+          getOnlineModule()
+            .then(({ updateLobbySong }) => updateLobbySong(onlineSession, onlineSelectedSongId, onlineSelectedDiff))
+            .then(() => setOnlineStatus(`Lobby song updated to ${getOnlineSongLabel(onlineSelectedSongId, onlineSelectedDiff)}.`))
+            .catch((err) => setOnlineStatus(`Could not update song: ${err.message}`));
+        }
+      } else {
+        showOnlineBrowse();
+        setOnlineStatus(`${getOnlineSongLabel(onlineSelectedSongId, onlineSelectedDiff)} selected.`);
+      }
       return;
     }
     storyPlaylist = [];
@@ -3393,7 +3455,7 @@ export async function init() {
     ctx.textAlign = 'center';
     ctx.font = 'bold 20px "VCR OSD Mono", "Segoe UI", sans-serif';
     drawShadowText(
-      `${activeSongMeta.title.toUpperCase()} [${activeDiffName.toUpperCase()}]  •  SCORE: ${score}`,
+      `${activeSongMeta.title.toUpperCase()} [${activeDiffName.toUpperCase()}]  â€¢  SCORE: ${score}`,
       CANVAS_WIDTH / 2,
       168,
       '#94A3B8',
@@ -3471,7 +3533,7 @@ export async function init() {
     ctx.textAlign = 'center';
     ctx.font = 'bold 22px "VCR OSD Mono", "Segoe UI", sans-serif';
     drawShadowText(
-      `${loadState.diffLabel}  •  CHAR: ${loadState.charLabel}`,
+      `${loadState.diffLabel}  â€¢  CHAR: ${loadState.charLabel}`,
       CANVAS_WIDTH / 2,
       395,
       isPico ? '#A3E635' : '#38BDF8',
@@ -3604,7 +3666,7 @@ export async function init() {
     ctx.save();
     ctx.textAlign = 'left';
     ctx.font = 'bold 16px "VCR OSD Mono", "Segoe UI", sans-serif';
-    drawShadowText('MULTI FUNK v1.0  •  V-SLICE WEB ENGINE', 16, CANVAS_HEIGHT - 16, '#FFFFFF', 2);
+    drawShadowText('MULTI FUNK v1.0  â€¢  V-SLICE WEB ENGINE', 16, CANVAS_HEIGHT - 16, '#FFFFFF', 2);
     ctx.restore();
   }
 
@@ -3632,7 +3694,7 @@ export async function init() {
     }
 
     const skinName = onlineSkinLabels[player.skin] || 'BF';
-    drawShadowText(`${player.username} • ${skinName}`, cardX + 16, cardY + 32, '#FFFFFF', 2);
+    drawShadowText(`${player.username} â€¢ ${skinName}`, cardX + 16, cardY + 32, '#FFFFFF', 2);
     ctx.font = '16px "5by7", "VCR OSD Mono", sans-serif';
     drawShadowText(`SIDE: ${sideLabel}  |  PING: LIVE`, cardX + 16, cardY + 58, '#38BDF8', 2);
     ctx.font = 'bold 20px "VCR OSD Mono", sans-serif';
@@ -4026,7 +4088,7 @@ export async function init() {
 
       const subTag = song.isRandom
         ? 'SHUFFLE ANY TRACK'
-        : `${song.week === 0 ? 'TUTORIAL' : `WEEK ${song.week}`}  •  ${song.album}`;
+        : `${song.week === 0 ? 'TUTORIAL' : `WEEK ${song.week}`}  â€¢  ${song.album}`;
       ctx.font = '16px "5by7", "VCR OSD Mono", "Segoe UI", sans-serif';
       ctx.fillStyle = (selected && !capFrame) ? '#475569' : '#CBD5E1';
       ctx.fillText(subTag, capX + 106, capY + 72);
@@ -4446,8 +4508,8 @@ export async function init() {
     if (hudKey !== cachedHudKey) {
       cachedHudKey = hudKey;
       const acc = totalNotesJudged > 0 ? ((accuracySum / totalNotesJudged) * 100).toFixed(1) : '100.0';
-      const tag = activeCharVariation === 'pico' ? `${activeDiffName.toUpperCase()} • PICO` : activeDiffName.toUpperCase();
-      cachedHudText = `${activeSongMeta.title} [${tag}]  •  Score: ${score}  |  Misses: ${misses}  |  Accuracy: ${acc}%`;
+      const tag = activeCharVariation === 'pico' ? `${activeDiffName.toUpperCase()} â€¢ PICO` : activeDiffName.toUpperCase();
+      cachedHudText = `${activeSongMeta.title} [${tag}]  â€¢  Score: ${score}  |  Misses: ${misses}  |  Accuracy: ${acc}%`;
     }
 
     ctx.font = 'bold 17px "VCR OSD Mono", "Segoe UI", sans-serif';
@@ -4483,7 +4545,7 @@ export async function init() {
 
     ctx.textAlign = 'center';
     ctx.font = 'bold 28px "VCR OSD Mono", "Segoe UI", sans-serif';
-    drawShadowText(`${activeSongMeta.title}  —  ${activeDiffName.toUpperCase()}`, CANVAS_WIDTH / 2, 225, '#FFFFFF', 2);
+    drawShadowText(`${activeSongMeta.title}  â€”  ${activeDiffName.toUpperCase()}`, CANVAS_WIDTH / 2, 225, '#FFFFFF', 2);
     drawShadowText(`Final Score: ${score}`, CANVAS_WIDTH / 2, 275, '#FFFFFF', 2);
     drawShadowText(`Accuracy: ${acc}%`, CANVAS_WIDTH / 2, 325, '#FFFFFF', 2);
     drawShadowText(`Max Combo: ${maxCombo}`, CANVAS_WIDTH / 2, 375, '#FFFFFF', 2);
@@ -4833,3 +4895,4 @@ export async function init() {
 
   requestAnimationFrame(loop);
 }
+
