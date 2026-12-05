@@ -912,7 +912,8 @@ export class FNFCharacter {
     }
 
     const [offX, offY] = this.currentAnim.offsets;
-    const drawX = baseX - offX * (s / this.scale);
+    const effectiveOffX = this.flipX ? -offX : offX;
+    const drawX = baseX - effectiveOffX * (s / this.scale);
     const drawY = baseY - offY * (s / this.scale);
 
     drawSparrowFrame(ctx, this.atlas, frame, drawX, drawY, {

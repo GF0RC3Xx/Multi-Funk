@@ -868,7 +868,7 @@ export async function init() {
           : (opponentIsBoyfriendSkin ? oppStagePos : (cfg.stagePosOverride || oppStagePos)));
       opponentChar = new FNFCharacter(oppEntry.json, oppEntry.atlas, oPos, {
         isPlayer: false,
-        swapLeftRight: false,
+        swapLeftRight: opponentIsBoyfriendSkin,
         pixelArt: oppEntry.pixel,
         useRawStagePos: isBlazinBrawl ||
           (!Array.isArray(stageOppPos) && !opponentIsBoyfriendSkin && Boolean(cfg.stagePosOverride)),
@@ -911,7 +911,7 @@ export async function init() {
       const o2Pos = [baseOPos[0] - 155, baseOPos[1] - 25];
       opponentPartner = new FNFCharacter(opp2Entry.json, opp2Entry.atlas, o2Pos, {
         isPlayer: false,
-        swapLeftRight: false,
+        swapLeftRight: opp2IsBf,
         pixelArt: opp2Entry.pixel,
         useRawStagePos: !Array.isArray(stageOppPos) && !opp2IsBf && Boolean(cfgO2.stagePosOverride),
         forceFlipX: cfgO2.forceFlipX !== undefined ? cfgO2.forceFlipX : null,
