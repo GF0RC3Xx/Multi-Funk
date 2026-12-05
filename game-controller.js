@@ -770,7 +770,7 @@ export async function init() {
   let activeOpponentId = 'dad';
   let gfActsAsOpponent = false;
   let activeSongMeta = SONG_CATALOG[0];
-  const boyfriendSkinKeys = ['boyfriend', 'bf26', 'bf-christmas', 'bf-car', 'bf-pixel'];
+  const boyfriendSkinKeys = ['boyfriend', 'bf26', 'bf-christmas', 'bf-car', 'bf-pixel', 'bfmii', 'boxing_bf'];
 
   async function setStageCast(bfKey, gfKey, oppKey, hideSeparateOpponent = false) {
     const isBlazinBrawl = Boolean(activeSongMeta?.blazin);
@@ -961,7 +961,7 @@ export async function init() {
     if (savedProfile && typeof savedProfile.username === 'string') {
       onlineUsername.value = savedProfile.username.slice(0, 20);
     }
-    if (savedProfile && ['boyfriend', 'bf26', 'bf-christmas', 'bf-car', 'bf-pixel'].includes(savedProfile.skin)) {
+    if (savedProfile && ['boyfriend', 'bf26', 'bf-christmas', 'bf-car', 'bf-pixel', 'bfmii', 'boxing_bf'].includes(savedProfile.skin)) {
       onlineSkin.value = savedProfile.skin;
     }
   } catch {
@@ -1028,6 +1028,8 @@ export async function init() {
         'bf-christmas': 'BF Xmas',
         'bf-car': 'BF Car',
         'bf-pixel': 'BF Pixel',
+        bfmii: 'BF (Mii)',
+        boxing_bf: 'BF (Boxing)',
       };
       const readyText = player.ready ? ' — Ready' : '';
       item.textContent = `${player.username} — ${skinLabels[player.skin] || 'BF'}${readyText}`;

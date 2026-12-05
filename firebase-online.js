@@ -47,7 +47,7 @@ async function getUid() {
 
 function makePlayer(username, skin) {
   const cleanUsername = String(username).trim();
-  const allowedSkins = ['boyfriend', 'bf-christmas', 'bf-car', 'bf-pixel'];
+  const allowedSkins = ['boyfriend', 'bf26', 'bf-christmas', 'bf-car', 'bf-pixel', 'bfmii', 'boxing_bf'];
   if (!cleanUsername || cleanUsername.length > 20) {
     throw new Error('Choose a username between 1 and 20 characters.');
   }
