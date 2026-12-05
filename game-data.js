@@ -147,6 +147,14 @@ export const CHARACTER_REGISTRY = {
     icon: './assets/icons/icon-bf.png',
     color: '#31B0D1',
   },
+  bf26: {
+    label: 'BF (2026 Remaster)',
+    json: './characters/bf26/BF26.json',
+    xml: './characters/bf26/BF26.xml',
+    img: './characters/bf26/BF26.png',
+    icon: './assets/icons/icon-bf.png',
+    color: '#31B0D1',
+  },
   'bf-car': {
     label: 'Boyfriend (Car)',
     json: './characters/bf-car/bf-car.json',
@@ -349,9 +357,41 @@ export const CHARACTER_REGISTRY = {
     icon: './assets/icons/icon-tankman.png',
     color: '#E1E1E1',
   },
+  matt: {
+    label: 'Matt',
+    json: './characters/matt/mattnew.json',
+    xml: './characters/matt/mattnew.xml',
+    img: './characters/matt/mattnew.png',
+    icon: './assets/icons/icon-matt.png',
+    color: '#FF8E00',
+  },
+  bfmii: {
+    label: 'Boyfriend (Mii)',
+    json: './characters/bfmii/sportsbf.json',
+    xml: './characters/bfmii/sportsbf.xml',
+    img: './characters/bfmii/sportsbf.png',
+    icon: './assets/icons/icon-bf.png',
+    color: '#31B0D1',
+  },
+  boxingmatt: {
+    label: 'Matt (Boxing)',
+    json: './characters/boxingmatt/boxingmatt.json',
+    xml: './characters/boxingmatt/Boxing_Matt.xml',
+    img: './characters/boxingmatt/Boxing_Matt.png',
+    icon: './assets/icons/icon-matt.png',
+    color: '#FF8C14',
+  },
+  boxing_bf: {
+    label: 'Boyfriend (Boxing)',
+    json: './characters/boxing_bf/boxing_bf.json',
+    xml: './characters/boxing_bf/boxing_bf.xml',
+    img: './characters/boxing_bf/boxing_bf.png',
+    icon: './assets/icons/icon-bf.png',
+    color: '#31B0D1',
+  },
 };
 
-export const OPPONENT_KEYS = ['dad', 'spooky', 'pico', 'darnell', 'darnell-blazin', 'mom', 'parents', 'monster', 'senpai', 'spirit', 'tankman'];
+export const OPPONENT_KEYS = ['dad', 'spooky', 'pico', 'darnell', 'darnell-blazin', 'mom', 'parents', 'monster', 'senpai', 'spirit', 'tankman', 'matt', 'boxingmatt'];
 
 export const SONG_CATALOG = [
   { id: 'tutorial', title: 'Tutorial', week: 0, album: 'FNF OST VOL 1', stage: 'stage', bf: 'boyfriend', gf: 'gf', opp: 'gf', voiceOpp: 'gf', hasErect: false, hasPico: false, gfIsOpponent: true },
@@ -380,6 +420,11 @@ export const SONG_CATALOG = [
   { id: 'lit_up', title: 'Lit Up', week: 8, album: 'FNF OST VOL 3', stage: 'phillyStreets', chartName: 'lit-up', bf: 'boyfriend', gf: 'nene', opp: 'darnell', voiceOpp: 'darnell', hasErect: false, hasPico: true, bfMix: true },
   { id: '2hot', title: '2Hot', week: 8, album: 'FNF OST VOL 3', stage: 'phillyStreets', bf: 'boyfriend', gf: 'nene', opp: 'darnell', voiceOpp: 'darnell', hasErect: false, hasPico: true },
   { id: 'blazin', title: "Blazin'", week: 8, album: 'FNF OST VOL 3', stage: 'phillyStreets', bf: 'boyfriend', gf: 'nene', opp: 'darnell-blazin', voiceOpp: 'darnell', hasErect: false, hasPico: true, blazin: true },
+  { id: 'light-it-up', title: 'Light It Up', week: 9, album: 'WII FUNKIN V3', stage: 'arena', bf: 'bfmii', gf: 'gf', opp: 'matt', voiceOpp: 'matt', hasErect: false, hasPico: false },
+  { id: 'ruckus', title: 'Ruckus', week: 9, album: 'WII FUNKIN V3', stage: 'arena', bf: 'bfmii', gf: 'gf', opp: 'matt', voiceOpp: 'matt', hasErect: false, hasPico: false },
+  { id: 'target-practice', title: 'Target Practice', week: 9, album: 'WII FUNKIN V3', stage: 'arena', bf: 'bfmii', gf: 'gf', opp: 'matt', voiceOpp: 'matt', hasErect: false, hasPico: false },
+  { id: 'sporting', title: 'Sporting', week: 10, album: 'WII FUNKIN V3', stage: 'boxingnight', bf: 'boxing_bf', gf: 'gf', opp: 'boxingmatt', voiceOpp: 'boxingmatt', hasErect: false, hasPico: false },
+  { id: 'boxing-match', title: 'Boxing Match', week: 10, album: 'WII FUNKIN V3', stage: 'boxingnight', bf: 'boxing_bf', gf: 'gf', opp: 'boxingmatt', voiceOpp: 'boxingmatt', hasErect: false, hasPico: false },
 ];
 
 export const STORY_WEEKS = [
@@ -391,4 +436,6 @@ export const STORY_WEEKS = [
   { id: 'week6', title: 'HATING SIMULATOR', tracks: ['senpai', 'roses', 'thorns'], opp: 'senpai' },
   { id: 'week7', title: 'TANKMAN', tracks: ['ugh', 'guns', 'stress'], opp: 'tankman' },
   { id: 'weekend1', title: 'WEEKEND 1', tracks: ['darnell', 'lit_up', '2hot', 'blazin'], opp: 'darnell', gf: 'nene', bf: 'pico-playable', charVariation: 'pico' },
+  { id: 'wiik1', title: 'WIIK 1', tracks: ['light-it-up', 'ruckus', 'target-practice'], opp: 'matt', bf: 'bfmii' },
+  { id: 'wiik2', title: 'WIIK 2', tracks: ['sporting', 'boxing-match'], opp: 'boxingmatt', bf: 'boxing_bf' },
 ];

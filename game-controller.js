@@ -98,6 +98,8 @@ export async function init() {
     week6Img,
     week7Img,
     weekend1Img,
+    wiik1Img,
+    wiik2Img,
     fpBgBfImg,
     fpBgPicoImg,
     fpTopLoopImg,
@@ -170,6 +172,8 @@ export async function init() {
     loadOptionalImage('./assets/storymenu/week6.png'),
     loadOptionalImage('./assets/storymenu/week7.png'),
     loadOptionalImage('./assets/storymenu/weekend1.png'),
+    loadOptionalImage('./assets/storymenu/wiik1.png'),
+    loadOptionalImage('./assets/storymenu/wiik2.png'),
     loadOptionalImage(PATHS.fpBgBf),
     loadOptionalImage(PATHS.fpBgPico),
     loadOptionalImage(PATHS.fpTopLoop),
@@ -616,6 +620,56 @@ export async function init() {
           { img: ground, x: -380, y: -150, sx: 1.3 },
         ]);
       }
+    } else if (stageId === 'arena') {
+      const stageDefinition = await loadOptionalJSON('./stages/arena/arenanew.json');
+      if (stageDefinition) {
+        bundle.defaultZoom = Number(stageDefinition.defaultZoom) || 0.7;
+        bundle.characters = {
+          bf: { position: stageDefinition.boyfriend, cameraOffsets: stageDefinition.camera_boyfriend },
+          gf: { position: stageDefinition.girlfriend, cameraOffsets: stageDefinition.camera_girlfriend },
+          dad: { position: stageDefinition.opponent, cameraOffsets: stageDefinition.camera_opponent },
+        };
+      }
+      const [sky, stands, railing, ground] = await Promise.all([
+        loadOptionalImage('./stages/arena/skyBG.png'),
+        loadOptionalImage('./stages/arena/standsBG.png'),
+        loadOptionalImage('./stages/arena/railingBG.png'),
+        loadOptionalImage('./stages/arena/groundBG.png'),
+      ]);
+      if (sky || ground) {
+        bundle.composite = bakeStageComposite([
+          { img: sky, x: -450, y: -175, sx: 0.9 },
+          { img: stands, x: -450, y: -225, sx: 0.9 },
+          { img: railing, x: -450, y: -200, sx: 0.9 },
+          { img: ground, x: -450, y: -100, sx: 0.9 },
+        ]);
+      }
+    } else if (stageId === 'boxingnight') {
+      const stageDefinition = await loadOptionalJSON('./stages/boxingnight/boxingnightnew.json');
+      if (stageDefinition) {
+        bundle.defaultZoom = Number(stageDefinition.defaultZoom) || 0.7;
+        bundle.characters = {
+          bf: { position: stageDefinition.boyfriend, cameraOffsets: stageDefinition.camera_boyfriend },
+          gf: { position: stageDefinition.girlfriend, cameraOffsets: stageDefinition.camera_girlfriend },
+          dad: { position: stageDefinition.opponent, cameraOffsets: stageDefinition.camera_opponent },
+        };
+      }
+      const [bg, crowd1, crowd2, crowd3, ring] = await Promise.all([
+        loadOptionalImage('./stages/boxingnight/bg.png'),
+        loadOptionalImage('./stages/boxingnight/crowd1.png'),
+        loadOptionalImage('./stages/boxingnight/crowd2.png'),
+        loadOptionalImage('./stages/boxingnight/crowd3.png'),
+        loadOptionalImage('./stages/boxingnight/ring.png'),
+      ]);
+      if (bg || ring) {
+        bundle.composite = bakeStageComposite([
+          { img: bg, x: -500, y: -125, sx: 1.8 },
+          { img: crowd1, x: -500, y: 35, sx: 1.8 },
+          { img: crowd2, x: -500, y: 252, sx: 1.8 },
+          { img: crowd3, x: -500, y: 366, sx: 1.8 },
+          { img: ring, x: -600, y: 136, sx: 0.9 },
+        ]);
+      }
     }
 
     loadedStages.set(stageId, bundle);
@@ -659,6 +713,8 @@ export async function init() {
     week6: week6Img,
     week7: week7Img,
     weekend1: weekend1Img,
+    wiik1: wiik1Img,
+    wiik2: wiik2Img,
   };
 
   function splitMenuButtonFrames(atlas) {
@@ -714,7 +770,7 @@ export async function init() {
   let activeOpponentId = 'dad';
   let gfActsAsOpponent = false;
   let activeSongMeta = SONG_CATALOG[0];
-  const boyfriendSkinKeys = ['boyfriend', 'bf-christmas', 'bf-car', 'bf-pixel'];
+  const boyfriendSkinKeys = ['boyfriend', 'bf26', 'bf-christmas', 'bf-car', 'bf-pixel'];
 
   async function setStageCast(bfKey, gfKey, oppKey, hideSeparateOpponent = false) {
     const isBlazinBrawl = Boolean(activeSongMeta?.blazin);
@@ -905,7 +961,7 @@ export async function init() {
     if (savedProfile && typeof savedProfile.username === 'string') {
       onlineUsername.value = savedProfile.username.slice(0, 20);
     }
-    if (savedProfile && ['boyfriend', 'bf-christmas', 'bf-car', 'bf-pixel'].includes(savedProfile.skin)) {
+    if (savedProfile && ['boyfriend', 'bf26', 'bf-christmas', 'bf-car', 'bf-pixel'].includes(savedProfile.skin)) {
       onlineSkin.value = savedProfile.skin;
     }
   } catch {
@@ -968,6 +1024,7 @@ export async function init() {
       const item = document.createElement('li');
       const skinLabels = {
         boyfriend: 'BF',
+        bf26: 'BF (2026 Remaster)',
         'bf-christmas': 'BF Xmas',
         'bf-car': 'BF Car',
         'bf-pixel': 'BF Pixel',
@@ -1624,7 +1681,7 @@ export async function init() {
         ? ['chart-erect', 'chart']
         : (wantsPico
           ? ['chart-pico', 'pico-chart', 'pico', 'chart']
-          : ['chart']));
+          : ['chart', effectiveDiff, 'hard', 'legacy']));
     const metadataSuffixes = useBfMix
       ? ['metadata-bf', 'metadata']
       : (wantsErect
@@ -1936,7 +1993,7 @@ export async function init() {
       activeAudioSources.push(pSrc);
     }
 
-    if (pkg.oVoxBuf) {
+    if (pkg.oVoxBuf && pkg.oVoxBuf !== pkg.pVoxBuf) {
       const oSrc = audioCtx.createBufferSource();
       oSrc.buffer = pkg.oVoxBuf;
       oSrc.connect(audioCtx.destination);
