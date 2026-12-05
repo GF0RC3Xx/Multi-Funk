@@ -792,13 +792,26 @@ export async function init() {
 
     gfActsAsOpponent = hideSeparateOpponent;
 
-    const [pEntry, p2Entry, gfEntry, oppEntry, opp2Entry] = await Promise.all([
+    const [baseBfEntry, pEntry, p2Entry, gfEntry, oppEntry, opp2Entry] = await Promise.all([
+      ensureCharacterLoaded('boyfriend'),
       ensureCharacterLoaded(bfKey),
       bfPartnerKey ? ensureCharacterLoaded(bfPartnerKey) : Promise.resolve(null),
       ensureCharacterLoaded(gfKey),
       hideSeparateOpponent ? Promise.resolve(null) : ensureCharacterLoaded(oppKey),
       (!hideSeparateOpponent && oppPartnerKey) ? ensureCharacterLoaded(oppPartnerKey) : Promise.resolve(null),
     ]);
+
+    const alignBfSkinFloor = (charObj, skinId, baseStagePos) => {
+      if (!charObj || !baseBfEntry || skinId === 'boyfriend' || !boyfriendSkinKeys.includes(skinId)) return;
+      if (charObj.anchorBottomCenter || charObj.animationRenderer) return;
+      const basePos = Array.isArray(baseBfEntry.json?.position) ? baseBfEntry.json.position : [0, 350];
+      const baseIdle = (baseBfEntry.json?.animations || []).find((a) => a.anim === 'idle') || baseBfEntry.json?.animations?.[0];
+      const baseFrame = baseIdle ? getAtlasAnimFrames(baseBfEntry.atlas, baseIdle.prefix || baseIdle.name)?.[0] : null;
+      const baseH = (baseFrame?.frameHeight || 412) * (baseBfEntry.json?.scale || 1);
+      const targetBottomY = baseStagePos[1] + (basePos[1] || 0) + baseH;
+      const curH = (charObj.currentAnim?.frames?.[0]?.frameHeight || baseH) * charObj.scale;
+      charObj.y = targetBottomY - curH;
+    };
 
     if (pEntry) {
       const cfg = pEntry.cfg || CHARACTER_REGISTRY[bfKey] || {};
@@ -823,6 +836,7 @@ export async function init() {
         animationRenderer: pEntry.animationRenderer || null,
       });
       activePlayerId = bfKey;
+      if (!isBlazinBrawl) alignBfSkinFloor(boyfriend, bfKey, bfStagePos);
     }
 
     if (gfEntry) {
@@ -865,6 +879,7 @@ export async function init() {
         animationRenderer: oppEntry.animationRenderer || null,
       });
       activeOpponentId = oppKey;
+      if (!isBlazinBrawl) alignBfSkinFloor(opponentChar, oppKey, oppStagePos);
     }
 
     if (p2Entry && !isBlazinBrawl) {
@@ -882,6 +897,7 @@ export async function init() {
         fallbackAnims: cfg2.defaultJson?.animations || null,
         animationRenderer: p2Entry.animationRenderer || null,
       });
+      alignBfSkinFloor(boyfriendPartner, bfPartnerKey, [bfStagePos[0] + 155, bfStagePos[1] - 25]);
     } else {
       boyfriendPartner = null;
     }
@@ -904,6 +920,7 @@ export async function init() {
         fallbackAnims: cfgO2.defaultJson?.animations || null,
         animationRenderer: opp2Entry.animationRenderer || null,
       });
+      alignBfSkinFloor(opponentPartner, oppPartnerKey, [oppStagePos[0] - 155, oppStagePos[1] - 25]);
     } else {
       opponentPartner = null;
     }
