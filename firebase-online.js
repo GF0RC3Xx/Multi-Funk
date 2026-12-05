@@ -248,7 +248,12 @@ export async function requestLobbyStart(session) {
   if (!snapshot.exists()) throw new Error('This lobby has closed.');
   const players = Object.values(snapshot.val().players || {});
   if (players.length < 2) throw new Error('Wait for another player to join first.');
+  if (players.some((player) => player.lobbyReady !== true)) throw new Error('Both players must ready up first.');
   await set(ref(database, `lobbies/${session.lobbyId}/startRequested`), true);
+}
+
+export async function setLobbyPlayerReady(session, ready) {
+  await set(ref(database, `lobbies/${session.lobbyId}/players/${session.uid}/lobbyReady`), Boolean(ready));
 }
 
 export async function markLobbyPlayerReady(session) {
