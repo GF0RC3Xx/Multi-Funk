@@ -3454,37 +3454,90 @@ export async function init() {
     ctx.restore();
   }
 
-  function renderOnlineMenu(now) {
-    hoverBoxes = [{ x: CANVAS_WIDTH / 2 - 220, y: 565, w: 440, h: 72, action: 'back' }];
-    const bgImg = menuBgImg || stageBack;
-    ctx.drawImage(bgImg, -56, -56, CANVAS_WIDTH + 112, CANVAS_HEIGHT + 112);
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.76)';
-    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  function drawOnlinePlayerCard(player, sideLabel, cardX, cardY) {
+    const cardW = 295;
+    const cardH = 104;
+    ctx.save();
+    drawRoundedRect(cardX, cardY, cardW, cardH, 12);
+    ctx.fillStyle = 'rgba(12, 15, 26, 0.78)';
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = player?.lobbyReady ? '#12FA05' : 'rgba(148, 163, 184, 0.45)';
+    ctx.stroke();
 
-    alphabetRenderer.drawText(ctx, 'ONLINE', CANVAS_WIDTH / 2, 205, {
-      scale: 1.15,
-      align: 'center',
-      timeNow: now,
-    });
-    alphabetRenderer.drawText(ctx, 'LOBBIES — SHARE A CODE', CANVAS_WIDTH / 2, 335, {
-      scale: 0.72,
-      align: 'center',
-      timeNow: now,
-      fallbackColor: '#38BDF8',
-    });
-    alphabetRenderer.drawText(ctx, 'LIVE NOTE SYNC IS NOT CONNECTED YET', CANVAS_WIDTH / 2, 420, {
-      scale: 0.5,
-      align: 'center',
-      timeNow: now,
-      fallbackColor: '#FDE68A',
-    });
-    alphabetRenderer.drawText(ctx, 'PRESS ESC OR CLICK TO RETURN', CANVAS_WIDTH / 2, 575, {
-      scale: 0.55,
-      align: 'center',
-      timeNow: now,
-    });
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 20px "VCR OSD Mono", "Segoe UI", sans-serif';
+    if (!player) {
+      drawShadowText('WAITING FOR PLAYER...', cardX + 16, cardY + 34, '#94A3B8', 2);
+      ctx.font = '16px "5by7", "VCR OSD Mono", sans-serif';
+      drawShadowText(`SIDE: ${sideLabel}`, cardX + 16, cardY + 62, '#CBD5E1', 2);
+      ctx.font = 'bold 18px "VCR OSD Mono", sans-serif';
+      drawShadowText('EMPTY SLOT', cardX + 16, cardY + 88, '#FACC15', 2);
+      ctx.restore();
+      return;
+    }
+
+    const skinName = onlineSkinLabels[player.skin] || 'BF';
+    drawShadowText(`${player.username} • ${skinName}`, cardX + 16, cardY + 32, '#FFFFFF', 2);
+    ctx.font = '16px "5by7", "VCR OSD Mono", sans-serif';
+    drawShadowText(`SIDE: ${sideLabel}  |  PING: LIVE`, cardX + 16, cardY + 58, '#38BDF8', 2);
+    ctx.font = 'bold 20px "VCR OSD Mono", sans-serif';
+    drawShadowText(
+      player.lobbyReady ? 'READY' : 'NOT READY',
+      cardX + 16,
+      cardY + 88,
+      player.lobbyReady ? '#12FA05' : '#F9393F',
+      2
+    );
+    ctx.restore();
   }
 
+  function renderOnlineMenu(dt, now) {
+    hoverBoxes = [];
+    onlineLobbyBeatTimer += dt;
+    if (onlineLobbyBeatTimer >= 0.5) {
+      onlineLobbyBeatTimer -= 0.5;
+      if (girlfriend) girlfriend.dance(false);
+      if (boyfriend) boyfriend.dance(false);
+      if (opponentChar) opponentChar.dance(false);
+    }
+    if (girlfriend) girlfriend.update(dt, false);
+    if (boyfriend) boyfriend.update(dt, false);
+    if (opponentChar) opponentChar.update(dt, false);
+
+    renderWorld(dt);
+
+    if (!onlineSession || !onlineLobbyData) {
+      ctx.fillStyle = 'rgba(5, 8, 18, 0.42)';
+      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+      return;
+    }
+
+    const entries = Object.entries(onlineLobbyData.players || {});
+    const localEntry = entries.find(([uid]) => uid === onlineSession.uid)?.[1] || null;
+    const peerEntry = entries.find(([uid]) => uid !== onlineSession.uid)?.[1] || null;
+    const leftPlayer = onlineSession.side === 'opponent' ? localEntry : peerEntry;
+    const rightPlayer = onlineSession.side === 'player' ? localEntry : peerEntry;
+
+    drawOnlinePlayerCard(leftPlayer, 'LEFT', 175, 135);
+    drawOnlinePlayerCard(rightPlayer, 'RIGHT', 785, 135);
+
+    ctx.save();
+    drawRoundedRect(24, 22, 470, 82, 12);
+    ctx.fillStyle = 'rgba(10, 12, 22, 0.82)';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#38BDF8';
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 24px "VCR OSD Mono", sans-serif';
+    drawShadowText(`ROOM CODE: ${onlineSession.lobbyId}`, 42, 54, '#7DD3FC', 2);
+    ctx.font = 'bold 18px "VCR OSD Mono", sans-serif';
+    drawShadowText(getOnlineSongLabel(onlineLobbyData.songId, onlineLobbyData.diffName), 42, 84, '#FACC15', 2);
+    ctx.restore();
+    void now;
+  }
   function renderStoryMenu(now) {
     hoverBoxes = [];
     ctx.fillStyle = '#000000';
