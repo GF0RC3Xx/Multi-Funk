@@ -1132,6 +1132,10 @@ export async function init() {
             renderOnlinePlayers(lobby);
             const playerUids = Object.keys(lobby.players || {});
             const peerUid = playerUids.find((uid) => uid !== session.uid) || null;
+            if (!peerUid && fpReturnMode === 'online' && (gameState === 'playing' || gameState === 'paused' || gameState === 'loading' || gameState === 'countdown')) {
+              returnFromGameplay(true, 'Other player left the match. Returned to Online menu.');
+              return;
+            }
             if (peerUid !== onlineNotesPeerUid) {
               if (onlineNotesUnsubscribe) onlineNotesUnsubscribe();
               onlineNotesUnsubscribe = null;
@@ -1698,7 +1702,7 @@ export async function init() {
 
   async function pauseGameplay() {
     if (gameState !== 'playing' && gameState !== 'countdown') return;
-    if (audioCtx.state === 'running') await audioCtx.suspend();
+    if (fpReturnMode !== 'online' && audioCtx.state === 'running') await audioCtx.suspend();
     pauseSelection = 0;
     gameState = 'paused';
   }
@@ -2243,7 +2247,7 @@ export async function init() {
     }
   }
 
-  function returnFromGameplay() {
+  function returnFromGameplay(disconnectOnline = false, customOnlineMsg = '') {
     stopAllAudio();
     storyPlaylist = [];
     rebindingDir = -1;
@@ -2254,10 +2258,13 @@ export async function init() {
     camera.targetScrollY = 130;
     camera.targetZoom = stageData.defaultZoom || 0.9;
     if (fpReturnMode === 'online') {
+      if (disconnectOnline && typeof leaveOnlineLobby === 'function') {
+        leaveOnlineLobby().catch(() => {});
+      }
       onlinePanel.hidden = false;
       onlineBrowse.hidden = !onlineSession;
       onlineActiveLobby.hidden = !onlineSession;
-      setOnlineStatus('Match ended. The lobby is still open.');
+      setOnlineStatus(customOnlineMsg || 'Match ended. The lobby is still open.');
       gameState = 'online';
     } else if (fpReturnMode === 'freeplay') enterFreeplayState();
     else if (fpReturnMode === 'story') enterStoryMenu();
@@ -2618,6 +2625,17 @@ export async function init() {
   }
 
   function activatePauseChoice(idx) {
+    if (fpReturnMode === 'online') {
+      if (idx === 0) resumeGameplay();
+      else if (idx === 1) {
+        optionSelection = 0;
+        optionsReturnState = 'paused';
+        gameState = 'options';
+      } else if (idx === 2) {
+        returnFromGameplay(true);
+      }
+      return;
+    }
     if (idx === 0) {
       resumeGameplay();
     } else if (idx === 1) {
@@ -3519,8 +3537,8 @@ export async function init() {
     const leftPlayer = onlineSession.side === 'opponent' ? localEntry : peerEntry;
     const rightPlayer = onlineSession.side === 'player' ? localEntry : peerEntry;
 
-    drawOnlinePlayerCard(leftPlayer, 'LEFT', 175, 135);
-    drawOnlinePlayerCard(rightPlayer, 'RIGHT', 785, 135);
+    drawOnlinePlayerCard(leftPlayer, 'LEFT', 24, 118);
+    drawOnlinePlayerCard(rightPlayer, 'RIGHT', 336, 118);
 
     ctx.save();
     drawRoundedRect(24, 22, 470, 82, 12);
@@ -3988,13 +4006,15 @@ export async function init() {
     drawShadowText(diffLabel, CANVAS_WIDTH - 28, 86, '#FFD838', 2);
     ctx.restore();
 
-    const items = [
-      'RESUME',
-      'RESTART SONG',
-      'CHANGE DIFFICULTY',
-      'OPTIONS',
-      'EXIT TO MENU',
-    ];
+    const items = fpReturnMode === 'online'
+      ? ['RESUME', 'OPTIONS', 'EXIT TO MENU']
+      : [
+          'RESUME',
+          'RESTART SONG',
+          'CHANGE DIFFICULTY',
+          'OPTIONS',
+          'EXIT TO MENU',
+        ];
 
     items.forEach((label, idx) => {
       const selected = pauseSelection === idx;
@@ -4397,6 +4417,7 @@ export async function init() {
 
       renderWorld(dt);
       renderGameplayHUD(dt);
+      if (gameState === 'paused' && fpReturnMode === 'online') renderPauseMenu(now);
       renderCountdownPopup();
 
       if (countdownState.timer >= countdownState.beatSec * 4) {
@@ -4430,11 +4451,11 @@ export async function init() {
       if (girlfriend) girlfriend.update(dt, false);
       renderWorld(dt);
       renderOffsetCalibrator();
-    } else if (gameState === 'paused') {
+    } else if (gameState === 'paused' && fpReturnMode !== 'online') {
       renderWorld(0);
       renderGameplayHUD(0);
       renderPauseMenu(now);
-    } else if (gameState === 'playing' && activeChart) {
+    } else if ((gameState === 'playing' || (gameState === 'paused' && fpReturnMode === 'online')) && activeChart) {
       songTime = (audioCtx.currentTime - audioStartTime) - (prefs.noteOffset / 1000);
 
       while (
@@ -4600,6 +4621,7 @@ export async function init() {
 
       renderWorld(dt);
       renderGameplayHUD(dt);
+      if (gameState === 'paused' && fpReturnMode === 'online') renderPauseMenu(now);
 
       if (songTime >= activeDuration + 0.25) {
         const finalAcc = totalNotesJudged > 0 ? Math.round((accuracySum / totalNotesJudged) * 100) : 100;
