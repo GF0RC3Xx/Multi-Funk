@@ -35,6 +35,9 @@
             "ready": {
               ".validate": "newData.isBoolean()"
             },
+            "lobbyReady": {
+              ".validate": "newData.isBoolean()"
+            },
             "username": {
               ".validate": "newData.isString()"
             },

@@ -899,8 +899,12 @@ export async function init() {
   const onlineRefreshButton = document.getElementById('online-refresh');
   const onlineLeaveButton = document.getElementById('online-leave');
   const onlineStartButton = document.getElementById('online-start');
+  const onlineReadyButton = document.getElementById('online-ready');
   const onlineProfileStorageKey = 'multifunk_online_profile';
   let onlineSession = null;
+  let onlineLobbyData = null;
+  let onlineStageSyncKey = '';
+  let onlineLobbyBeatTimer = 0;
   let onlineLobbyUnsubscribe = null;
   let onlineNotesUnsubscribe = null;
   let onlineNotesPeerUid = null;
@@ -968,9 +972,65 @@ export async function init() {
     onlineUsername.value = 'Player';
   }
 
+  const onlineSkinLabels = {
+    boyfriend: 'BF',
+    bf26: 'BF 2026',
+    'bf-christmas': 'BF Xmas',
+    'bf-car': 'BF Car',
+    'bf-pixel': 'BF Pixel',
+    bfmii: 'BF (Mii)',
+    boxing_bf: 'BF (Boxing)',
+  };
+
+  async function syncOnlineStagePreview(force = false) {
+    const songId = onlineLobbyData?.songId || onlineSelectedSongId;
+    const songMeta = SONG_CATALOG.find((s) => s.id === songId) || SONG_CATALOG[0];
+    const stageId = songMeta.stage || 'stage';
+    const players = Object.entries(onlineLobbyData?.players || {});
+    let leftSkin = songMeta.opp || 'dad';
+    let rightSkin = getOnlineSkin({ skin: onlineSkin.value });
+
+    if (onlineSession && onlineLobbyData) {
+      const localEntry = players.find(([uid]) => uid === onlineSession.uid)?.[1] || null;
+      const peerEntry = players.find(([uid]) => uid !== onlineSession.uid)?.[1] || null;
+      const playerSideObj = onlineSession.side === 'player' ? localEntry : peerEntry;
+      const oppSideObj = onlineSession.side === 'opponent' ? localEntry : peerEntry;
+      rightSkin = playerSideObj ? getOnlineSkin(playerSideObj) : 'boyfriend';
+      leftSkin = oppSideObj ? getOnlineSkin(oppSideObj) : (songMeta.opp || 'dad');
+    }
+
+    const syncKey = ${stageId}||||;
+    if (!force && syncKey === onlineStageSyncKey) return;
+    onlineStageSyncKey = syncKey;
+
+    activeStageId = stageId;
+    await loadStageBundle(stageId);
+    const stg = loadedStages.get(stageId);
+    camera.setVerticalBounds(stg?.cameraBounds || null);
+    await setStageCast(rightSkin, songMeta.gf || 'gf', leftSkin, false);
+    camera.reset(120, 130, stg?.defaultZoom || stageData.defaultZoom || 0.9);
+  }
+
+  async function toggleOnlineReady() {
+    if (!onlineSession || !onlineLobbyData) return;
+    const currentlyReady = Boolean(onlineLobbyData.players?.[onlineSession.uid]?.lobbyReady);
+    onlineReadyButton.disabled = true;
+    try {
+      const { setLobbyPlayerReady } = await getOnlineModule();
+      await setLobbyPlayerReady(onlineSession, !currentlyReady);
+    } catch (error) {
+      setOnlineStatus(Could not update ready status: );
+    } finally {
+      onlineReadyButton.disabled = false;
+    }
+  }
+
   function showOnlineBrowse() {
+    onlineLobbyData = null;
+    onlinePanel.classList.remove('in-lobby');
     onlineBrowse.hidden = false;
     onlineActiveLobby.hidden = true;
+    syncOnlineStagePreview(true);
   }
 
   async function openOnlineSongPicker() {
@@ -1002,6 +1062,8 @@ export async function init() {
   }
 
   function renderOnlinePlayers(lobby) {
+    onlineLobbyData = lobby;
+    syncOnlineStagePreview();
     onlinePlayerList.replaceChildren();
     const players = Object.values(lobby.players || {});
     const readyCount = players.filter((player) => player.ready === true).length;
@@ -1166,6 +1228,7 @@ export async function init() {
     onlineScheduledStartAt = null;
     onlineStartTimeOffset = null;
     onlineCountdownStarted = false;
+    onlinePanel.classList.add('in-lobby');
     onlineBrowse.hidden = true;
     onlineActiveLobby.hidden = false;
     onlineStartButton.hidden = !session.isHost;
@@ -1296,6 +1359,7 @@ export async function init() {
   onlineChooseSongButton.addEventListener('click', openOnlineSongPicker);
   onlineLeaveButton.addEventListener('click', leaveOnlineLobby);
   onlineStartButton.addEventListener('click', startOnlineSong);
+  onlineReadyButton.addEventListener('click', toggleOnlineReady);
   document.getElementById('online-back').addEventListener('click', () => enterMainMenu());
   onlineLobbyCodeInput.addEventListener('input', () => {
     onlineLobbyCodeInput.value = onlineLobbyCodeInput.value.toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g, '');
@@ -2346,6 +2410,7 @@ export async function init() {
 
     if (gameState === 'online') {
       if (e.code === 'Escape') enterMainMenu();
+      else if (e.code === 'KeyR' && onlineSession && document.activeElement?.tagName !== 'INPUT') toggleOnlineReady();
       return;
     }
 
@@ -2536,6 +2601,7 @@ export async function init() {
       gameState = 'online';
       onlinePanel.hidden = false;
       showOnlineBrowse();
+      syncOnlineStagePreview(true);
       refreshOnlineLobbyList();
     }
   }
@@ -4222,7 +4288,7 @@ export async function init() {
     } else if (gameState === 'menu') {
       renderMainMenu(dt, now);
     } else if (gameState === 'online') {
-      renderOnlineMenu(now);
+      renderOnlineMenu(dt, now);
     } else if (gameState === 'story') {
       renderStoryMenu(now);
     } else if (gameState === 'options') {

@@ -5,6 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Multi Funk</title>
   <style>
+    @font-face {
+      font-family: 'VCR OSD Mono';
+      src: url('./assets/fonts/vcr.ttf') format('truetype');
+    }
+    @font-face {
+      font-family: '5by7';
+      src: url('./assets/fonts/5by7.ttf') format('truetype');
+    }
     * {
       box-sizing: border-box;
       margin: 0;
@@ -47,6 +55,35 @@
       display: none;
     }
 
+    #online-panel.in-lobby {
+      background: transparent;
+      align-items: flex-end;
+      justify-content: flex-end;
+      padding: 18px;
+      pointer-events: none;
+    }
+
+    #online-panel.in-lobby .online-card {
+      width: min(440px, 100%);
+      padding: 14px 16px;
+      border-color: #facc15;
+      background: rgba(10, 12, 22, 0.88);
+      box-shadow: 0 0 24px rgba(0, 0, 0, 0.85);
+      pointer-events: auto;
+    }
+
+    #online-panel.in-lobby .online-card h2,
+    #online-panel.in-lobby .online-card > p,
+    #online-panel.in-lobby #online-player-list {
+      display: none;
+    }
+
+    #online-ready.is-ready {
+      background: #14532d;
+      border-color: #4ade80;
+      color: #bbf7d0;
+    }
+
     #online-panel {
       position: absolute;
       inset: 0;
@@ -71,7 +108,7 @@
       border-radius: 14px;
       background: rgba(8, 12, 24, 0.97);
       box-shadow: 0 0 28px rgba(56, 189, 248, 0.28);
-      font-family: 'Segoe UI', Tahoma, sans-serif;
+      font-family: 'VCR OSD Mono', 'Segoe UI', Tahoma, sans-serif;
       touch-action: pan-y;
     }
 
@@ -268,6 +305,7 @@
           <p id="online-player-count"></p>
           <ul id="online-player-list" aria-label="Players in lobby"></ul>
           <div class="online-actions">
+            <button id="online-ready" type="button">Ready Up (R)</button>
             <button id="online-start" type="button" hidden>Start song</button>
             <button id="online-leave" type="button">Leave lobby</button>
           </div>
