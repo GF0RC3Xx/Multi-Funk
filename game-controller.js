@@ -1,4 +1,4 @@
-﻿import {
+import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
   CHARACTER_REGISTRY,
@@ -100,6 +100,7 @@ export async function init() {
     weekend1Img,
     wiik1Img,
     wiik2Img,
+    wiikzImg,
     fpBgBfImg,
     fpBgPicoImg,
     fpTopLoopImg,
@@ -174,6 +175,7 @@ export async function init() {
     loadOptionalImage('./assets/storymenu/weekend1.png'),
     loadOptionalImage('./assets/storymenu/wiik1.png'),
     loadOptionalImage('./assets/storymenu/wiik2.png'),
+    loadOptionalImage('./assets/storymenu/wiikz.png'),
     loadOptionalImage(PATHS.fpBgBf),
     loadOptionalImage(PATHS.fpBgPico),
     loadOptionalImage(PATHS.fpTopLoop),
@@ -642,8 +644,8 @@ export async function init() {
           { img: bg, x: -450, y: -100, sx: 2.0 },
           { img: layer4, x: 23, y: 150, sx: 2.0 },
           { img: layer5, x: -458, y: 254, sx: 2.4 },
-          { img: platform, x: 207, y: 924, sx: 1.0 },
-          { img: platform, x: 1471, y: 924, sx: 1.0 },
+          { img: platform, x: 245, y: 685, sx: 1.0 },
+          { img: platform, x: 1485, y: 685, sx: 1.0 },
           { img: split8, x: 0, y: -500, sx: 2.4 },
         ], 3400, 1800);
       }
@@ -742,6 +744,7 @@ export async function init() {
     weekend1: weekend1Img,
     wiik1: wiik1Img,
     wiik2: wiik2Img,
+    wiikz: wiikzImg,
   };
 
   function splitMenuButtonFrames(atlas) {
@@ -799,7 +802,8 @@ export async function init() {
   let activeOpponentId = 'dad';
   let gfActsAsOpponent = false;
   let activeSongMeta = SONG_CATALOG[0];
-  const boyfriendSkinKeys = ['boyfriend', 'bf26', 'bf-christmas', 'bf-car', 'bf-pixel', 'bfmii', 'boxing_bf', 'sky_classic', 'sky_redux', 'sky_manifest'];
+  const skySkinKeys = ['sky_classic', 'sky_redux', 'sky_manifest'];
+    const boyfriendSkinKeys = ['boyfriend', 'bf26', 'bf-christmas', 'bf-car', 'bf-pixel', 'bfmii', 'boxing_bf', 'sky_classic', 'sky_redux', 'sky_manifest'];
 
   async function setStageCast(bfKey, gfKey, oppKey, hideSeparateOpponent = false, bfPartnerKey = null, oppPartnerKey = null) {
     const isBlazinBrawl = Boolean(activeSongMeta?.blazin);
@@ -899,7 +903,7 @@ export async function init() {
           : (opponentIsBoyfriendSkin ? oppStagePos : (cfg.stagePosOverride || oppStagePos)));
       opponentChar = new FNFCharacter(oppEntry.json, oppEntry.atlas, oPos, {
         isPlayer: false,
-        swapLeftRight: opponentIsBoyfriendSkin,
+        swapLeftRight: opponentIsBoyfriendSkin && !skySkinKeys.includes(oppKey),
         pixelArt: oppEntry.pixel,
         useRawStagePos: isBlazinBrawl ||
           (!Array.isArray(stageOppPos) && !opponentIsBoyfriendSkin && Boolean(cfg.stagePosOverride)),
@@ -1020,7 +1024,7 @@ export async function init() {
   }
 
   function getOnlineSongLabel(songId, diffName) {
-    return `${getOnlineSongTitle(songId)} â€” ${String(diffName || 'hard').toUpperCase()}`;
+    return `${getOnlineSongTitle(songId)} — ${String(diffName || 'hard').toUpperCase()}`;
   }
 
   function updateOnlineSongSelection() {
@@ -1216,7 +1220,7 @@ export async function init() {
     }
     const readyCount = players.filter((player) => player.ready === true).length;
     document.getElementById('online-player-count').textContent =
-      `${mode.toUpperCase()}  â€¢  ${players.length}/${expectedTotal} players`;
+      `${mode.toUpperCase()}  •  ${players.length}/${expectedTotal} players`;
     onlineStartButton.disabled = players.length < expectedTotal || Boolean(lobby.startRequested);
     onlineStartButton.textContent = lobby.startRequested
       ? 'Preparing songâ€¦'
@@ -1246,8 +1250,8 @@ export async function init() {
         bfmii: 'BF (Mii)',
         boxing_bf: 'BF (Boxing)',
       };
-      const readyText = player.ready ? ' â€” Ready' : '';
-      item.textContent = `${player.username} â€” ${skinLabels[player.skin] || 'BF'}${readyText}`;
+      const readyText = player.ready ? ' — Ready' : '';
+      item.textContent = `${player.username} — ${skinLabels[player.skin] || 'BF'}${readyText}`;
       onlinePlayerList.appendChild(item);
     }
   }
@@ -1362,7 +1366,7 @@ export async function init() {
                   const message = 'Host could not schedule the song; waiting for both players to be ready.';
                   setOnlineStatus(message);
                   if (gameState === 'loading') {
-                    loadState.stepText = 'START NOT SCHEDULED â€” CHECK PLAYER READY STATUS';
+                    loadState.stepText = 'START NOT SCHEDULED — CHECK PLAYER READY STATUS';
                     showStatusBanner(message, '#F9393F', 8.0);
                   }
                 })
@@ -1370,7 +1374,7 @@ export async function init() {
                   console.error('Could not schedule the online start:', error);
                   setOnlineStatus(`Could not schedule the start: ${error.message}`);
                   if (gameState === 'loading') {
-                    loadState.stepText = 'START SYNC FAILED â€” CHECK CONSOLE';
+                    loadState.stepText = 'START SYNC FAILED — CHECK CONSOLE';
                     showStatusBanner('Online start sync failed. Check the console for details.', '#F9393F', 8.0);
                   }
                 })
@@ -1442,7 +1446,7 @@ export async function init() {
           const item = document.createElement('li');
           const label = document.createElement('span');
           label.textContent =
-            `[${(lobby.mode || '1v1').toUpperCase()}] ${getOnlineSongLabel(lobby.songId, lobby.diffName)} â€” ${lobby.lobbyId} â€” ${lobby.playerCount}/${lobby.maxPlayers || 2}`;
+            `[${(lobby.mode || '1v1').toUpperCase()}] ${getOnlineSongLabel(lobby.songId, lobby.diffName)} — ${lobby.lobbyId} — ${lobby.playerCount}/${lobby.maxPlayers || 2}`;
           const joinButton = document.createElement('button');
           joinButton.type = 'button';
           joinButton.textContent = 'Join';
@@ -2088,7 +2092,7 @@ export async function init() {
       console.error('Could not synchronize the online song start:', error);
       setOnlineStatus(`Could not synchronize the song start: ${error.message}`);
       if (gameState === 'loading') {
-        loadState.stepText = 'START SYNC FAILED â€” CHECK CONSOLE';
+        loadState.stepText = 'START SYNC FAILED — CHECK CONSOLE';
         showStatusBanner('Online start sync failed. Check the console for details.', '#F9393F', 8.0);
       }
     }
@@ -2413,7 +2417,7 @@ export async function init() {
         await markLobbyPlayerReady(onlineSession);
         maybeLaunchPreparedOnlineMatch();
       } else {
-        loadState.stepText = 'READY â€” LOCK IN!';
+        loadState.stepText = 'READY — LOCK IN!';
         loadState.lockInReady = true;
         loadState.lockInTimer = 1.0;
         loadState.pendingStartFn = () => beginSongCountdown(pkg);
@@ -3455,7 +3459,7 @@ export async function init() {
     ctx.textAlign = 'center';
     ctx.font = 'bold 20px "VCR OSD Mono", "Segoe UI", sans-serif';
     drawShadowText(
-      `${activeSongMeta.title.toUpperCase()} [${activeDiffName.toUpperCase()}]  â€¢  SCORE: ${score}`,
+      `${activeSongMeta.title.toUpperCase()} [${activeDiffName.toUpperCase()}]  •  SCORE: ${score}`,
       CANVAS_WIDTH / 2,
       168,
       '#94A3B8',
@@ -3533,7 +3537,7 @@ export async function init() {
     ctx.textAlign = 'center';
     ctx.font = 'bold 22px "VCR OSD Mono", "Segoe UI", sans-serif';
     drawShadowText(
-      `${loadState.diffLabel}  â€¢  CHAR: ${loadState.charLabel}`,
+      `${loadState.diffLabel}  •  CHAR: ${loadState.charLabel}`,
       CANVAS_WIDTH / 2,
       395,
       isPico ? '#A3E635' : '#38BDF8',
@@ -3666,7 +3670,7 @@ export async function init() {
     ctx.save();
     ctx.textAlign = 'left';
     ctx.font = 'bold 16px "VCR OSD Mono", "Segoe UI", sans-serif';
-    drawShadowText('MULTI FUNK v1.0  â€¢  V-SLICE WEB ENGINE', 16, CANVAS_HEIGHT - 16, '#FFFFFF', 2);
+    drawShadowText('MULTI FUNK v1.0  •  V-SLICE WEB ENGINE', 16, CANVAS_HEIGHT - 16, '#FFFFFF', 2);
     ctx.restore();
   }
 
@@ -3694,7 +3698,7 @@ export async function init() {
     }
 
     const skinName = onlineSkinLabels[player.skin] || 'BF';
-    drawShadowText(`${player.username} â€¢ ${skinName}`, cardX + 16, cardY + 32, '#FFFFFF', 2);
+    drawShadowText(`${player.username} • ${skinName}`, cardX + 16, cardY + 32, '#FFFFFF', 2);
     ctx.font = '16px "5by7", "VCR OSD Mono", sans-serif';
     drawShadowText(`SIDE: ${sideLabel}  |  PING: LIVE`, cardX + 16, cardY + 58, '#38BDF8', 2);
     ctx.font = 'bold 20px "VCR OSD Mono", sans-serif';
@@ -4088,7 +4092,7 @@ export async function init() {
 
       const subTag = song.isRandom
         ? 'SHUFFLE ANY TRACK'
-        : `${song.week === 0 ? 'TUTORIAL' : `WEEK ${song.week}`}  â€¢  ${song.album}`;
+        : `${song.week === 0 ? 'TUTORIAL' : `WEEK ${song.week}`}  •  ${song.album}`;
       ctx.font = '16px "5by7", "VCR OSD Mono", "Segoe UI", sans-serif';
       ctx.fillStyle = (selected && !capFrame) ? '#475569' : '#CBD5E1';
       ctx.fillText(subTag, capX + 106, capY + 72);
@@ -4508,8 +4512,8 @@ export async function init() {
     if (hudKey !== cachedHudKey) {
       cachedHudKey = hudKey;
       const acc = totalNotesJudged > 0 ? ((accuracySum / totalNotesJudged) * 100).toFixed(1) : '100.0';
-      const tag = activeCharVariation === 'pico' ? `${activeDiffName.toUpperCase()} â€¢ PICO` : activeDiffName.toUpperCase();
-      cachedHudText = `${activeSongMeta.title} [${tag}]  â€¢  Score: ${score}  |  Misses: ${misses}  |  Accuracy: ${acc}%`;
+      const tag = activeCharVariation === 'pico' ? `${activeDiffName.toUpperCase()} • PICO` : activeDiffName.toUpperCase();
+      cachedHudText = `${activeSongMeta.title} [${tag}]  •  Score: ${score}  |  Misses: ${misses}  |  Accuracy: ${acc}%`;
     }
 
     ctx.font = 'bold 17px "VCR OSD Mono", "Segoe UI", sans-serif';
@@ -4545,7 +4549,7 @@ export async function init() {
 
     ctx.textAlign = 'center';
     ctx.font = 'bold 28px "VCR OSD Mono", "Segoe UI", sans-serif';
-    drawShadowText(`${activeSongMeta.title}  â€”  ${activeDiffName.toUpperCase()}`, CANVAS_WIDTH / 2, 225, '#FFFFFF', 2);
+    drawShadowText(`${activeSongMeta.title}  —  ${activeDiffName.toUpperCase()}`, CANVAS_WIDTH / 2, 225, '#FFFFFF', 2);
     drawShadowText(`Final Score: ${score}`, CANVAS_WIDTH / 2, 275, '#FFFFFF', 2);
     drawShadowText(`Accuracy: ${acc}%`, CANVAS_WIDTH / 2, 325, '#FFFFFF', 2);
     drawShadowText(`Max Combo: ${maxCombo}`, CANVAS_WIDTH / 2, 375, '#FFFFFF', 2);

@@ -1,4 +1,4 @@
-﻿export const CANVAS_WIDTH = 1280;
+export const CANVAS_WIDTH = 1280;
 export const CANVAS_HEIGHT = 720;
 
 export const PATHS = {
@@ -455,9 +455,10 @@ export const SONG_CATALOG = [
   { id: 'ruckus', title: 'Ruckus', week: 9, album: 'WII FUNKIN V3', stage: 'arena', bf: 'bfmii', gf: 'gf', opp: 'matt', voiceOpp: 'matt', hasErect: false, hasPico: false },
   { id: 'target-practice', title: 'Target Practice', week: 9, album: 'WII FUNKIN V3', stage: 'arena', bf: 'bfmii', gf: 'gf', opp: 'matt', voiceOpp: 'matt', hasErect: false, hasPico: false },
   { id: 'sporting', title: 'Sporting', week: 10, album: 'WII FUNKIN V3', stage: 'boxingnight', bf: 'boxing_bf', gf: 'gf', opp: 'boxingmatt', voiceOpp: 'boxingmatt', hasErect: false, hasPico: false },
+  { id: 'boxing-match', title: 'Boxing Match', week: 10, album: 'WII FUNKIN V3', stage: 'boxingnight', bf: 'boxing_bf', gf: 'gf', opp: 'boxingmatt', voiceOpp: 'boxingmatt', hasErect: false, hasPico: false },
   { id: 'shimmy', title: 'Shimmy', week: 11, album: 'WII FUNKIN V3', stage: 'unknownnew', bf: 'bfmii', gf: 'gf', opp: 'swordmatt', voiceOpp: 'matt', hasErect: false, hasPico: false },
   { id: 'combat', title: 'Combat', week: 11, album: 'WII FUNKIN V3', stage: 'unknownnew', bf: 'bfmii', gf: 'gf', opp: 'swordmatt', voiceOpp: 'matt', hasErect: false, hasPico: false },
-  { id: 'one-hit', title: 'One Hit', week: 11, album: 'WII FUNKIN V3', stage: 'unknownnew', bf: 'bfmii', gf: 'gf', opp: 'swordmatt', voiceOpp: 'matt', hasErect: false, hasPico: false },  { id: 'boxing-match', title: 'Boxing Match', week: 10, album: 'WII FUNKIN V3', stage: 'boxingnight', bf: 'boxing_bf', gf: 'gf', opp: 'boxingmatt', voiceOpp: 'boxingmatt', hasErect: false, hasPico: false },
+  { id: 'one-hit', title: 'One Hit', week: 11, album: 'WII FUNKIN V3', stage: 'unknownnew', bf: 'bfmii', gf: 'gf', opp: 'swordmatt', voiceOpp: 'matt', hasErect: false, hasPico: false },
 ];
 
 export const STORY_WEEKS = [

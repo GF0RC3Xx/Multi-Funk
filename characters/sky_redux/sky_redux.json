@@ -1,4 +1,4 @@
-﻿{
+{
   "animations": [
     { "loop": false, "offsets": [0, 0], "fps": 24, "anim": "idle", "indices": [], "name": "idle" },
     { "loop": false, "offsets": [0, 0], "fps": 24, "anim": "singLEFT", "indices": [], "name": "left" },
@@ -8,11 +8,11 @@
   ],
   "no_antialiasing": false,
   "image": "characters/modsky",
-  "position": [0, 120],
+  "position": [0, 310],
   "healthicon": "bf",
   "flip_x": false,
   "healthbar_colors": [108, 217, 255],
   "camera_position": [0, 0],
   "sing_duration": 4,
-  "scale": 1
+  "scale": 1.32
 }

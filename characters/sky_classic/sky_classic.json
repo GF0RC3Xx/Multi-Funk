@@ -1,4 +1,4 @@
-﻿{
+{
   "animations": [
     { "loop": false, "offsets": [0, 0], "fps": 24, "anim": "idle", "indices": [], "name": "sky idle" },
     { "loop": false, "offsets": [0, 0], "fps": 24, "anim": "singLEFT", "indices": [], "name": "sky left" },
@@ -12,7 +12,7 @@
   "healthicon": "bf",
   "flip_x": false,
   "healthbar_colors": [108, 217, 255],
-  "camera_position": [0, 0],
+  "camera_position": [0, 40],
   "sing_duration": 4,
-  "scale": 1
+  "scale": 0.92
 }

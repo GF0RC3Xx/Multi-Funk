@@ -1,0 +1,805 @@
+﻿=== 1. renderers.js (lines 1..260: drawSparrowFrame & FNFCharacter) ===
+import { drawShadowText } from './game-state.js';
+import {
+  drawSparrowFrame,
+  getAtlasAnimFrames,
+  getAtlasAnimFramesMulti,
+  getTrimmedFrameCanvas,
+} from './asset-loader.js';
+
+// ============================================================================
+// 2B. PRE-BAKED ADOBE ANIMATE TEXTUREATLAS RENDERER
+// ============================================================================
+
+export class AnimateAtlasRenderer {
+  constructor(animJson, spriteJson, spriteImg) {
+    this.valid = Boolean(animJson && spriteJson && spriteImg);
+    if (!this.valid) return;
+
+    this.spriteImg = spriteImg;
+    this.sprites = new Map();
+    this.symbols = new Map();
+    this.bakedFrames = [];
+
+    const spriteList = spriteJson.ATLAS?.SPRITES || [];
+    for (const entry of spriteList) {
+      const sp = entry.SPRITE || entry;
+      if (sp && sp.name) {
+        this.sprites.set(sp.name, sp);
+      }
+    }
+
+    const symDict = animJson.SYMBOL_DICTIONARY?.Symbols || animJson.SD?.S || [];
+    for (const sym of symDict) {
+      const sName = sym.SYMBOL_name || sym.SN;
+      const sTl = sym.TIMELINE || sym.TL;
+      if (sName && sTl) this.symbols.set(sName, sTl);
+    }
+
+    const animRoot = animJson.ANIMATION || animJson.AN || {};
+    this.mainTimeline = animRoot.TIMELINE || animRoot.TL || null;
+    this.fps = animJson.metadata?.framerate || animJson.MD?.FRT || 24;
+    this.labels = this._extractLabels(this.mainTimeline);
+    this._bakeIdleLoop();
+  }
+
+  _getLayers(timeline) {
+    return timeline?.LAYERS || timeline?.L || [];
+  }
+
+  _getFrames(layer) {
+    return layer?.Frames || layer?.FR || [];
+  }
+
+  _extractLabels(timeline) {
+    const map = new Map();
+    for (const layer of this._getLayers(timeline)) {
+      for (const frame of this._getFrames(layer)) {
+        const fname = frame.name || frame.N;
+        if (fname) {
+          map.set(fname, {
+            start: frame.index ?? frame.I ?? 0,
+            duration: frame.duration ?? frame.DU ?? 1,
+          });
+        }
+      }
+    }
+    return map;
+  }
+
+  getTotalFrames(timeline = this.mainTimeline) {
+    let maxF = 1;
+    for (const layer of this._getLayers(timeline)) {
+      for (const f of this._getFrames(layer)) {
+        const idx = f.index ?? f.I ?? 0;
+        const dur = f.duration ?? f.DU ?? 1;
+        maxF = Math.max(maxF, idx + dur);
+      }
+    }
+    return maxF;
+  }
+
+  _bakeIdleLoop() {
+    if (!this.mainTimeline) return;
+
+    let startFrame = 0;
+    let span = Math.min(24, this.getTotalFrames());
+    let hasReferenceLabel = false;
+    for (const [k, v] of this.labels.entries()) {
+      const lower = k.toLowerCase();
+      if (lower.includes('idle') || lower.includes('dj')) {
+        startFrame = v.start;
+        span = Math.min(36, Math.max(1, v.duration));
+        hasReferenceLabel = true;
+        break;
+      }
+    }
+    if (!hasReferenceLabel) {
+      for (const name of ['Hey', 'Cheer']) {
+        const label = this.labels.get(name);
+        if (!label) continue;
+        startFrame = label.start;
+        span = Math.min(36, Math.max(1, label.duration));
+        break;
+      }
+    }
+
+    const probeSize = 2048;
+    const probe = document.createElement('canvas');
+    probe.width = probeSize;
+    probe.height = probeSize;
+    const pctx = probe.getContext('2d');
+    pctx.translate(probeSize / 2, probeSize / 2);
+    this._renderTimeline(pctx, this.mainTimeline, startFrame, 0);
+
+    const data = pctx.getImageData(0, 0, probeSize, probeSize).data;
+    let minX = probeSize;
+    let minY = probeSize;
+    let maxX = 0;
+    let maxY = 0;
+    for (let y = 0; y < probeSize; y += 4) {
+      for (let x = 0; x < probeSize; x += 4) {
+        if (data[(y * probeSize + x) * 4 + 3] > 20) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    const cx = maxX > minX ? (minX + maxX) / 2 - probeSize / 2 : 0;
+    const bottomY = maxY > minY ? maxY - probeSize / 2 : 0;
+    const rawW = Math.max(200, maxX - minX + 40);
+    const rawH = Math.max(200, maxY - minY + 40);
+    this.centerOffsetX = cx;
+    this.bottomOffsetY = bottomY;
+    this.width = rawW;
+    this.height = rawH;
+
+    const outW = 480;
+    const outH = 480;
+    const fitScale = Math.min((outW - 12) / rawW, (outH - 12) / rawH);
+
+    for (let i = 0; i < span; i++) {
+      const frameCanvas = document.createElement('canvas');
+      frameCanvas.width = outW;
+      frameCanvas.height = outH;
+      const fctx = frameCanvas.getContext('2d');
+      fctx.translate(outW / 2 - cx * fitScale, outH - 6 - bottomY * fitScale);
+      fctx.scale(fitScale, fitScale);
+      this._renderTimeline(fctx, this.mainTimeline, startFrame + i, 0);
+      this.bakedFrames.push(frameCanvas);
+    }
+  }
+
+  drawAtBottomCenter(ctx, targetCenterX, targetBottomY, desiredHeight, timeSec = 0) {
+    if (!this.valid || this.bakedFrames.length === 0) return;
+    const idx = Math.floor(timeSec * this.fps) % this.bakedFrames.length;
+    const img = this.bakedFrames[idx];
+    const scale = desiredHeight / img.height;
+    const dw = img.width * scale;
+    const dh = img.height * scale;
+    ctx.drawImage(img, targetCenterX - dw / 2, targetBottomY - dh, dw, dh);
+  }
+
+  drawTimelineLabel(ctx, labelName, frameOffset, x, bottomY, scale = 1, flipX = false) {
+    if (!this.valid || !this.mainTimeline) return;
+    const label = this.labels.get(labelName);
+    if (!label) return;
+
+    const localFrame = Math.max(0, Math.min(label.duration - 1, Math.floor(frameOffset)));
+    ctx.save();
+    ctx.translate(x, bottomY);
+    ctx.scale(flipX ? -scale : scale, scale);
+    ctx.translate(-this.centerOffsetX, -this.bottomOffsetY);
+    this._renderTimeline(ctx, this.mainTimeline, label.start + localFrame, 0);
+    ctx.restore();
+  }
+
+  _renderTimeline(ctx, timeline, frameIdx, depth) {
+    if (!timeline || depth > 8) return;
+    const layers = this._getLayers(timeline);
+
+    for (let l = layers.length - 1; l >= 0; l--) {
+      const frames = this._getFrames(layers[l]);
+      let activeFrame = null;
+
+      for (const f of frames) {
+        const idx = f.index ?? f.I ?? 0;
+        const dur = f.duration ?? f.DU ?? 1;
+        if (frameIdx >= idx && frameIdx < idx + dur) {
+          activeFrame = f;
+          break;
+        }
+      }
+
+      if (!activeFrame) continue;
+      const elements = activeFrame.elements || activeFrame.E || [];
+      const localOffset = frameIdx - (activeFrame.index ?? activeFrame.I ?? 0);
+
+      for (const el of elements) {
+        const asi = el.ATLAS_SPRITE_instance || el.ASI;
+        const si = el.SYMBOL_Instance || el.SI;
+        if (asi) {
+          this._drawSpriteInstance(ctx, asi);
+        } else if (si) {
+          this._drawSymbolInstance(ctx, si, localOffset, depth);
+        }
+      }
+    }
+  }
+
+  _applyMatrix(ctx, m) {
+    if (!m) return;
+    if (Array.isArray(m)) {
+      if (m.length >= 16) ctx.transform(m[0], m[1], m[4], m[5], m[12], m[13]);
+      else if (m.length >= 6) ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    } else if (typeof m.m00 === 'number') {
+      ctx.transform(m.m00, m.m01, m.m10, m.m11, m.m30, m.m31);
+    } else if (typeof m.a === 'number') {
+      ctx.transform(m.a, m.b, m.c, m.d, m.tx, m.ty);
+    }
+  }
+
+  _drawSpriteInstance(ctx, inst) {
+    const spName = inst.name || inst.N;
+    const sp = this.sprites.get(spName);
+    if (!sp) return;
+
+    ctx.save();
+    this._applyMatrix(ctx, inst.Matrix3D || inst.Matrix || inst.M3D || inst.MX);
+
+    if (sp.rotated) {
+      ctx.translate(0, sp.w);
+      ctx.rotate(-Math.PI / 2);
+      ctx.drawImage(this.spriteImg, sp.x, sp.y, sp.w, sp.h, 0, 0, sp.w, sp.h);
+    } else {
+      ctx.drawImage(this.spriteImg, sp.x, sp.y, sp.w, sp.h, 0, 0, sp.w, sp.h);
+    }
+    ctx.restore();
+  }
+
+  _drawSymbolInstance(ctx, inst, localOffset, depth) {
+    const symName = inst.SYMBOL_name || inst.SN;
+    const symTimeline = this.symbols.get(symName);
+    if (!symTimeline) return;
+
+    const symLen = this.getTotalFrames(symTimeline);
+    const firstFrame = inst.firstFrame ?? inst.FF ?? 0;
+    const loopType = inst.loop || inst.LP || 'LP';
+
+    let targetFrame = firstFrame;
+    if (loopType === 'LP') {
+      targetFrame = (firstFrame + localOffset) % Math.max(1, symLen);
+    } else if (loopType === 'PO') {
+      targetFrame = Math.min(symLen - 1, firstFrame + localOffset);
+    }
+
+    ctx.save();
+    this._applyMatrix(ctx, inst.Matrix3D || inst.Matrix || inst.M3D || inst.MX);
+    const alphaMult = inst.color?.alphaMultiplier ?? inst.C?.AM;
+=== 2. game-data.js (lines 1..140 & 340..445) ===
+export const CANVAS_WIDTH = 1280;
+export const CANVAS_HEIGHT = 720;
+
+export const PATHS = {
+  // Base Stage & Notes
+  stageJson: './stages/stage/stage.json',
+  stageBack: './stages/stage/stageback.png',
+  stageFront: './stages/stage/stagefront.png',
+  stageCurtains: './stages/stage/stagecurtains.png',
+  stageLight: './stages/stage/stage_light.png',
+  phillyStreetsJson: './stages/phillyStreets/phillyStreets.json',
+  phillyStreetsErectJson: './stages/phillyStreets/phillyStreetsErect.json',
+  noteXml: './note/NOTE_assets.xml',
+  noteImg: './note/NOTE_assets.png',
+
+  // Fonts & Gameplay UI
+  fontVcr: './assets/fonts/vcr.ttf',
+  font5by7: './assets/fonts/5by7.ttf',
+  alphabetXml: './assets/fonts/alphabet.xml',
+  alphabetImg: './assets/fonts/alphabet.png',
+  uiSick: './assets/ui/sick.png',
+  uiGood: './assets/ui/good.png',
+  uiBad: './assets/ui/bad.png',
+  uiShit: './assets/ui/shit.png',
+  uiReady: './assets/ui/ready.png',
+  uiSet: './assets/ui/set.png',
+  uiGo: './assets/ui/go.png',
+
+  // Countdown & Game Over Audio
+  sfxIntro3: './assets/sounds/intro3.ogg',
+  sfxIntro2: './assets/sounds/intro2.ogg',
+  sfxIntro1: './assets/sounds/intro1.ogg',
+  sfxIntroGo: './assets/sounds/introGo.ogg',
+  sfxLoss: './assets/sounds/fnf_loss_sfx.ogg',
+  sfxLossPico: './assets/sounds/fnf_loss_sfx-pico.ogg',
+  sfxLossPixel: './assets/sounds/fnf_loss_sfx-pixel.ogg',
+  sfxLossPixelPico: './assets/sounds/fnf_loss_sfx-pixel-pico.ogg',
+  musicGameOver: './assets/music/gameOver.ogg',
+  musicGameOverPico: './assets/music/gameOver-pico.ogg',
+  musicGameOverPixel: './assets/music/gameOver-pixel.ogg',
+  musicGameOverPixelPico: './assets/music/gameOver-pixel-pico.ogg',
+  musicGameOverEnd: './assets/music/gameOverEnd.ogg',
+  musicGameOverEndPico: './assets/music/gameOverEnd-pico.ogg',
+  musicGameOverEndPixel: './assets/music/gameOverEnd-pixel.ogg',
+  musicGameOverEndPixelPico: './assets/music/gameOverEnd-pixel-pico.ogg',
+
+  // Title, Main Menu & Story Mode
+  menuMusic: './assets/music/freakyMenu.ogg',
+  logoXml: './assets/title/logoBumpin.xml',
+  logoImg: './assets/title/logoBumpin.png',
+  gfTitleXml: './assets/title/gfDanceTitle.xml',
+  gfTitleImg: './assets/title/gfDanceTitle.png',
+  titleEnterXml: './assets/title/titleEnter.xml',
+  titleEnterImg: './assets/title/titleEnter.png',
+  menuBg: './assets/mainmenu/menuBG.png',
+  menuBgMagenta: './assets/mainmenu/menuBGMagenta.png',
+  menuDesat: './assets/mainmenu/menuDesat.png',
+  menuOnlineXml: './assets/mainmenu/menu_online.xml',
+  menuOnlineImg: './assets/mainmenu/menu_online.png',
+  storyUiXml: './assets/storymenu/campaign_menu_UI_assets.xml',
+  storyUiImg: './assets/storymenu/campaign_menu_UI_assets.png',
+  storyCharsXml: './assets/storymenu/campaign_menu_UI_characters.xml',
+  storyCharsImg: './assets/storymenu/campaign_menu_UI_characters.png',
+
+  // Freeplay Backgrounds, UI, Capsules & DJ
+  fpBgBf: './assets/freeplay/backgrounds/freeplayBGweek1-bf.png',
+  fpBgPico: './assets/freeplay/backgrounds/freeplayBGweek1-pico.png',
+  fpTopLoop: './assets/freeplay/ui/topLoop.png',
+  fpMiddleLoop: './assets/freeplay/ui/middleLoop.png',
+  fpLowerLoop: './assets/freeplay/ui/lowerLoop.png',
+  fpClearBox: './assets/freeplay/ui/clearBox.png',
+  fpSelectorXml: './assets/freeplay/ui/freeplaySelector.xml',
+  fpSelectorImg: './assets/freeplay/ui/freeplaySelector.png',
+  fpSelectorPicoXml: './assets/freeplay/ui/freeplaySelector_pico.xml',
+  fpSelectorPicoImg: './assets/freeplay/ui/freeplaySelector_pico.png',
+  fpHighscoreXml: './assets/freeplay/ui/highscore.xml',
+  fpHighscoreImg: './assets/freeplay/ui/highscore.png',
+  fpBigNumsXml: './assets/freeplay/ui/bignumbers.xml',
+  fpBigNumsImg: './assets/freeplay/ui/bignumbers.png',
+  fpMiniArrow: './assets/freeplay/ui/miniArrow.png',
+  fpCapsuleXml: './assets/freeplay/capsules/freeplayCapsule.xml',
+  fpCapsuleImg: './assets/freeplay/capsules/freeplayCapsule.png',
+  fpCapsulePicoXml: './assets/freeplay/capsules/freeplayCapsule_pico.xml',
+  fpCapsulePicoImg: './assets/freeplay/capsules/freeplayCapsule_pico.png',
+  fpStarsImg: './assets/freeplay/stars/spritemap1.png',
+  fpLetterXml: './assets/freeplay/ui/letterStuff.xml',
+  fpLetterImg: './assets/freeplay/ui/letterStuff.png',
+
+  // Freeplay DJ Boyfriend (Adobe Animate TextureAtlas)
+  fpDjAnimJson: './assets/freeplay/dj/Animation.json',
+  fpDjSpriteJson: './assets/freeplay/dj/spritemap1.json',
+  fpDjSpriteImg: './assets/freeplay/dj/spritemap1.png',
+
+  // Freeplay Difficulties & Albums
+  diffEasy: './assets/freeplay/difficulties/freeplayeasy.png',
+  diffNormal: './assets/freeplay/difficulties/freeplaynormal.png',
+  diffHard: './assets/freeplay/difficulties/freeplayhard.png',
+  diffErect: './assets/freeplay/difficulties/freeplayerect.png',
+  diffNightmareImg: './assets/freeplay/difficulties/freeplaynightmare.png',
+  diffNightmareXml: './assets/freeplay/difficulties/freeplaynightmare.xml',
+  diffFlameImg: './assets/freeplay/difficulties/freeplayFlame.png',
+  diffFlameXml: './assets/freeplay/difficulties/freeplayFlame.xml',
+  albumVol1: './assets/freeplay/albums/volume1.png',
+  albumVol2: './assets/freeplay/albums/volume2.png',
+};
+
+const PICO_DEFAULT_JSON = {
+  animations: [
+    { anim: 'idle', name: 'Pico Idle Dance', fps: 24, loop: false, offsets: [0, 0] },
+    { anim: 'singLEFT', name: 'Pico Note Right0', fps: 24, loop: false, offsets: [0, 0] },
+    { anim: 'singDOWN', name: 'Pico Down Note0', fps: 24, loop: false, offsets: [0, 0] },
+    { anim: 'singUP', name: 'pico Up note0', fps: 24, loop: false, offsets: [0, 0] },
+    { anim: 'singRIGHT', name: 'Pico NOTE LEFT0', fps: 24, loop: false, offsets: [0, 0] },
+    { anim: 'singLEFTmiss', name: 'Pico Note Right Miss', fps: 24, loop: false, offsets: [0, 0] },
+    { anim: 'singDOWNmiss', name: 'Pico Down Note MISS', fps: 24, loop: false, offsets: [0, 0] },
+    { anim: 'singUPmiss', name: 'pico Up note miss', fps: 24, loop: false, offsets: [0, 0] },
+    { anim: 'singRIGHTmiss', name: 'Pico NOTE LEFT miss', fps: 24, loop: false, offsets: [0, 0] },
+  ],
+  flip_x: false,
+  no_antialiasing: false,
+  position: [0, 300],
+  scale: 1,
+  sing_duration: 4,
+};
+
+const SPIRIT_DEFAULT_JSON = {
+  animations: [
+    { anim: 'idle', name: 'idle spirit_', fps: 24, loop: false, offsets: [0, 0] },
+    { anim: 'singLEFT', name: 'left_', fps: 24, loop: false, offsets: [0, 0] },
+    { anim: 'singDOWN', name: 'spirit down_', fps: 24, loop: false, offsets: [0, 0] },
+    { anim: 'singUP', name: 'up_', fps: 24, loop: false, offsets: [0, 0] },
+    { anim: 'singRIGHT', name: 'right_', fps: 24, loop: false, offsets: [0, 0] },
+  ],
+  flip_x: false,
+  no_antialiasing: true,
+  position: [0, 0],
+  scale: 6.4,
+  sing_duration: 4,
+};
+
+---
+    label: 'Spirit',
+    json: './characters/spirit/spirit.json',
+    txt: './characters/spirit/spirit.txt',
+    fallbackXml: './characters/spirit/spirit.xml',
+    img: './characters/spirit/spirit.png',
+    icon: './assets/icons/icon-spirit.png',
+    color: '#FF3C6E',
+    pixel: true,
+    defaultJson: SPIRIT_DEFAULT_JSON,
+    stagePosOverride: [-95, 135],
+    groundY: 895,
+  },
+  tankman: {
+    label: 'Tankman',
+    json: './characters/tankman/tankman.json',
+    xml: './characters/tankman/tankmanCaptain.xml',
+    img: './characters/tankman/tankmanCaptain.png',
+    icon: './assets/icons/icon-tankman.png',
+    color: '#E1E1E1',
+  },
+  matt: {
+    label: 'Matt',
+    json: './characters/matt/mattnew.json',
+    xml: './characters/matt/mattnew.xml',
+    img: './characters/matt/mattnew.png',
+    icon: './assets/icons/icon-matt.png',
+    color: '#FF8E00',
+  },
+  bfmii: {
+    label: 'Boyfriend (Mii)',
+    json: './characters/bfmii/sportsbf.json',
+    xml: './characters/bfmii/sportsbf.xml',
+    img: './characters/bfmii/sportsbf.png',
+    icon: './assets/icons/icon-bf.png',
+    color: '#31B0D1',
+  },
+  boxingmatt: {
+    label: 'Matt (Boxing)',
+    json: './characters/boxingmatt/boxingmatt.json',
+    xml: './characters/boxingmatt/Boxing_Matt.xml',
+    img: './characters/boxingmatt/Boxing_Matt.png',
+    icon: './assets/icons/icon-matt.png',
+    color: '#FF8C14',
+  },
+  swordmatt: {
+    label: 'Matt (Wiik Z)',
+    json: './characters/swordmatt/swordmatt.json',
+    xml: './characters/swordmatt/WIIK_Z_MATT.xml',
+    img: './characters/swordmatt/WIIK_Z_MATT.png',
+    icon: './assets/icons/icon-matt.png',
+    color: '#FF8C14',
+  },
+  sky_classic: {
+    label: 'Sky (Classic)',
+    json: './characters/sky_classic/sky_classic.json',
+    xml: './characters/sky_classic/sky_assets.xml',
+    img: './characters/sky_classic/sky_assets.png',
+    icon: './assets/icons/icon-bf.png',
+    color: '#6CD9FF',
+  },
+  sky_redux: {
+    label: 'Sky (Redux)',
+    json: './characters/sky_redux/sky_redux.json',
+    xml: './characters/sky_redux/modsky.xml',
+    img: './characters/sky_redux/modsky.png',
+    icon: './assets/icons/icon-bf.png',
+    color: '#6CD9FF',
+  },
+  sky_manifest: {
+    label: 'Sky (Manifest)',
+    json: './characters/sky_manifest/sky_manifest.json',
+    xml: './characters/sky_manifest/sky_manifest.xml',
+    img: './characters/sky_manifest/sky_manifest.png',
+    icon: './assets/icons/icon-bf.png',
+    color: '#B43CDC',
+  },  boxing_bf: {
+    label: 'Boyfriend (Boxing)',
+    json: './characters/boxing_bf/boxing_bf.json',
+    xml: './characters/boxing_bf/boxing_bf.xml',
+    img: './characters/boxing_bf/boxing_bf.png',
+    icon: './assets/icons/icon-bf.png',
+    color: '#31B0D1',
+  },
+};
+
+export const OPPONENT_KEYS = ['dad', 'spooky', 'pico', 'darnell', 'darnell-blazin', 'mom', 'parents', 'monster', 'senpai', 'spirit', 'tankman', 'matt', 'boxingmatt', 'swordmatt'];
+
+export const SONG_CATALOG = [
+  { id: 'tutorial', title: 'Tutorial', week: 0, album: 'FNF OST VOL 1', stage: 'stage', bf: 'boyfriend', gf: 'gf', opp: 'gf', voiceOpp: 'gf', hasErect: false, hasPico: false, gfIsOpponent: true },
+  { id: 'bopeebo', title: 'Bopeebo', week: 1, album: 'FNF OST VOL 1', stage: 'stage', bf: 'boyfriend', gf: 'gf', opp: 'dad', voiceOpp: 'dad', hasErect: true, hasPico: true },
+  { id: 'fresh', title: 'Fresh', week: 1, album: 'FNF OST VOL 1', stage: 'stage', bf: 'boyfriend', gf: 'gf', opp: 'dad', voiceOpp: 'dad', hasErect: true, hasPico: true },
+  { id: 'dadbattle', title: 'Dad Battle', week: 1, album: 'FNF OST VOL 1', stage: 'stage', bf: 'boyfriend', gf: 'gf', opp: 'dad', voiceOpp: 'dad', hasErect: true, hasPico: true },
+  { id: 'spookeez', title: 'Spookeez', week: 2, album: 'FNF OST VOL 1', stage: 'halloween', bf: 'boyfriend', gf: 'gf', opp: 'spooky', voiceOpp: 'spooky', hasErect: true, hasPico: true },
+  { id: 'south', title: 'South', week: 2, album: 'FNF OST VOL 1', stage: 'halloween', bf: 'boyfriend', gf: 'gf', opp: 'spooky', voiceOpp: 'spooky', hasErect: true, hasPico: true },
+  { id: 'monster', title: 'Monster', week: 2, album: 'FNF OST VOL 1', stage: 'halloween', bf: 'boyfriend', gf: 'gf', opp: 'monster', voiceOpp: 'monster', hasErect: false, hasPico: false },
+  { id: 'pico', title: 'Pico', week: 3, album: 'FNF OST VOL 1', stage: 'philly', bf: 'boyfriend', gf: 'gf', opp: 'pico', voiceOpp: 'pico', hasErect: true, hasPico: true },
+  { id: 'philly-nice', title: 'Philly Nice', week: 3, album: 'FNF OST VOL 1', stage: 'philly', bf: 'boyfriend', gf: 'gf', opp: 'pico', voiceOpp: 'pico', hasErect: true, hasPico: true },
+  { id: 'blammed', title: 'Blammed', week: 3, album: 'FNF OST VOL 1', stage: 'philly', bf: 'boyfriend', gf: 'gf', opp: 'pico', voiceOpp: 'pico', hasErect: true, hasPico: true },
+  { id: 'satin-panties', title: 'Satin Panties', week: 4, album: 'FNF OST VOL 1', stage: 'limo', bf: 'bf-car', gf: 'gf-car', opp: 'mom', voiceOpp: 'mom', hasErect: true, hasPico: false },
+  { id: 'high', title: 'High', week: 4, album: 'FNF OST VOL 1', stage: 'limo', bf: 'bf-car', gf: 'gf-car', opp: 'mom', voiceOpp: 'mom', hasErect: true, hasPico: false },
+  { id: 'milf', title: 'M.I.L.F', week: 4, album: 'FNF OST VOL 1', stage: 'limo', bf: 'bf-car', gf: 'gf-car', opp: 'mom', voiceOpp: 'mom', hasErect: false, hasPico: false },
+  { id: 'cocoa', title: 'Cocoa', week: 5, album: 'FNF OST VOL 1', stage: 'mall', bf: 'bf-christmas', gf: 'gf-christmas', opp: 'parents', voiceOpp: 'parents-christmas', hasErect: true, hasPico: true },
+  { id: 'eggnog', title: 'Eggnog', week: 5, album: 'FNF OST VOL 1', stage: 'mall', bf: 'bf-christmas', gf: 'gf-christmas', opp: 'parents', voiceOpp: 'parents-christmas', hasErect: true, hasPico: true },
+  { id: 'winter-horrorland', title: 'Winter Horrorland', week: 5, album: 'FNF OST VOL 1', stage: 'mallEvil', bf: 'bf-christmas', gf: 'gf-christmas', opp: 'monster', voiceOpp: 'monster', hasErect: false, hasPico: false },
+  { id: 'senpai', title: 'Senpai', week: 6, album: 'FNF OST VOL 1', stage: 'school', bf: 'bf-pixel', gf: 'gf-pixel', opp: 'senpai', voiceOpp: 'senpai', hasErect: true, hasPico: true },
+  { id: 'roses', title: 'Roses', week: 6, album: 'FNF OST VOL 1', stage: 'school', bf: 'bf-pixel', gf: 'gf-pixel', opp: 'senpai', voiceOpp: 'senpai', hasErect: true, hasPico: true },
+  { id: 'thorns', title: 'Thorns', week: 6, album: 'FNF OST VOL 1', stage: 'schoolEvil', bf: 'bf-pixel', gf: 'gf-pixel', opp: 'spirit', voiceOpp: 'spirit', hasErect: true, hasPico: false },
+  { id: 'ugh', title: 'Ugh', week: 7, album: 'FNF OST VOL 2', stage: 'tank', bf: 'boyfriend', gf: 'gf', opp: 'tankman', voiceOpp: 'tankman', hasErect: true, hasPico: true },
+  { id: 'guns', title: 'Guns', week: 7, album: 'FNF OST VOL 2', stage: 'tank', bf: 'boyfriend', gf: 'gf', opp: 'tankman', voiceOpp: 'tankman', hasErect: false, hasPico: true },
+  { id: 'stress', title: 'Stress', week: 7, album: 'FNF OST VOL 2', stage: 'tank', bf: 'boyfriend', gf: 'gf', opp: 'tankman', voiceOpp: 'tankman', hasErect: false, hasPico: true },
+  { id: 'darnell', title: 'Darnell', week: 8, album: 'FNF OST VOL 3', stage: 'phillyStreets', bf: 'boyfriend', gf: 'nene', opp: 'darnell', voiceOpp: 'darnell', hasErect: true, hasPico: true, bfMix: true },
+  { id: 'lit_up', title: 'Lit Up', week: 8, album: 'FNF OST VOL 3', stage: 'phillyStreets', chartName: 'lit-up', bf: 'boyfriend', gf: 'nene', opp: 'darnell', voiceOpp: 'darnell', hasErect: false, hasPico: true, bfMix: true },
+  { id: '2hot', title: '2Hot', week: 8, album: 'FNF OST VOL 3', stage: 'phillyStreets', bf: 'boyfriend', gf: 'nene', opp: 'darnell', voiceOpp: 'darnell', hasErect: false, hasPico: true },
+  { id: 'blazin', title: "Blazin'", week: 8, album: 'FNF OST VOL 3', stage: 'phillyStreets', bf: 'boyfriend', gf: 'nene', opp: 'darnell-blazin', voiceOpp: 'darnell', hasErect: false, hasPico: true, blazin: true },
+  { id: 'light-it-up', title: 'Light It Up', week: 9, album: 'WII FUNKIN V3', stage: 'arena', bf: 'bfmii', gf: 'gf', opp: 'matt', voiceOpp: 'matt', hasErect: false, hasPico: false },
+  { id: 'ruckus', title: 'Ruckus', week: 9, album: 'WII FUNKIN V3', stage: 'arena', bf: 'bfmii', gf: 'gf', opp: 'matt', voiceOpp: 'matt', hasErect: false, hasPico: false },
+  { id: 'target-practice', title: 'Target Practice', week: 9, album: 'WII FUNKIN V3', stage: 'arena', bf: 'bfmii', gf: 'gf', opp: 'matt', voiceOpp: 'matt', hasErect: false, hasPico: false },
+  { id: 'sporting', title: 'Sporting', week: 10, album: 'WII FUNKIN V3', stage: 'boxingnight', bf: 'boxing_bf', gf: 'gf', opp: 'boxingmatt', voiceOpp: 'boxingmatt', hasErect: false, hasPico: false },
+  { id: 'shimmy', title: 'Shimmy', week: 11, album: 'WII FUNKIN V3', stage: 'unknownnew', bf: 'bfmii', gf: 'gf', opp: 'swordmatt', voiceOpp: 'matt', hasErect: false, hasPico: false },
+  { id: 'combat', title: 'Combat', week: 11, album: 'WII FUNKIN V3', stage: 'unknownnew', bf: 'bfmii', gf: 'gf', opp: 'swordmatt', voiceOpp: 'matt', hasErect: false, hasPico: false },
+  { id: 'one-hit', title: 'One Hit', week: 11, album: 'WII FUNKIN V3', stage: 'unknownnew', bf: 'bfmii', gf: 'gf', opp: 'swordmatt', voiceOpp: 'matt', hasErect: false, hasPico: false },  { id: 'boxing-match', title: 'Boxing Match', week: 10, album: 'WII FUNKIN V3', stage: 'boxingnight', bf: 'boxing_bf', gf: 'gf', opp: 'boxingmatt', voiceOpp: 'boxingmatt', hasErect: false, hasPico: false },
+];
+
+export const STORY_WEEKS = [
+  { id: 'week1', title: 'DADDY DEAREST', tracks: ['bopeebo', 'fresh', 'dadbattle'], opp: 'dad' },
+  { id: 'week2', title: 'SPOOKY MONTH', tracks: ['spookeez', 'south', 'monster'], opp: 'spooky' },
+  { id: 'week3', title: 'PICO', tracks: ['pico', 'philly-nice', 'blammed'], opp: 'pico' },
+  { id: 'week4', title: 'MOMMY MUST MURDER', tracks: ['satin-panties', 'high', 'milf'], opp: 'mom' },
+  { id: 'week5', title: 'RED SNOW', tracks: ['cocoa', 'eggnog', 'winter-horrorland'], opp: 'parents' },
+  { id: 'week6', title: 'HATING SIMULATOR', tracks: ['senpai', 'roses', 'thorns'], opp: 'senpai' },
+  { id: 'week7', title: 'TANKMAN', tracks: ['ugh', 'guns', 'stress'], opp: 'tankman' },
+  { id: 'weekend1', title: 'WEEKEND 1', tracks: ['darnell', 'lit_up', '2hot', 'blazin'], opp: 'darnell', gf: 'nene', bf: 'pico-playable', charVariation: 'pico' },
+  { id: 'wiik1', title: 'WIIK 1', tracks: ['light-it-up', 'ruckus', 'target-practice'], opp: 'matt', bf: 'bfmii' },
+  { id: 'wiikz', title: 'WIIK Z', tracks: ['shimmy', 'combat', 'one-hit'], opp: 'swordmatt', bf: 'bfmii' },
+];
+
+=== 3. game-controller.js (story menu image loading & renderStoryMenu) ===
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:99:    week7Img,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:100:    weekend1Img,
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:101:    wiik1Img,
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:102:    wiik2Img,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:103:    fpBgBfImg,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:104:    fpBgPicoImg,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:105:    fpTopLoopImg,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:106:    fpMiddleLoopImg,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:107:    fpLowerLoopImg,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:108:    fpClearBoxImg,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:109:    fpSelectorAtlas,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:110:    fpSelectorPicoAtlas,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:111:    fpHighscoreAtlas,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:112:    fpBigNumsAtlas,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:113:    fpMiniArrowImg,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:114:    fpCapsuleAtlas,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:115:    fpCapsulePicoAtlas,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:116:    fpStarsImg,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:117:    fpLetterAtlas,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:118:    fpDjAnimJson,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:119:    fpDjSpriteJson,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:120:    fpDjSpriteImg,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:121:    diffEasyImg,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:122:    diffNormalImg,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:123:    diffHardImg,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:124:    diffErectImg,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:125:    diffNightmareImg,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:126:    diffNightmareAtlas,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:127:    diffFlameImg,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:165:    loadOptionalSparrowAtlas(PATHS.storyUiXml, PATHS.storyUiImg),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:166:    loadOptionalSparrowAtlas(PATHS.storyCharsXml, PATHS.storyCharsImg),
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:167:    loadOptionalImage('./assets/storymenu/week1.png'),
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:168:    loadOptionalImage('./assets/storymenu/week2.png'),
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:169:    loadOptionalImage('./assets/storymenu/week3.png'),
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:170:    loadOptionalImage('./assets/storymenu/week4.png'),
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:171:    loadOptionalImage('./assets/storymenu/week5.png'),
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:172:    loadOptionalImage('./assets/storymenu/week6.png'),
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:173:    loadOptionalImage('./assets/storymenu/week7.png'),
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:174:    loadOptionalImage('./assets/storymenu/weekend1.png'),
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:175:    loadOptionalImage('./assets/storymenu/wiik1.png'),
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:176:    loadOptionalImage('./assets/storymenu/wiik2.png'),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:177:    loadOptionalImage(PATHS.fpBgBf),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:178:    loadOptionalImage(PATHS.fpBgPico),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:179:    loadOptionalImage(PATHS.fpTopLoop),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:180:    loadOptionalImage(PATHS.fpMiddleLoop),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:181:    loadOptionalImage(PATHS.fpLowerLoop),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:182:    loadOptionalImage(PATHS.fpClearBox),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:183:    loadOptionalSparrowAtlas(PATHS.fpSelectorXml, PATHS.fpSelectorImg),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:184:    loadOptionalSparrowAtlas(PATHS.fpSelectorPicoXml, PATHS.fpSelectorPicoImg),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:185:    loadOptionalSparrowAtlas(PATHS.fpHighscoreXml, PATHS.fpHighscoreImg),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:186:    loadOptionalSparrowAtlas(PATHS.fpBigNumsXml, PATHS.fpBigNumsImg),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:187:    loadOptionalImage(PATHS.fpMiniArrow),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:188:    loadOptionalSparrowAtlas(PATHS.fpCapsuleXml, PATHS.fpCapsuleImg),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:189:    loadOptionalSparrowAtlas(PATHS.fpCapsulePicoXml, PATHS.fpCapsulePicoImg),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:190:    loadOptionalImage(PATHS.fpStarsImg),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:191:    loadOptionalSparrowAtlas(PATHS.fpLetterXml, PATHS.fpLetterImg),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:192:    loadOptionalJSON(PATHS.fpDjAnimJson),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:193:    loadOptionalJSON(PATHS.fpDjSpriteJson),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:194:    loadOptionalImage(PATHS.fpDjSpriteImg),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:195:    loadOptionalImage(PATHS.diffEasy),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:196:    loadOptionalImage(PATHS.diffNormal),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:197:    loadOptionalImage(PATHS.diffHard),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:198:    loadOptionalImage(PATHS.diffErect),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:199:    loadOptionalImage(PATHS.diffNightmareImg),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:200:    loadOptionalSparrowAtlas(PATHS.diffNightmareXml, PATHS.diffNightmareImg),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:201:    loadOptionalImage(PATHS.diffFlameImg),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:741:    week7: week7Img,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:742:    weekend1: weekend1Img,
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:743:    wiik1: wiik1Img,
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:744:    wiik2: wiik2Img,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:745:  };
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:746:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:747:  function splitMenuButtonFrames(atlas) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:748:    if (!atlas || !atlas.frames.length) return { idle: [], selected: [] };
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:749:    const selected = atlas.frames
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:750:      .filter((f) => /selected|white/i.test(f.name))
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:751:      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:752:    const idle = atlas.frames
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:753:      .filter((f) => !/selected|white/i.test(f.name))
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:754:      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:755:    return {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:756:      idle: idle.length > 0 ? idle : atlas.frames,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:757:      selected: selected.length > 0 ? selected : (idle.length > 0 ? idle : atlas.frames),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:758:    };
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:759:  }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:760:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:761:  const menuButtonSets = [
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:762:    { ...splitMenuButtonFrames(menuStoryAtlas), atlas: menuStoryAtlas, label: 'STORY MODE' },
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:763:    { ...splitMenuButtonFrames(menuFreeplayAtlas), atlas: menuFreeplayAtlas, label: 'FREEPLAY' },
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:764:    { ...splitMenuButtonFrames(menuOptionsAtlas), atlas: menuOptionsAtlas, label: 'OPTIONS' },
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:765:    {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:766:      ...splitMenuButtonFrames(menuOnlineAtlas),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:767:      atlas: menuOnlineAtlas,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:768:      label: 'ONLINE',
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:769:      idleScale: 0.60,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1790:  }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1791:
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1792:  async function enterStoryMenu() {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1793:    if (audioCtx.state === 'suspended') await audioCtx.resume();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1794:    gameState = 'story';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1795:    if (!bgMusicSource && menuMusicBuffer) playLoopBuffer(menuMusicBuffer, 0, 0.65);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1796:  }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1797:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1798:  async function enterFreeplayState() {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1799:    if (audioCtx.state === 'suspended') await audioCtx.resume();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1800:    onlineSongPickMode = false;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1801:    gameState = 'freeplay';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1802:    updateFreeplayPreview();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1803:  }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1804:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1805:  function getFreeplayScoreKey(item, diff, picoMode) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1806:    const effectiveDiff = getEffectiveFreeplayDiff(item, diff, picoMode ? 'pico' : 'bf');
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1807:    const wantsPico = picoMode && item.hasPico;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1808:    return wantsPico ? `${item.id}_${effectiveDiff}_pico` : `${item.id}_${effectiveDiff}`;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1809:  }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1810:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1811:  async function getFreeplayDifficultyRating(item, diff) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1812:    const effectiveDiff = getEffectiveFreeplayDiff(item, diff);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1813:    const wantsPico = fpPlayableChar === 'pico' && item.hasPico;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1814:    const wantsErect = effectiveDiff === 'erect' || effectiveDiff === 'nightmare';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1815:    const useBfMix = fpPlayableChar === 'bf' && item.bfMix && !wantsErect;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1816:    const cacheKey = `${item.id}_${useBfMix ? 'bf-mix' : (wantsPico ? 'pico' : (wantsErect ? 'erect' : 'bf'))}`;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1817:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2427:        gameState = 'online';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2428:      } else if (fpReturnMode === 'freeplay') enterFreeplayState();
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2429:      else if (fpReturnMode === 'story') enterStoryMenu();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2430:      else enterMainMenu();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2431:    }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2432:  }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2433:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2434:  function returnFromGameplay(disconnectOnline = false, customOnlineMsg = '') {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2435:    stopAllAudio();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2436:    storyPlaylist = [];
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2437:    rebindingDir = -1;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2438:    countdownState.active = false;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2439:    activeStageId = 'stage';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2440:    camera.setVerticalBounds(null);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2441:    camera.targetScrollX = 120;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2442:    camera.targetScrollY = 130;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2443:    camera.targetZoom = stageData.defaultZoom || 0.9;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2444:    if (fpReturnMode === 'online') {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2445:      if (disconnectOnline && typeof leaveOnlineLobby === 'function') {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2446:        leaveOnlineLobby().catch(() => {});
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2447:      }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2448:      onlinePanel.hidden = false;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2449:      onlineBrowse.hidden = !onlineSession;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2450:      onlineActiveLobby.hidden = !onlineSession;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2451:      setOnlineStatus(customOnlineMsg || 'Match ended. The lobby is still open.');
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2452:      gameState = 'online';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2453:    } else if (fpReturnMode === 'freeplay') enterFreeplayState();
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2454:    else if (fpReturnMode === 'story') enterStoryMenu();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2455:    else enterMainMenu();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2456:  }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2457:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2458:  function getDirFromCode(code) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2459:    const customIdx = prefs.keybinds.indexOf(code);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2460:    if (customIdx !== -1) return customIdx;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2461:    const arrowMap = { ArrowLeft: 0, ArrowDown: 1, ArrowUp: 2, ArrowRight: 3 };
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2462:    return code in arrowMap ? arrowMap[code] : -1;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2463:  }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2464:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2465:  function triggerNoteHit(dir) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2466:    if (!activeChart) return;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2467:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2468:    let targetNote = null;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2469:    let targetNoteIndex = -1;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2470:    let bestAbsDiff = 0.165;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2471:    const notes = activeChart.notes;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2472:    const onlineMatch = fpReturnMode === 'online' && onlineSession;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2473:    const localSide = onlineMatch ? getLocalSide() : 'player';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2474:    const localStrums = getStrumsForSide(localSide);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2475:    const localSinger = onlineMatch ? getCharacterForSideAndSlot(localSide, onlineSession.slot || 0) : getSingerForSide(localSide);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2476:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2477:    for (let i = noteScanStart; i < notes.length; i++) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2478:      const n = notes[i];
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2479:      if (n.time > songTime + 0.17) break;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2783:  function triggerMainMenuChoice(idx) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2784:    menuConfirmTimer = 0.28;
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2785:    if (idx === 0) enterStoryMenu();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2786:    else if (idx === 1) enterFreeplayState();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2787:    else if (idx === 2) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2788:      optionSelection = 0;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2789:      optionsReturnState = 'menu';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2790:      gameState = 'options';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2791:    } else {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2792:      gameState = 'online';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2793:      onlinePanel.hidden = false;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2794:      showOnlineBrowse();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2795:      syncOnlineStagePreview(true);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2796:      refreshOnlineLobbyList();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2797:    }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2798:  }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2799:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2800:  function exitOptionsMenu() {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2801:    if (optionsReturnState === 'paused') {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2802:      const pDownscroll = isPlayerDownscroll(prefs);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2803:      opponentStrums.configureLayout(prefs.layout, pDownscroll);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2804:      playerStrums.configureLayout(prefs.layout, pDownscroll);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2805:      gameState = 'paused';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2806:    } else {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2807:      enterMainMenu();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2808:    }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2809:  }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2810:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3766:    void now;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3767:  }
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3768:  function renderStoryMenu(now) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3769:    hoverBoxes = [];
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3770:    ctx.fillStyle = '#000000';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3771:    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3772:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3773:    const curWeek = STORY_WEEKS[storyWeekIdx];
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3774:    const diffNames = ['EASY', 'NORMAL', 'HARD'];
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3775:    const diffColors = ['#12FA05', '#00FFFF', '#F9393F'];
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3776:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3777:    ctx.fillStyle = '#F9CF51';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3778:    ctx.fillRect(0, 56, CANVAS_WIDTH, 386);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3779:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3780:    const charPrefixes = [
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3781:      { prefix: 'M_Dad', x: 310, y: 255, scale: 0.55 },
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3782:      { prefix: 'M_BF', x: 640, y: 265, scale: 0.58 },
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3783:      { prefix: 'M_GF', x: 965, y: 255, scale: 0.55 },
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3784:    ];
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3785:    charPrefixes.forEach((c) => {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3786:      const frames = getAtlasAnimFrames(storyCharsAtlas, c.prefix);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3787:      if (frames.length > 0) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3788:        const f = frames[Math.floor((now / 1000) * 24) % frames.length];
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3789:        drawSparrowFrame(ctx, storyCharsAtlas, f, c.x, c.y, { scale: c.scale, center: true });
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3790:      }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3791:    });
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3792:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:3793:    ctx.fillStyle = '#000';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4573:      renderOnlineMenu(dt, now);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4574:    } else if (gameState === 'story') {
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4575:      renderStoryMenu(now);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4576:    } else if (gameState === 'options') {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4577:      renderOptionsMenu(now);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4578:    } else if (gameState === 'freeplay') {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4579:      renderFreeplayScreen(dt, now);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4580:    } else if (gameState === 'gameover') {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4581:      renderGameOverScreen(dt, now);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4582:    } else if (gameState === 'loading') {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4583:      if (loadState.lockInReady) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4584:        loadState.lockInTimer -= dt;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4585:        if (loadState.lockInTimer <= 0 && loadState.pendingStartFn) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4586:          const fn = loadState.pendingStartFn;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4587:          loadState.pendingStartFn = null;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4588:          fn();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4589:        }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4590:      }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4591:      renderLoadingScreen(now);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4592:    } else if (gameState === 'countdown') {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4593:      countdownState.timer += dt;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4594:      const step = Math.floor(countdownState.timer / countdownState.beatSec);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4595:      songTime = -countdownState.beatSec * 4 + countdownState.timer;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4596:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4597:      if (step > countdownState.lastStep && step < 4) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4598:        countdownState.lastStep = step;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4599:        playCountdownCue(step);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:4600:        iconBeatScale = 1.18;
+=== 4. XML Frame Sizes & Rotation Check ===
+characters/swordmatt/WIIK_Z_MATT.xml -> rotated frames: 56 | sample: 
+characters/sky_classic/sky_assets.xml -> rotated frames: 0 | sample: 
+characters/sky_redux/modsky.xml -> rotated frames: 0 | sample: 
+characters/sky_manifest/sky_manifest.xml -> rotated frames: 0 | sample: 

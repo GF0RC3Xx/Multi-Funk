@@ -1,0 +1,250 @@
+﻿=== asset-loader.js (145..285) ===
+  if (!xmlRes.ok) throw new Error(`Failed to load Sparrow XML: ${xmlUrl}`);
+
+  const targetImgUrl = usedFallback && fallbackImageUrl ? fallbackImageUrl : imageUrl;
+  const [xmlText, image] = await Promise.all([
+    xmlRes.text(),
+    loadImage(targetImgUrl, fallbackImageUrl),
+  ]);
+
+  const parser = new DOMParser();
+  const xmlDoc = parser.parseFromString(xmlText, 'application/xml');
+  const subTextures = xmlDoc.querySelectorAll('SubTexture');
+  if (!subTextures || subTextures.length === 0) {
+    throw new Error(`No SubTextures found in: ${xmlUrl}`);
+  }
+
+  const frames = [];
+  subTextures.forEach((node) => {
+    const name = node.getAttribute('name');
+    const x = parseInt(node.getAttribute('x'), 10);
+    const y = parseInt(node.getAttribute('y'), 10);
+    const width = parseInt(node.getAttribute('width'), 10);
+    const height = parseInt(node.getAttribute('height'), 10);
+
+    const frameX = node.hasAttribute('frameX') ? parseInt(node.getAttribute('frameX'), 10) : 0;
+    const frameY = node.hasAttribute('frameY') ? parseInt(node.getAttribute('frameY'), 10) : 0;
+    const frameWidth = node.hasAttribute('frameWidth') ? parseInt(node.getAttribute('frameWidth'), 10) : width;
+    const frameHeight = node.hasAttribute('frameHeight') ? parseInt(node.getAttribute('frameHeight'), 10) : height;
+
+    frames.push({
+      name,
+      x,
+      y,
+      width,
+      height,
+      frameX,
+      frameY,
+      frameWidth,
+      frameHeight,
+      baked: null,
+    });
+  });
+
+  return {
+    image,
+    frames,
+    usedFallback,
+    cache: new Map(),
+    useTrimmedCache: image.width >= 2048 || image.height >= 2048,
+  };
+}
+
+export async function loadPackerAtlas(txtUrl, imageUrl) {
+  const [txtRes, image] = await Promise.all([
+    fetch(txtUrl),
+    loadImage(imageUrl),
+  ]);
+  if (!txtRes.ok) throw new Error(`Failed to load Packer TXT: ${txtUrl}`);
+  const text = await txtRes.text();
+  const frames = [];
+
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || !line.includes('=')) continue;
+    const [rawName, rawRect] = line.split('=');
+    const name = rawName.trim();
+    const nums = rawRect.trim().split(/\s+/).map(Number);
+    if (nums.length >= 4) {
+      const [x, y, width, height] = nums;
+      const frameX = nums.length >= 6 ? nums[4] : 0;
+      const frameY = nums.length >= 6 ? nums[5] : 0;
+      const frameWidth = nums.length >= 8 ? nums[6] : width;
+      const frameHeight = nums.length >= 8 ? nums[7] : height;
+      frames.push({
+        name,
+        x,
+        y,
+        width,
+        height,
+        frameX,
+        frameY,
+        frameWidth,
+        frameHeight,
+        baked: null,
+      });
+    }
+  }
+
+  return {
+    image,
+    frames,
+    usedFallback: false,
+    cache: new Map(),
+    useTrimmedCache: image.width >= 2048 || image.height >= 2048,
+  };
+}
+
+export async function loadOptionalSparrowAtlas(xmlUrl, imageUrl) {
+  try {
+    return await loadSparrowAtlas(xmlUrl, imageUrl);
+  } catch {
+    return null;
+  }
+}
+
+export function getAtlasAnimFrames(atlas, prefix) {
+  if (!atlas) return [];
+  if (!atlas.cache) atlas.cache = new Map();
+  const key = prefix.toLowerCase();
+  if (atlas.cache.has(key)) return atlas.cache.get(key);
+
+  const matched = atlas.frames
+    .filter((f) => f.name.toLowerCase().startsWith(key))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  atlas.cache.set(key, matched);
+  return matched;
+}
+
+export function getAtlasAnimFramesMulti(atlas, prefixes) {
+  if (!atlas) return [];
+  for (const p of prefixes) {
+    const matched = getAtlasAnimFrames(atlas, p);
+    if (matched.length > 0) return matched;
+  }
+  return [];
+}
+
+export function getTrimmedFrameCanvas(atlas, frame) {
+  if (frame.baked) return frame.baked;
+  const off = document.createElement('canvas');
+  off.width = Math.max(1, frame.width);
+  off.height = Math.max(1, frame.height);
+  const octx = off.getContext('2d');
+  octx.drawImage(atlas.image, frame.x, frame.y, frame.width, frame.height, 0, 0, frame.width, frame.height);
+  frame.baked = off;
+  return off;
+}
+
+export function drawSparrowFrame(ctx, atlas, frame, x, y, options = {}) {
+  if (!atlas || !frame) return;
+  const {
+    scale = 1,
+=== game-controller.js (3790..3850) ===
+      }
+    });
+
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, CANVAS_WIDTH, 56);
+    ctx.font = 'bold 28px "VCR OSD Mono", "Segoe UI", sans-serif';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'left';
+    ctx.fillText(`WEEK SCORE: ${storyWeekScore}`, 24, 38);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#94A3B8';
+    ctx.fillText(curWeek.title, CANVAS_WIDTH - 24, 38);
+
+    STORY_WEEKS.forEach((wk, idx) => {
+      const offset = idx - storyWeekIdx;
+      const y = 485 + offset * 95;
+      if (y < 445 || y > CANVAS_HEIGHT) return;
+
+      const selected = idx === storyWeekIdx;
+      hoverBoxes.push({ x: 380, y: y - 10, w: 520, h: 80, action: 'week', index: idx });
+
+      ctx.save();
+      ctx.globalAlpha = selected ? 1.0 : 0.45;
+      const wImg = weekImages[wk.id];
+      if (wImg) {
+        const w = wImg.width * 0.92;
+        const h = wImg.height * 0.92;
+        ctx.drawImage(wImg, CANVAS_WIDTH / 2 - w / 2, y, w, h);
+      } else {
+        alphabetRenderer.drawText(ctx, wk.id.toUpperCase(), CANVAS_WIDTH / 2, y + 10, {
+          scale: 0.78,
+          align: 'center',
+          timeNow: now,
+        });
+      }
+      ctx.restore();
+    });
+
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 26px "VCR OSD Mono", "Segoe UI", sans-serif';
+    ctx.fillStyle = '#E55777';
+    ctx.fillText('TRACKS', 190, 495);
+
+    ctx.font = 'bold 21px "VCR OSD Mono", "Segoe UI", sans-serif';
+    ctx.fillStyle = '#E55777';
+    curWeek.tracks.forEach((trackId, i) => {
+      const meta = SONG_CATALOG.find((s) => s.id === trackId);
+      const label = meta ? meta.title.toUpperCase() : trackId.toUpperCase();
+      ctx.fillText(label, 190, 535 + i * 32);
+    });
+
+    const diffX = 1075;
+    const diffY = 530;
+    hoverBoxes.push({ x: diffX - 150, y: diffY - 35, w: 55, h: 70, action: 'diffLeft' });
+    hoverBoxes.push({ x: diffX + 95, y: diffY - 35, w: 55, h: 70, action: 'diffRight' });
+
+    const leftArrow = getAtlasAnimFrames(storyUiAtlas, 'arrow left')[0];
+    const rightArrow = getAtlasAnimFrames(storyUiAtlas, 'arrow right')[0];
+    const diffFrame = getAtlasAnimFrames(storyUiAtlas, diffNames[storyDiffIdx])[0];
+
+=== phillyStreets.json (1..45) ===
+{
+  "props": [
+    {
+      "name": "solid",
+      "zIndex": 0,
+      "assetPath": "#8E9191",
+      "position": [-500, -1000],
+      "scale": [4000, 3000],
+      "scroll": [0, 0]
+    },
+    {
+      "name": "phillySkybox",
+      "zIndex": 10,
+      "position": [-650, -375],
+      "scale": [0.65, 0.65],
+      "assetPath": "phillyStreets/phillySkybox",
+      "scroll": [0.1, 0.1],
+      "alpha": 1,
+      "animations": []
+    },
+    {
+      "danceEvery": 0,
+      "zIndex": 20,
+      "position": [-545, -273],
+      "scale": [1, 1],
+      "animType": "sparrow",
+      "name": "phillySkyline",
+      "isPixel": false,
+      "assetPath": "phillyStreets/phillySkyline",
+      "scroll": [0.2, 0.2],
+      "alpha": 1,
+      "animations": []
+    },
+    {
+      "danceEvery": 0,
+      "zIndex": 30,
+      "position": [1865, 220],
+      "scale": [1, 1],
+      "animType": "sparrow",
+      "name": "phillyForegroundCity2",
+      "isPixel": false,
+      "assetPath": "phillyStreets/phillyForegroundCity",
+      "scroll": [0.3, 0.3],
+      "alpha": 1,
+      "angle": 5,

@@ -169,6 +169,7 @@ export async function loadSparrowAtlas(xmlUrl, imageUrl, fallbackXmlUrl = null, 
     const frameY = node.hasAttribute('frameY') ? parseInt(node.getAttribute('frameY'), 10) : 0;
     const frameWidth = node.hasAttribute('frameWidth') ? parseInt(node.getAttribute('frameWidth'), 10) : width;
     const frameHeight = node.hasAttribute('frameHeight') ? parseInt(node.getAttribute('frameHeight'), 10) : height;
+    const rotated = node.getAttribute('rotated') === 'true';
 
     frames.push({
       name,
@@ -180,6 +181,7 @@ export async function loadSparrowAtlas(xmlUrl, imageUrl, fallbackXmlUrl = null, 
       frameY,
       frameWidth,
       frameHeight,
+      rotated,
       baked: null,
     });
   });
@@ -271,10 +273,19 @@ export function getAtlasAnimFramesMulti(atlas, prefixes) {
 export function getTrimmedFrameCanvas(atlas, frame) {
   if (frame.baked) return frame.baked;
   const off = document.createElement('canvas');
-  off.width = Math.max(1, frame.width);
-  off.height = Math.max(1, frame.height);
-  const octx = off.getContext('2d');
-  octx.drawImage(atlas.image, frame.x, frame.y, frame.width, frame.height, 0, 0, frame.width, frame.height);
+  if (frame.rotated) {
+    off.width = Math.max(1, frame.height);
+    off.height = Math.max(1, frame.width);
+    const octx = off.getContext('2d');
+    octx.translate(0, frame.width);
+    octx.rotate(-Math.PI / 2);
+    octx.drawImage(atlas.image, frame.x, frame.y, frame.width, frame.height, 0, 0, frame.width, frame.height);
+  } else {
+    off.width = Math.max(1, frame.width);
+    off.height = Math.max(1, frame.height);
+    const octx = off.getContext('2d');
+    octx.drawImage(atlas.image, frame.x, frame.y, frame.width, frame.height, 0, 0, frame.width, frame.height);
+  }
   frame.baked = off;
   return off;
 }
@@ -294,8 +305,11 @@ export function drawSparrowFrame(ctx, atlas, frame, x, y, options = {}) {
   let sx = 0;
   let sy = 0;
 
+  const srcW = frame.rotated ? frame.height : frame.width;
+  const srcH = frame.rotated ? frame.width : frame.height;
+
   if (!srcImg) {
-    if (atlas.useTrimmedCache) {
+    if (atlas.useTrimmedCache || frame.rotated) {
       srcImg = getTrimmedFrameCanvas(atlas, frame);
     } else {
       srcImg = atlas.image;
@@ -314,12 +328,12 @@ export function drawSparrowFrame(ctx, atlas, frame, x, y, options = {}) {
       srcImg,
       sx,
       sy,
-      frame.width,
-      frame.height,
+      srcW,
+      srcH,
       baseX - frame.frameX * scale,
       baseY - frame.frameY * scale,
-      frame.width * scale,
-      frame.height * scale
+      srcW * scale,
+      srcH * scale
     );
     return;
   }
@@ -335,12 +349,12 @@ export function drawSparrowFrame(ctx, atlas, frame, x, y, options = {}) {
       srcImg,
       sx,
       sy,
-      frame.width,
-      frame.height,
+      srcW,
+      srcH,
       -frame.frameX * scale,
       -frame.frameY * scale,
-      frame.width * scale,
-      frame.height * scale
+      srcW * scale,
+      srcH * scale
     );
   } else {
     ctx.drawImage(

@@ -1,0 +1,970 @@
+﻿=== 1. asset-loader.js (drawSparrowFrame) ===
+// ============================================================================
+// 2. ASSET LOADERS, GPU TEXTURE PRE-WARMER & ANIMATE TEXTUREATLAS
+// ============================================================================
+
+export async function loadCustomFont(familyName, url) {
+  try {
+    const face = new FontFace(familyName, `url(${url})`);
+    const loaded = await face.load();
+    document.fonts.add(loaded);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadImage(src, fallbackSrc = null) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => {
+      if (fallbackSrc) {
+        const fb = new Image();
+        fb.onload = () => resolve(fb);
+        fb.onerror = () => reject(new Error(`Failed to load image: ${src}`));
+        fb.src = fallbackSrc;
+      } else {
+        reject(new Error(`Failed to load image: ${src}`));
+      }
+    };
+    img.src = src;
+  });
+}
+
+export function loadOptionalImage(src) {
+  return loadImage(src).catch(() => null);
+}
+
+export async function loadJSON(src) {
+  const res = await fetch(src);
+  if (!res.ok) throw new Error(`Failed to load JSON: ${src}`);
+  return res.json();
+}
+
+export async function loadOptionalJSON(src) {
+  try {
+    const res = await fetch(src);
+    if (!res.ok) return null;
+    const text = await res.text();
+    return JSON.parse(text.replace(/^\uFEFF/, ''));
+  } catch {
+    return null;
+  }
+}
+
+export function normalizeVSliceChart(chart) {
+  if (!chart || typeof chart !== 'object' || Array.isArray(chart)) return null;
+  const rawEvents = Array.isArray(chart.events) ? chart.events : [];
+  const events = rawEvents
+    .map((event) => ({
+      time: Number(event?.t),
+      name: event?.e,
+      value: event?.v,
+      triggered: false,
+    }))
+    .filter((event) => {
+      if (Number.isFinite(event.time)) return true;
+      console.warn('Skipping chart event with invalid timestamp:', event);
+      return false;
+    })
+    .sort((a, b) => a.time - b.time);
+
+  return { ...chart, events };
+}
+
+export async function loadOptionalChartJSON(src) {
+  const chart = await loadOptionalJSON(src);
+  return normalizeVSliceChart(chart);
+}
+
+const audioBufferCache = new Map();
+
+export async function loadAudioBuffer(audioCtx, src) {
+  if (audioBufferCache.has(src)) return audioBufferCache.get(src);
+  try {
+    const res = await fetch(src);
+    if (!res.ok) {
+      audioBufferCache.set(src, null);
+      return null;
+    }
+    const arrayBuf = await res.arrayBuffer();
+    if (arrayBuf.byteLength < 64) {
+      audioBufferCache.set(src, null);
+      return null;
+    }
+    const decoded = await audioCtx.decodeAudioData(arrayBuf);
+    audioBufferCache.set(src, decoded);
+    return decoded;
+  } catch {
+    audioBufferCache.set(src, null);
+    return null;
+  }
+}
+
+export async function loadFirstAudioBuffer(audioCtx, urls) {
+  for (const url of urls) {
+    const buf = await loadAudioBuffer(audioCtx, url);
+    if (buf) return buf;
+  }
+  return null;
+}
+
+export function loadSongStem(audioCtx, songId, stemNames) {
+  const urls = stemNames.map((stem) => `./songs/${songId}/${stem}.ogg`);
+  return loadFirstAudioBuffer(audioCtx, urls);
+}
+
+const warmupCanvas = document.createElement('canvas');
+warmupCanvas.width = 16;
+warmupCanvas.height = 16;
+const warmupCtx = warmupCanvas.getContext('2d');
+
+export async function prewarmImages(images) {
+  for (const img of images) {
+    if (!img) continue;
+    try {
+      if (typeof img.decode === 'function') await img.decode();
+    } catch {
+      // Ignore decode rejection if already decoded
+    }
+    try {
+      warmupCtx.drawImage(img, 0, 0, 4, 4, 0, 0, 4, 4);
+    } catch {
+      // Ignore
+    }
+  }
+}
+
+export async function loadSparrowAtlas(xmlUrl, imageUrl, fallbackXmlUrl = null, fallbackImageUrl = null) {
+  let usedFallback = false;
+  let xmlRes = await fetch(xmlUrl);
+  if (!xmlRes.ok && fallbackXmlUrl) {
+    xmlRes = await fetch(fallbackXmlUrl);
+    usedFallback = true;
+  }
+  if (!xmlRes.ok) throw new Error(`Failed to load Sparrow XML: ${xmlUrl}`);
+
+=== 2. renderers.js (PhillyStreetsRenderer & FNFCharacter) ===
+    if (typeof alphaMult === 'number') {
+      ctx.globalAlpha *= alphaMult;
+    }
+    this._renderTimeline(ctx, symTimeline, targetFrame, depth + 1);
+    ctx.restore();
+  }
+}
+
+// ============================================================================
+// 2C. FNF BOLD ALPHABET BITMAP RENDERER
+// ============================================================================
+
+export class FNFAlphabetRenderer {
+  constructor(atlas) {
+    this.atlas = atlas;
+    this.glyphs = new Map();
+    if (atlas) this._indexGlyphs();
+  }
+
+  _indexGlyphs() {
+    for (let code = 65; code <= 90; code++) {
+      const ch = String.fromCharCode(code);
+      const frames = getAtlasAnimFrames(this.atlas, `${ch} bold`);
+      if (frames.length > 0) this.glyphs.set(ch, frames);
+    }
+    const symbolMap = {
+      '!': 'exclamation point',
+      '?': 'question mark',
+      '.': 'period',
+      ',': 'comma',
+      '-': 'dash',
+      '+': 'plus',
+      ':': 'colon',
+      '&': 'ampersand',
+    };
+    for (const [ch, prefix] of Object.entries(symbolMap)) {
+      const frames = getAtlasAnimFrames(this.atlas, prefix);
+      if (frames.length > 0) this.glyphs.set(ch, frames);
+    }
+  }
+
+  measureWidth(text, scale = 0.75) {
+    if (!this.atlas || this.glyphs.size === 0) return text.length * 34 * scale;
+    let total = 0;
+    for (const rawCh of text.toUpperCase()) {
+      if (rawCh === ' ') {
+        total += 28 * scale;
+        continue;
+      }
+      const frames = this.glyphs.get(rawCh);
+      total += (frames && frames[0]) ? (frames[0].frameWidth - 4) * scale : 30 * scale;
+    }
+    return total;
+  }
+
+  drawText(ctx, text, x, y, options = {}) {
+    const {
+      scale = 0.75,
+      align = 'left',
+      timeNow = 0,
+      alpha = 1,
+      fallbackFont = 'bold 42px "VCR OSD Mono", "Segoe UI", sans-serif',
+      fallbackColor = '#FFFFFF',
+    } = options;
+
+    ctx.save();
+    if (alpha !== 1) ctx.globalAlpha = alpha;
+
+    if (!this.atlas || this.glyphs.size === 0) {
+      ctx.textAlign = align;
+      ctx.font = fallbackFont;
+      drawShadowText(text, x, y + 36 * scale, fallbackColor, 3);
+      ctx.restore();
+      return;
+    }
+
+    const upper = text.toUpperCase();
+    const totalW = this.measureWidth(upper, scale);
+    let cursorX = x;
+    if (align === 'center') cursorX = x - totalW / 2;
+    else if (align === 'right') cursorX = x - totalW;
+
+    const frameStep = Math.floor(timeNow / 80);
+
+    for (let i = 0; i < upper.length; i++) {
+      const ch = upper[i];
+      if (ch === ' ') {
+        cursorX += 28 * scale;
+        continue;
+      }
+
+      const frames = this.glyphs.get(ch);
+      if (frames && frames.length > 0) {
+        const frame = frames[(frameStep + i) % frames.length];
+        const charH = frame.frameHeight * scale;
+        const yOffset = (68 * scale - charH) * 0.5;
+        drawSparrowFrame(ctx, this.atlas, frame, cursorX, y + yOffset, { scale });
+        cursorX += (frame.frameWidth - 4) * scale;
+      } else {
+        ctx.font = fallbackFont;
+        drawShadowText(ch, cursorX, y + 46 * scale, fallbackColor, 3);
+        cursorX += 30 * scale;
+      }
+    }
+
+    ctx.restore();
+  }
+}
+
+export class StageCamera {
+  constructor(scrollX, scrollY, zoom) {
+    this.verticalBounds = null;
+    this.reset(scrollX, scrollY, zoom);
+  }
+
+  reset(scrollX, scrollY, zoom) {
+    this.scrollX = scrollX;
+    this.scrollY = this.clampY(scrollY);
+    this.targetScrollX = scrollX;
+    this.targetScrollY = this.clampY(scrollY);
+    this.zoom = zoom;
+    this.targetZoom = zoom;
+    this.focusTween = null;
+    this.zoomTween = null;
+    this.eventFocusActive = false;
+    this.bopIntensity = 1;
+    this.bopRate = 4;
+    this.bopConfigured = false;
+    this.bopOffset = 0;
+  }
+
+  clampY(y) {
+    if (!this.verticalBounds || !Number.isFinite(y)) return y;
+    return Math.max(this.verticalBounds.minY, Math.min(this.verticalBounds.maxY, y));
+  }
+
+  setVerticalBounds(bounds) {
+    const minY = Number(bounds?.minY);
+    const maxY = Number(bounds?.maxY);
+    this.verticalBounds = Number.isFinite(minY) && Number.isFinite(maxY) && maxY >= minY
+      ? { minY, maxY }
+      : null;
+    this.scrollY = this.clampY(this.scrollY);
+    this.targetScrollY = this.clampY(this.targetScrollY);
+    if (this.focusTween) {
+      this.focusTween.fromY = this.clampY(this.focusTween.fromY);
+      this.focusTween.toY = this.clampY(this.focusTween.toY);
+    }
+  }
+
+  get drawZoom() {
+    return this.zoom + this.bopOffset;
+  }
+
+  setFocus(x, y, duration = 0) {
+    this.eventFocusActive = true;
+    this.targetScrollX = x;
+    this.targetScrollY = this.clampY(y);
+    this.focusTween = duration > 0
+      ? {
+          fromX: this.scrollX,
+          fromY: this.scrollY,
+          toX: x,
+          toY: this.targetScrollY,
+          elapsed: 0,
+          duration,
+        }
+      : null;
+    if (!this.focusTween) {
+      this.scrollX = x;
+      this.scrollY = this.targetScrollY;
+    }
+  }
+
+  setZoom(zoom, duration = 0) {
+    this.targetZoom = zoom;
+    this.zoomTween = duration > 0
+      ? {
+          from: this.zoom,
+          to: zoom,
+          elapsed: 0,
+          duration,
+        }
+      : null;
+    if (!this.zoomTween) this.zoom = zoom;
+  }
+
+  setBop(intensity, rate) {
+    this.bopIntensity = Number.isFinite(intensity) ? Math.max(0, intensity) : 0;
+    this.bopRate = Number.isFinite(rate) ? Math.max(0, Math.round(rate)) : this.bopRate;
+    this.bopConfigured = true;
+  }
+
+  pulseBop(beat) {
+    if (!this.bopConfigured || this.bopRate < 1) return;
+    const phase = Math.floor(this.bopRate / 2);
+    if (beat % this.bopRate !== phase) return;
+    this.bopOffset = this.bopIntensity * 0.015;
+  }
+
+  update(dt) {
+    const safeDt = Math.max(0, Number(dt) || 0);
+    if (this.focusTween) {
+      this.focusTween.elapsed += safeDt;
+      const progress = Math.min(1, this.focusTween.elapsed / this.focusTween.duration);
+      const eased = progress * progress * (3 - 2 * progress);
+      this.scrollX = this.focusTween.fromX + (this.focusTween.toX - this.focusTween.fromX) * eased;
+      this.scrollY = this.focusTween.fromY + (this.focusTween.toY - this.focusTween.fromY) * eased;
+      if (progress === 1) this.focusTween = null;
+    } else {
+      const follow = 1 - Math.exp(-4.5 * safeDt);
+      this.scrollX += (this.targetScrollX - this.scrollX) * follow;
+      this.scrollY += (this.targetScrollY - this.scrollY) * follow;
+    }
+    this.scrollY = this.clampY(this.scrollY);
+    this.targetScrollY = this.clampY(this.targetScrollY);
+
+    if (this.zoomTween) {
+      this.zoomTween.elapsed += safeDt;
+      const progress = Math.min(1, this.zoomTween.elapsed / this.zoomTween.duration);
+      const eased = progress * progress * (3 - 2 * progress);
+      this.zoom = this.zoomTween.from + (this.zoomTween.to - this.zoomTween.from) * eased;
+      if (progress === 1) this.zoomTween = null;
+    } else {
+      this.zoom += (this.targetZoom - this.zoom) * (1 - Math.exp(-5 * safeDt));
+    }
+
+    this.bopOffset *= Math.exp(-8 * safeDt);
+  }
+}
+
+export class PhillyStreetsRenderer {
+  constructor(props) {
+    this.props = [...props].sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
+    this.hasVisualAssets = this.props.some((prop) => prop.image || prop.atlas);
+  }
+
+  draw(ctx, cameraX, cameraY, timeSeconds) {
+    for (const prop of this.props) {
+      const position = Array.isArray(prop.position) ? prop.position : [0, 0];
+      const scale = Array.isArray(prop.scale) ? prop.scale : [1, 1];
+      const scroll = Array.isArray(prop.scroll) ? prop.scroll : [1, 1];
+      const x = position[0] - cameraX * (Number(scroll[0]) || 0) - 340;
+      const y = position[1] - cameraY * (Number(scroll[1]) || 0) - 260;
+      const scaleX = Number(scale[0]) || 1;
+      const scaleY = Number(scale[1]) || scaleX;
+      const alpha = Number.isFinite(Number(prop.alpha)) ? Number(prop.alpha) : 1;
+      if (alpha <= 0) continue;
+
+      ctx.save();
+      ctx.translate(x, y);
+      if (prop.angle) ctx.rotate((Number(prop.angle) * Math.PI) / 180);
+
+      if (typeof prop.assetPath === 'string' && prop.assetPath.startsWith('#')) {
+        ctx.globalAlpha *= alpha;
+        ctx.fillStyle = prop.assetPath;
+        ctx.fillRect(0, 0, scaleX, scaleY);
+        ctx.restore();
+        continue;
+      }
+
+      const animation = Array.isArray(prop.animations) ? prop.animations[0] : null;
+      const frames = prop.frames || [];
+      const frame = frames.length > 0
+        ? frames[Math.floor(timeSeconds * (Number(animation?.frameRate) || 24)) % frames.length]
+        : null;
+      const flipX = Boolean(prop.flipX || animation?.flipX);
+
+      if (prop.atlas && frame) {
+        drawSparrowFrame(ctx, prop.atlas, frame, 0, 0, {
+          scale: scaleX,
+          flipX,
+          alpha,
+        });
+      } else if (prop.image) {
+        ctx.globalAlpha *= alpha;
+        if (flipX) {
+          ctx.translate(prop.image.width * scaleX, 0);
+          ctx.scale(-1, 1);
+        }
+        ctx.drawImage(prop.image, 0, 0, prop.image.width * scaleX, prop.image.height * scaleY);
+      }
+
+      ctx.restore();
+    }
+  }
+}
+
+// ============================================================================
+// 3. UNIVERSAL CHARACTER CONTROLLER (PSYCH ENGINE + V-SLICE JSON SUPPORT)
+// ============================================================================
+
+export class FNFCharacter {
+  constructor(charJson, atlas, stagePosition, options = {}) {
+    const {
+      isPlayer = true,
+      swapLeftRight = false,
+      pixelArt = false,
+      useRawStagePos = false,
+      forceFlipX = null,
+      anchorBottomCenter = false,
+      groundY = null,
+      fallbackAnims = null,
+      animationRenderer = null,
+    } = options;
+
+    this.data = charJson || {};
+    this.atlas = atlas;
+    this.isPlayer = isPlayer;
+    this.swapLeftRight = swapLeftRight;
+    this.pixelArt = pixelArt || Boolean(this.data.no_antialiasing);
+    this.scale = this.data.scale || 1;
+    this.fallbackAnims = fallbackAnims;
+    this.anchorBottomCenter = anchorBottomCenter;
+    this.animationRenderer = animationRenderer;
+
+    if (forceFlipX !== null) {
+      this.flipX = Boolean(forceFlipX);
+    } else {
+      const rawFlip = Boolean(this.data.flip_x ?? this.data.flipX);
+      this.flipX = isPlayer ? !rawFlip : rawFlip;
+    }
+
+    const posArr = Array.isArray(this.data.position)
+      ? this.data.position
+      : (Array.isArray(this.data.offsets) ? this.data.offsets : [0, 0]);
+
+    if (useRawStagePos) {
+      this.x = stagePosition[0];
+      this.y = stagePosition[1];
+    } else {
+      this.x = stagePosition[0] + (posArr[0] || 0);
+      this.y = stagePosition[1] + (posArr[1] || 0);
+    }
+
+    this.singDuration = this.data.sing_duration || this.data.singTime || 4;
+    this.animations = new Map();
+    this.currentAnim = null;
+    this.frameIndex = 0;
+    this.frameTimer = 0;
+    this.animFinished = false;
+    this.holdTimer = 0;
+    this.specialAnim = false;
+    this.specialTimer = 0;
+    this.danced = false;
+
+    this._buildAnimations();
+    if (this.animationRenderer) this._addTimelineAnimations();
+    this.hasDanceLeftRight = this.animations.has('danceLeft') && this.animations.has('danceRight');
+    this.dance(true);
+
+    if (typeof groundY === 'number' && !this.anchorBottomCenter && this.currentAnim && this.currentAnim.frames[0]) {
+      const refH = this.currentAnim.frames[0].frameHeight * this.scale;
+      this.y = groundY - refH;
+    }
+  }
+
+  _normalizeAnimList(raw) {
+    if (Array.isArray(raw)) return raw;
+    if (raw && typeof raw === 'object') {
+      return Object.entries(raw).map(([key, val]) => ({
+        anim: key,
+        ...(typeof val === 'object' && val !== null ? val : { prefix: String(val) }),
+      }));
+    }
+    return [];
+  }
+
+  _buildAnimations() {
+    let list = this._normalizeAnimList(this.data.animations);
+    if (list.length === 0 && Array.isArray(this.fallbackAnims)) {
+      list = this.fallbackAnims;
+    }
+
+    this._parseAnimEntries(list);
+
+    if (this.animations.size === 0 && Array.isArray(this.fallbackAnims) && list !== this.fallbackAnims) {
+      this._parseAnimEntries(this.fallbackAnims);
+    }
+
+    if (this.animations.size === 0 && this.atlas && this.atlas.frames.length > 0) {
+      const discover = [
+        { anim: 'idle', kw: ['idle'] },
+        { anim: 'singLEFT', kw: ['left'] },
+        { anim: 'singDOWN', kw: ['down'] },
+        { anim: 'singUP', kw: ['up'] },
+        { anim: 'singRIGHT', kw: ['right'] },
+      ];
+      for (const item of discover) {
+        const matched = this.atlas.frames
+          .filter((f) => {
+            const lower = f.name.toLowerCase();
+            return !lower.includes('miss') && item.kw.some((k) => lower.includes(k));
+          })
+          .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+        if (matched.length > 0) {
+          this.animations.set(item.anim, {
+            name: item.anim,
+            frames: matched,
+            fps: 24,
+            loop: false,
+            offsets: [0, 0],
+          });
+        }
+      }
+    }
+  }
+
+  _parseAnimEntries(list) {
+    for (const animDef of list) {
+      if (!animDef || typeof animDef !== 'object') continue;
+
+      const stateName = animDef.anim || (animDef.prefix ? animDef.name : null);
+      const xmlPrefix = animDef.prefix || animDef.name;
+      if (!stateName || !xmlPrefix) continue;
+
+      let matched = this.atlas.frames.filter((f) => {
+        if (!f.name.startsWith(xmlPrefix)) return false;
+        const suffix = f.name.slice(xmlPrefix.length).trim();
+        return suffix === '' || /^\d+$/.test(suffix);
+      });
+
+      if (matched.length === 0) {
+        const lowerPrefix = xmlPrefix.toLowerCase();
+        matched = this.atlas.frames.filter((f) => f.name.toLowerCase().startsWith(lowerPrefix));
+      }
+
+      matched.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+
+      const indices = animDef.indices || animDef.frameIndices;
+      if (Array.isArray(indices) && indices.length > 0) {
+        matched = indices.map((idx) => matched[idx]).filter(Boolean);
+      }
+
+      if (matched.length > 0) {
+        const fps = animDef.fps || animDef.frameRate || 24;
+        const loopFlag = animDef.loop !== undefined ? Boolean(animDef.loop) : Boolean(animDef.looped);
+        this.animations.set(stateName, {
+          name: stateName,
+          frames: matched,
+          fps,
+          loop: loopFlag,
+          offsets: Array.isArray(animDef.offsets) ? animDef.offsets : [0, 0],
+        });
+      }
+    }
+  }
+
+  _addTimelineAnimations() {
+    for (const animDef of this._normalizeAnimList(this.data.animations)) {
+      const animName = animDef.anim || animDef.name;
+      const labelName = animDef.prefix || animDef.name;
+      if (!animName || !labelName) continue;
+
+      let resolvedLabel = labelName;
+      let label = this.animationRenderer.labels.get(labelName);
+      if (!label) {
+        const match = [...this.animationRenderer.labels.entries()]
+          .find(([name]) => name.toLowerCase() === labelName.toLowerCase());
+        if (match) {
+          [resolvedLabel, label] = match;
+        }
+      }
+      if (!label) continue;
+
+      const frameIndices = animDef.indices || animDef.frameIndices;
+      const frameCount = Array.isArray(frameIndices) && frameIndices.length > 0
+        ? frameIndices.length
+        : label.duration;
+      this.animations.set(animName, {
+        name: animName,
+        frames: Array.from({ length: frameCount }, () => null),
+        frameIndices: Array.isArray(frameIndices) ? frameIndices : null,
+        fps: animDef.fps || animDef.frameRate || this.animationRenderer.fps,
+        loop: animDef.loop !== undefined ? Boolean(animDef.loop) : Boolean(animDef.looped),
+        offsets: Array.isArray(animDef.offsets) ? animDef.offsets : [0, 0],
+        timelineLabel: resolvedLabel,
+      });
+    }
+  }
+
+  prebakeFrames() {
+    if (!this.atlas.useTrimmedCache) return;
+    for (const anim of this.animations.values()) {
+      for (const frame of anim.frames) {
+        if (!frame) continue;
+        getTrimmedFrameCanvas(this.atlas, frame);
+      }
+    }
+  }
+
+  _resolveAnimName(animName) {
+    if (this.swapLeftRight) {
+      if (animName === 'singLEFT') return 'singRIGHT';
+      if (animName === 'singRIGHT') return 'singLEFT';
+      if (animName === 'singLEFTmiss') return 'singRIGHTmiss';
+      if (animName === 'singRIGHTmiss') return 'singLEFTmiss';
+    }
+    return animName;
+  }
+
+  playAnim(rawAnimName, force = false, isSpecial = false) {
+    const animName = this._resolveAnimName(rawAnimName);
+    const anim = this.animations.get(animName);
+    if (!anim) return;
+
+    if (!force && this.currentAnim && this.currentAnim.name === animName) {
+      return;
+    }
+
+    this.currentAnim = anim;
+    this.frameIndex = 0;
+    this.frameTimer = 0;
+    this.animFinished = false;
+    this.specialAnim = isSpecial;
+
+    if (isSpecial) {
+      const animDuration = anim.frames.length / (anim.fps || 24);
+      this.specialTimer = Math.max(animDuration, 0.58);
+    } else {
+      this.specialTimer = 0;
+    }
+
+    if (animName.startsWith('sing')) {
+      this.holdTimer = 0;
+    }
+  }
+
+  triggerHey() {
+    const heyName = this.animations.has('hey')
+      ? 'hey'
+      : (this.animations.has('cheer') ? 'cheer' : null);
+    if (heyName) this.playAnim(heyName, true, true);
+  }
+
+  dance(force = true) {
+    if (this.specialAnim && this.specialTimer > 0) return;
+
+    if (
+      this.currentAnim &&
+      this.currentAnim.name.startsWith('sing') &&
+      this.holdTimer < this.singDuration * 0.14
+    ) {
+      return;
+    }
+
+    if (this.hasDanceLeftRight) {
+      this.danced = !this.danced;
+      this.specialAnim = false;
+      this.playAnim(this.danced ? 'danceRight' : 'danceLeft', true);
+      return;
+    }
+
+    if (this.currentAnim && this.currentAnim.name === 'idle' && !this.animFinished && !force) {
+      return;
+    }
+
+    this.specialAnim = false;
+    this.playAnim('idle', true);
+  }
+
+  update(dt, isHoldingKey = false, allowDanceTransitions = true) {
+    if (!this.currentAnim) return;
+
+    const frameDuration = 1 / this.currentAnim.fps;
+    this.frameTimer += dt;
+
+    while (this.frameTimer >= frameDuration) {
+      this.frameTimer -= frameDuration;
+      this.frameIndex++;
+
+      if (this.frameIndex >= this.currentAnim.frames.length) {
+        this.animFinished = true;
+        if (this.currentAnim.loop) {
+          this.frameIndex = 0;
+        } else {
+          this.frameIndex = this.currentAnim.frames.length - 1;
+        }
+      }
+    }
+
+    if (this.specialAnim) {
+      this.specialTimer -= dt;
+      if (allowDanceTransitions && this.specialTimer <= 0) {
+        this.specialAnim = false;
+        this.dance(true);
+      }
+      return;
+    }
+
+    if (allowDanceTransitions && this.currentAnim.name.startsWith('sing')) {
+      if (isHoldingKey) {
+        this.holdTimer = 0;
+      } else {
+        this.holdTimer += dt;
+        const maxHold = this.singDuration * 0.14;
+        if (this.holdTimer >= maxHold) {
+          this.dance(true);
+        }
+      }
+    }
+  }
+
+  draw(ctx, overrideX = null, overrideY = null, overrideScale = null) {
+    if (!this.currentAnim) return;
+    const s = overrideScale !== null ? overrideScale : this.scale;
+    const baseX = overrideX !== null ? overrideX : this.x;
+    const baseY = overrideY !== null ? overrideY : this.y;
+
+    if (this.currentAnim.timelineLabel && this.animationRenderer) {
+      const [offX, offY] = this.currentAnim.offsets || [0, 0];
+      const offsetScale = s / this.scale;
+      this.animationRenderer.drawTimelineLabel(
+        ctx,
+        this.currentAnim.timelineLabel,
+        this.currentAnim.frameIndices?.[this.frameIndex] ?? this.frameIndex,
+        baseX - offX * offsetScale,
+        baseY - offY * offsetScale,
+        s,
+        this.flipX
+      );
+      return;
+    }
+
+    const frame = this.currentAnim.frames[this.frameIndex];
+    if (!frame) return;
+
+    if (this.anchorBottomCenter) {
+      const fullW = frame.frameWidth * s;
+      const fullH = frame.frameHeight * s;
+      const nudgeMap = {
+        singLEFT: [-18, 0],
+        singDOWN: [0, 14],
+        singUP: [0, -18],
+        singRIGHT: [18, 0],
+        singLEFTmiss: [-14, 6],
+        singDOWNmiss: [0, 18],
+        singUPmiss: [0, -12],
+        singRIGHTmiss: [14, 6],
+      };
+      const [nx, ny] = nudgeMap[this.currentAnim.name] || [0, 0];
+      const drawX = baseX - fullW / 2 + nx;
+      const drawY = baseY - fullH + ny;
+
+      drawSparrowFrame(ctx, this.atlas, frame, drawX, drawY, {
+        scale: s,
+        flipX: this.flipX,
+        center: false,
+        pixelArt: this.pixelArt,
+      });
+      return;
+    }
+
+    const [offX, offY] = this.currentAnim.offsets;
+    const effectiveOffX = this.flipX ? -offX : offX;
+    const drawX = baseX - effectiveOffX * (s / this.scale);
+    const drawY = baseY - offY * (s / this.scale);
+
+    drawSparrowFrame(ctx, this.atlas, frame, drawX, drawY, {
+      scale: s,
+      flipX: this.flipX,
+      center: false,
+      pixelArt: this.pixelArt,
+    });
+  }
+}
+
+=== 3. unknownnew.json ===
+{
+	"directory": "",
+	"defaultZoom": 0.85,
+	"isPixelStage": false,
+
+	"boyfriend": [1700, 250],
+	"girlfriend": [350, 130],
+	"opponent": [500, 250]
+}
+=== 4. XML SubTexture Sample & Idle Frame Dimensions ===
+--- characters/swordmatt/WIIK_Z_MATT.xml ---
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+Created with Funkin Packer v0.1.3 DEV https://neeeoo.github.io/funkin-packer/
+-->
+<TextureAtlas imagePath="WIIK_Z_MATT.png" width="3097" height="2967" spritePadding="3" borderPadding="1">
+	<SubTexture name="down0000" x="1180" y="1963" width="380" height="539" rotated="true" frameX="0" frameY="-11" frameWidth="559" frameHeight="391"/>
+	<SubTexture name="down0001" x="1951" y="1963" width="380" height="517" rotated="true" frameX="-22" frameY="-11" frameWidth="559" frameHeight="391"/>
+	<SubTexture name="down0002" x="1563" y="1963" width="385" height="532" rotated="true" frameX="-27" frameY="-6" frameWidth="559" frameHeight="391"/>
+	<SubTexture name="down0003" x="1738" y="1402" width="385" height="548" rotated="true" frameX="0" frameY="-6" frameWidth="559" frameHeight="391"/>
+	<SubTexture name="down0004" x="1" y="1963" width="390" height="535" rotated="true" frameX="-22" frameY="-1" frameWidth="559" frameHeight="391"/>
+	<SubTexture name="down0005" x="394" y="1963" width="390" height="532" rotated="true" frameX="-27" frameY="-1" frameWidth="559" frameHeight="391"/>
+	<SubTexture name="down0006" x="952" y="1402" width="390" height="558" rotated="true" frameX="0" frameY="0" frameWidth="559" frameHeight="391"/>
+	<SubTexture name="down0007" x="2126" y="1402" width="390" height="536" rotated="true" frameX="-22" frameY="0" frameWidth="559" frameHeight="391"/>
+	<SubTexture name="down0008" x="787" y="1963" width="390" height="532" rotated="true" frameX="-27" frameY="0" frameWidth="559" frameHeight="391"/>
+	<SubTexture name="down0009" x="1345" y="1402" width="390" height="558" rotated="true" frameX="0" frameY="0" frameWidth="559" frameHeight="391"/>
+	<SubTexture name="down0010" x="2519" y="1402" width="390" height="536" rotated="true" frameX="-22" frameY="0" frameWidth="559" frameHeight="391"/>
+	<SubTexture name="down0011" x="787" y="1963" width="390" height="532" rotated="true" frameX="-27" frameY="0" frameWidth="559" frameHeight="391"/>
+	<SubTexture name="down0012" x="1345" y="1402" width="390" height="558" rotated="true" frameX="0" frameY="0" frameWidth="559" frameHeight="391"/>
+	<SubTexture name="down0013" x="2519" y="1402" width="390" height="536" rotated="true" frameX="-22" frameY="0" frameWidth="559" frameHeight="391"/>
+	<SubTexture name="idle0000" x="2499" y="2505" width="416" height="439" frameX="0" frameY="-23" frameWidth="423" frameHeight="462"/>
+	<SubTexture name="idle0001" x="2499" y="2505" width="416" height="439" frameX="0" frameY="-23" frameWidth="423" frameHeight="462"/>
+	<SubTexture name="idle0002" x="2083" y="2505" width="413" height="448" frameX="-4" frameY="-14" frameWidth="423" frameHeight="462"/>
+	<SubTexture name="idle0003" x="2083" y="2505" width="413" height="448" frameX="-4" frameY="-14" frameWidth="423" frameHeight="462"/>
+	<SubTexture name="idle0004" x="1668" y="2505" width="412" height="454" frameX="-6" frameY="-8" frameWidth="423" frameHeight="462"/>
+	<SubTexture name="idle0005" x="1252" y="2505" width="413" height="460" frameX="-6" frameY="-2" frameWidth="423" frameHeight="462"/>
+	<SubTexture name="idle0006" x="2334" y="1963" width="414" height="461" frameX="-6" frameY="-1" frameWidth="423" frameHeight="462"/>
+	<SubTexture name="idle0007" x="1" y="2505" width="414" height="461" frameX="-6" frameY="-1" frameWidth="423" frameHeight="462"/>
+	<SubTexture name="idle0008" x="418" y="2505" width="414" height="461" frameX="-6" frameY="-1" frameWidth="423" frameHeight="462"/>
+	<SubTexture name="idle0009" x="835" y="2505" width="414" height="461" frameX="-6" frameY="-1" frameWidth="423" frameHeight="462"/>
+	<SubTexture name="idle0010" x="835" y="2505" width="414" height="461" frameX="-6" frameY="-1" frameWidth="423" frameHeight="462"/>
+	<SubTexture name="idle0011" x="835" y="2505" width="414" height="461" frameX="-6" frameY="-1" frameWidth="423" frameHeight="462"/>
+	<SubTexture name="idle0012" x="835" y="2505" width="414" height="461" frameX="-6" frameY="-1" frameWidth="423" frameHeight="462"/>
+	<SubTexture name="idle0013" x="835" y="2505" width="414" height="461" frameX="-6" frameY="-1" frameWidth="423" frameHeight="462"/>
+	<SubTexture name="left0000" x="1" y="1" width="501" height="699" rotated="true" frameX="-4" frameY="0" frameWidth="733" frameHeight="514"/>
+	<SubTexture name="left0001" x="1" y="1" width="501" height="699" rotated="true" frameX="-4" frameY="0" frameWidth="733" frameHeight="514"/>
+--- characters/sky_classic/sky_assets.xml ---
+<?xml version="1.0" encoding="utf-8"?>
+<TextureAtlas imagePath="sky_assets.png">
+	<!-- Created with Adobe Animate version 20.0.3.25487 -->
+	<!-- http://www.adobe.com/products/animate.html -->
+	<SubTexture name="sky down0000" x="0" y="0" width="685" height="643"/>
+	<SubTexture name="sky down0001" x="0" y="0" width="685" height="643"/>
+	<SubTexture name="sky down0002" x="685" y="0" width="685" height="643"/>
+	<SubTexture name="sky down0003" x="685" y="0" width="685" height="643"/>
+	<SubTexture name="sky down0004" x="1370" y="0" width="685" height="643"/>
+	<SubTexture name="sky down0005" x="1370" y="0" width="685" height="643"/>
+	<SubTexture name="sky down0006" x="2055" y="0" width="685" height="643"/>
+	<SubTexture name="sky down0007" x="2055" y="0" width="685" height="643"/>
+	<SubTexture name="sky down0008" x="2055" y="0" width="685" height="643"/>
+	<SubTexture name="sky down0009" x="2055" y="0" width="685" height="643"/>
+	<SubTexture name="sky down0010" x="2055" y="0" width="685" height="643"/>
+	<SubTexture name="sky down0011" x="2055" y="0" width="685" height="643"/>
+	<SubTexture name="sky down0012" x="2055" y="0" width="685" height="643"/>
+	<SubTexture name="sky down0013" x="2055" y="0" width="685" height="643"/>
+	<SubTexture name="sky down0014" x="2055" y="0" width="685" height="643"/>
+	<SubTexture name="sky down0015" x="2055" y="0" width="685" height="643"/>
+	<SubTexture name="sky down0016" x="2055" y="0" width="685" height="643"/>
+	<SubTexture name="sky down0017" x="2055" y="0" width="685" height="643"/>
+	<SubTexture name="sky idle0000" x="2740" y="0" width="685" height="643"/>
+	<SubTexture name="sky idle0001" x="3425" y="0" width="685" height="643"/>
+	<SubTexture name="sky idle0002" x="4110" y="0" width="685" height="643"/>
+	<SubTexture name="sky idle0003" x="4795" y="0" width="685" height="643"/>
+	<SubTexture name="sky idle0004" x="5480" y="0" width="685" height="643"/>
+	<SubTexture name="sky idle0005" x="6165" y="0" width="685" height="643"/>
+	<SubTexture name="sky idle0006" x="6850" y="0" width="685" height="643"/>
+	<SubTexture name="sky idle0007" x="0" y="643" width="685" height="643"/>
+	<SubTexture name="sky idle0008" x="685" y="643" width="685" height="643"/>
+	<SubTexture name="sky idle0009" x="1370" y="643" width="685" height="643"/>
+	<SubTexture name="sky idle0010" x="2055" y="643" width="685" height="643"/>
+	<SubTexture name="sky idle0011" x="2740" y="643" width="685" height="643"/>
+	<SubTexture name="sky idle0012" x="3425" y="643" width="685" height="643"/>
+--- characters/sky_redux/modsky.xml ---
+<?xml version="1.0" encoding="utf-8"?>
+<TextureAtlas imagePath="modsky.png">
+	<!-- Created using the Spritesheet and XML generator -->
+	<!-- https://uncertainprod.github.io/FNF-Spritesheet-XML-generator-Web -->
+	<SubTexture name="alt down0000" x="2032" y="2427" width="196" height="279" frameX="2" frameY="-6" frameWidth="192" frameHeight="283"/>
+	<SubTexture name="alt down0001" x="2228" y="2427" width="196" height="279" frameX="2" frameY="-6" frameWidth="192" frameHeight="283"/>
+	<SubTexture name="alt down0002" x="0" y="2763" width="189" height="287" frameX="-1" frameY="2" frameWidth="192" frameHeight="283"/>
+	<SubTexture name="alt down0003" x="189" y="2763" width="189" height="287" frameX="-1" frameY="2" frameWidth="192" frameHeight="283"/>
+	<SubTexture name="alt down0004" x="1268" y="2427" width="191" height="287" frameX="-1" frameY="2" frameWidth="192" frameHeight="283"/>
+	<SubTexture name="alt down0005" x="1459" y="2427" width="191" height="287" frameX="-1" frameY="2" frameWidth="192" frameHeight="283"/>
+	<SubTexture name="alt down0006" x="694" y="2427" width="192" height="287" frameX="-1" frameY="2" frameWidth="192" frameHeight="283"/>
+	<SubTexture name="alt down0007" x="2178" y="2092" width="192" height="287" frameX="-1" frameY="2" frameWidth="192" frameHeight="283"/>
+	<SubTexture name="alt down0008" x="1077" y="2427" width="191" height="287" frameX="-1" frameY="2" frameWidth="192" frameHeight="283"/>
+	<SubTexture name="alt down0009" x="886" y="2427" width="191" height="287" frameX="-1" frameY="2" frameWidth="192" frameHeight="283"/>
+	<SubTexture name="alt down0010" x="1841" y="2427" width="191" height="287" frameX="-1" frameY="2" frameWidth="192" frameHeight="283"/>
+	<SubTexture name="alt down0011" x="1650" y="2427" width="191" height="287" frameX="-1" frameY="2" frameWidth="192" frameHeight="283"/>
+	<SubTexture name="alt down0012" x="1841" y="2427" width="191" height="287" frameX="-1" frameY="2" frameWidth="192" frameHeight="283"/>
+	<SubTexture name="alt down0013" x="1650" y="2427" width="191" height="287" frameX="-1" frameY="2" frameWidth="192" frameHeight="283"/>
+	<SubTexture name="alt down0014" x="1841" y="2427" width="191" height="287" frameX="-1" frameY="2" frameWidth="192" frameHeight="283"/>
+	<SubTexture name="alt idle-og0000" x="0" y="1753" width="190" height="339" frameX="2" frameY="2" frameWidth="207" frameHeight="335"/>
+	<SubTexture name="alt idle-og0001" x="190" y="1753" width="190" height="339" frameX="2" frameY="2" frameWidth="207" frameHeight="335"/>
+	<SubTexture name="alt idle-og0002" x="1576" y="1411" width="190" height="339" frameX="0" frameY="2" frameWidth="207" frameHeight="335"/>
+	<SubTexture name="alt idle-og0003" x="380" y="1753" width="190" height="339" frameX="0" frameY="2" frameWidth="207" frameHeight="335"/>
+	<SubTexture name="alt idle-og0004" x="1143" y="1753" width="191" height="337" frameX="-8" frameY="0" frameWidth="207" frameHeight="335"/>
+	<SubTexture name="alt idle-og0005" x="952" y="1753" width="191" height="337" frameX="-8" frameY="0" frameWidth="207" frameHeight="335"/>
+	<SubTexture name="alt idle-og0006" x="1907" y="1753" width="191" height="336" frameX="-13" frameY="-1" frameWidth="207" frameHeight="335"/>
+	<SubTexture name="alt idle-og0007" x="1373" y="1071" width="191" height="336" frameX="-13" frameY="-1" frameWidth="207" frameHeight="335"/>
+	<SubTexture name="alt idle-og0008" x="2159" y="0" width="190" height="337" frameX="-19" frameY="0" frameWidth="207" frameHeight="335"/>
+	<SubTexture name="alt idle-og0009" x="2159" y="337" width="190" height="337" frameX="-19" frameY="0" frameWidth="207" frameHeight="335"/>
+	<SubTexture name="alt idle-og0010" x="570" y="1753" width="191" height="337" frameX="-17" frameY="0" frameWidth="207" frameHeight="335"/>
+	<SubTexture name="alt idle-og0011" x="761" y="1753" width="191" height="337" frameX="-17" frameY="0" frameWidth="207" frameHeight="335"/>
+	<SubTexture name="alt idle-og0012" x="990" y="1071" width="192" height="336" frameX="-16" frameY="0" frameWidth="207" frameHeight="335"/>
+	<SubTexture name="alt idle-og0013" x="798" y="1071" width="192" height="336" frameX="-16" frameY="0" frameWidth="207" frameHeight="335"/>
+	<SubTexture name="alt idle-og0014" x="2349" y="0" width="191" height="335" frameX="-12" frameY="-1" frameWidth="207" frameHeight="335"/>
+	<SubTexture name="alt idle0000" x="2349" y="335" width="191" height="335" frameX="-12" frameY="-1" frameWidth="207" frameHeight="335"/>
+--- characters/sky_manifest/sky_manifest.xml ---
+<?xml version="1.0" encoding="utf-8"?>
+<TextureAtlas imagePath="sky_manifest.png">
+	<!-- Created using the Spritesheet and XML generator -->
+	<!-- https://uncertainprod.github.io/FNF-Spritesheet-XML-generator-Web -->
+	<SubTexture name="alt down0000" x="1529" y="2153" width="356" height="266" frameX="2" frameY="-7" frameWidth="352" frameHeight="271"/>
+	<SubTexture name="alt down0001" x="1885" y="2153" width="356" height="266" frameX="2" frameY="-7" frameWidth="352" frameHeight="271"/>
+	<SubTexture name="alt down0002" x="641" y="2849" width="319" height="249" frameX="-23" frameY="-3" frameWidth="352" frameHeight="271"/>
+	<SubTexture name="alt down0003" x="960" y="2849" width="319" height="249" frameX="-23" frameY="-3" frameWidth="352" frameHeight="271"/>
+	<SubTexture name="alt down0004" x="2241" y="2153" width="330" height="254" frameX="-16" frameY="2" frameWidth="352" frameHeight="271"/>
+	<SubTexture name="alt down0005" x="311" y="2849" width="330" height="254" frameX="-16" frameY="2" frameWidth="352" frameHeight="271"/>
+	<SubTexture name="alt down0006" x="3394" y="3430" width="330" height="192" frameX="-16" frameY="-60" frameWidth="352" frameHeight="271"/>
+	<SubTexture name="alt down0007" x="1744" y="3430" width="330" height="192" frameX="-16" frameY="-60" frameWidth="352" frameHeight="271"/>
+	<SubTexture name="alt down0008" x="2404" y="3430" width="330" height="192" frameX="-16" frameY="-60" frameWidth="352" frameHeight="271"/>
+	<SubTexture name="alt down0009" x="2734" y="3430" width="330" height="192" frameX="-16" frameY="-60" frameWidth="352" frameHeight="271"/>
+	<SubTexture name="alt down0010" x="1414" y="3430" width="330" height="192" frameX="-16" frameY="-60" frameWidth="352" frameHeight="271"/>
+	<SubTexture name="alt down0011" x="3064" y="3430" width="330" height="192" frameX="-16" frameY="-60" frameWidth="352" frameHeight="271"/>
+	<SubTexture name="alt down0012" x="2074" y="3430" width="330" height="192" frameX="-16" frameY="-60" frameWidth="352" frameHeight="271"/>
+	<SubTexture name="alt down0013" x="1414" y="3430" width="330" height="192" frameX="-16" frameY="-60" frameWidth="352" frameHeight="271"/>
+	<SubTexture name="alt down0014" x="3064" y="3430" width="330" height="192" frameX="-16" frameY="-60" frameWidth="352" frameHeight="271"/>
+	<SubTexture name="alt left0000" x="1084" y="1740" width="321" height="306" frameX="2" frameY="-1" frameWidth="318" frameHeight="305"/>
+	<SubTexture name="alt left0001" x="763" y="1740" width="321" height="306" frameX="2" frameY="-1" frameWidth="318" frameHeight="305"/>
+	<SubTexture name="alt left0002" x="897" y="2153" width="316" height="307" frameX="-4" frameY="0" frameWidth="318" frameHeight="305"/>
+	<SubTexture name="alt left0003" x="1213" y="2153" width="316" height="307" frameX="-4" frameY="0" frameWidth="318" frameHeight="305"/>
+	<SubTexture name="alt left0004" x="1365" y="1249" width="322" height="309" frameX="2" frameY="2" frameWidth="318" frameHeight="305"/>
+	<SubTexture name="alt left0005" x="820" y="937" width="322" height="309" frameX="2" frameY="2" frameWidth="318" frameHeight="305"/>
+	<SubTexture name="alt left0006" x="2985" y="618" width="290" height="309" frameX="-30" frameY="2" frameWidth="318" frameHeight="305"/>
+	<SubTexture name="alt left0007" x="2306" y="2479" width="290" height="309" frameX="-30" frameY="2" frameWidth="318" frameHeight="305"/>
+	<SubTexture name="alt left0008" x="2985" y="927" width="290" height="309" frameX="-30" frameY="2" frameWidth="318" frameHeight="305"/>
+	<SubTexture name="alt left0009" x="2985" y="0" width="290" height="309" frameX="-30" frameY="2" frameWidth="318" frameHeight="305"/>
+	<SubTexture name="alt left0010" x="2596" y="2479" width="290" height="309" frameX="-30" frameY="2" frameWidth="318" frameHeight="305"/>
+	<SubTexture name="alt left0011" x="2016" y="2479" width="290" height="309" frameX="-30" frameY="2" frameWidth="318" frameHeight="305"/>
+	<SubTexture name="alt left0012" x="2985" y="309" width="290" height="309" frameX="-30" frameY="2" frameWidth="318" frameHeight="305"/>
+	<SubTexture name="alt left0013" x="2596" y="2479" width="290" height="309" frameX="-30" frameY="2" frameWidth="318" frameHeight="305"/>
+	<SubTexture name="alt left0014" x="2016" y="2479" width="290" height="309" frameX="-30" frameY="2" frameWidth="318" frameHeight="305"/>
+	<SubTexture name="alt right0000" x="0" y="0" width="422" height="312" frameX="0" frameY="1" frameWidth="420" frameHeight="309"/>

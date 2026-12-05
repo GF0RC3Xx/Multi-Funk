@@ -1,4 +1,4 @@
-﻿import { SONG_CATALOG } from './game-data.js';
+import { SONG_CATALOG } from './game-data.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
 import { getAuth, signInAnonymously } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 import {
