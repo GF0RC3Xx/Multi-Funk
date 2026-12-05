@@ -999,7 +999,7 @@ export async function init() {
       leftSkin = oppSideObj ? getOnlineSkin(oppSideObj) : (songMeta.opp || 'dad');
     }
 
-    const syncKey = ${stageId}||||;
+    const syncKey = `${stageId}|${songMeta.gf || 'gf'}|${leftSkin}|${rightSkin}|${players.length}`;
     if (!force && syncKey === onlineStageSyncKey) return;
     onlineStageSyncKey = syncKey;
 
@@ -1019,7 +1019,7 @@ export async function init() {
       const { setLobbyPlayerReady } = await getOnlineModule();
       await setLobbyPlayerReady(onlineSession, !currentlyReady);
     } catch (error) {
-      setOnlineStatus(Could not update ready status: );
+      setOnlineStatus(`Could not update ready status: ${error.message}`);
     } finally {
       onlineReadyButton.disabled = false;
     }
