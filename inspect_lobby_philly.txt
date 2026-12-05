@@ -1,0 +1,305 @@
+﻿=== phillyStreets loader ===
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:43:  FNFAlphabetRenderer,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:44:  FNFCharacter,
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:45:  PhillyStreetsRenderer,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:46:  StageCamera,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:47:} from './renderers.js';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:48:import {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:49:  NoteRenderer,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:50:  StrumLine,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:51:  parseAnyChart,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:52:} from './notes.js';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:53:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:54:// ============================================================================
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:55:// 6. MAIN APPLICATION
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:56:// ============================================================================
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:57:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:58:export async function init() {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:59:  const prefs = loadPrefs();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:60:  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:61:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:62:  const [
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:63:    ,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:64:    ,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:65:    stageData,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:66:    bfData,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:67:    bfAtlas,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:68:    noteAtlas,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:69:    stageBack,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:70:    stageFront,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:458:      const bg = await loadOptionalImage('./stages/halloween/halloween_bg.png');
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:459:      if (bg) bundle.composite = bakeStageComposite([{ img: bg, x: -200, y: -150, sx: 1.25 }]);
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:460:    } else if (stageId === 'phillyStreets' || stageId === 'phillyStreetsErect') {
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:461:      const erect = stageId === 'phillyStreetsErect';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:462:      const stageDefinition = await loadOptionalJSON(
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:463:        erect ? PATHS.phillyStreetsErectJson : PATHS.phillyStreetsJson,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:464:      );
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:465:      if (stageDefinition) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:466:        bundle.characters = stageDefinition.characters || {};
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:467:        bundle.defaultZoom = Number(stageDefinition.cameraZoom) || 0.77;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:468:        bundle.cameraBounds = stageDefinition.cameraBounds || null;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:469:      }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:470:      if (stageDefinition && Array.isArray(stageDefinition.props)) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:471:        const props = await Promise.all(stageDefinition.props.map(async (prop) => {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:472:          if (typeof prop.assetPath !== 'string' || prop.assetPath.startsWith('#')) return prop;
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:473:          const assetPath = prop.assetPath.replace(/^phillyStreets\//, '');
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:474:          const imageUrl = `./stages/${assetPath}.png`;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:475:          const atlas = Array.isArray(prop.animations) && prop.animations.length > 0
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:476:            ? await loadOptionalSparrowAtlas(`./stages/${assetPath}.xml`, imageUrl)
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:477:            : null;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:478:          const image = atlas ? atlas.image : await loadOptionalImage(imageUrl);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:479:          if (!image) return null;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:480:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:481:          const animation = Array.isArray(prop.animations) ? prop.animations[0] : null;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:482:          const frames = atlas
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:483:            ? (animation?.prefix || animation?.name
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:484:              ? getAtlasAnimFrames(atlas, animation.prefix || animation.name)
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:485:              : atlas.frames)
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:486:            : [];
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:487:          return {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:488:            ...prop,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:489:            atlas,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:490:            image,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:491:            frames: frames.length > 0 ? frames : (atlas ? atlas.frames : []),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:492:          };
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:493:        }));
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:494:        bundle.stageRenderer = new PhillyStreetsRenderer(props.filter(Boolean));
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:495:      }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:496:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:497:      if (!bundle.stageRenderer?.hasVisualAssets) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:498:        const [sky, city, win, behind, street] = await Promise.all([
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:499:          loadOptionalImage('./stages/philly/sky.png'),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:500:          loadOptionalImage('./stages/philly/city.png'),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:501:          loadOptionalImage('./stages/philly/win0.png'),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:502:          loadOptionalImage('./stages/philly/behindTrain.png'),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:503:          loadOptionalImage('./stages/philly/street.png'),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:504:        ]);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:505:        if (sky) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:506:          bundle.composite = bakeStageComposite([
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:507:            { img: sky, x: -180, y: -120, sx: 1.3 },
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:508:            { img: city, x: -180, y: -100, sx: 1.3 },
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:509:            { img: win, x: -180, y: -100, sx: 1.3 },
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:510:            { img: behind, x: -180, y: -100, sx: 1.3 },
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:511:            { img: street, x: -180, y: -100, sx: 1.3 },
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:512:          ]);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:513:        }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:514:      }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:515:    } else if (stageId === 'philly') {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:516:      const stageDefinition = await loadOptionalJSON('./stages/philly/philly.json');
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:517:      if (stageDefinition) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:518:        bundle.defaultZoom = Number(stageDefinition.defaultZoom) || 1.05;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:519:        bundle.characters = {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2289:      (effectiveDiffName === 'erect' || effectiveDiffName === 'nightmare') &&
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2290:      songMeta.hasErect &&
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2291:      songMeta.stage === 'phillyStreets'
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2292:    );
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2293:    activeStageId = wantsErectStage ? 'phillyStreetsErect' : (songMeta.stage || 'stage');
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2294:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2295:    loadState = {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2296:      progress: 0.12,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2297:      stepText: 'LOADING STAGE...',
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2298:      songTitle: getFreeplayDisplayTitle(songMeta, charVariation, effectiveDiffName),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2299:      diffLabel: effectiveDiffName.toUpperCase(),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2300:      charLabel: charVariation === 'pico' || isBlazin ? 'PICO' : 'BOYFRIEND',
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2301:      lockInTimer: 0,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2302:      lockInReady: false,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2303:      pendingStartFn: null,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2304:      token,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2305:    };
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2306:    gameState = 'loading';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2307:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2308:    try {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2309:      const targetGf = (songMeta.gf === null || activeStageId === 'unknownnew') ? null : (songMeta.gf || 'gf');
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2310:      const hideOpp = isBlazin
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2311:        ? false
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2312:        : (onlineSkins
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2313:          ? false
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2314:          : Boolean(songMeta.gfIsOpponent && prefs.opponentId === 'auto'));
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2315:      const targetOpp = isBlazin
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2316:        ? 'darnell-blazin'
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2317:        : (onlineSkins
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2318:          ? onlineSkins.opponent
+=== syncOnlineStagePreview ===
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1106:  }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1107:
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1108:  async function syncOnlineStagePreview(force = false) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1109:    const songId = onlineLobbyData?.songId || onlineSelectedSongId;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1110:    const songMeta = SONG_CATALOG.find((s) => s.id === songId) || SONG_CATALOG[0];
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1111:    const stageId = songMeta.stage || 'stage';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1112:    const norm = getNormalizedOnlinePlayers(onlineLobbyData);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1113:    let left0 = songMeta.opp || 'dad';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1114:    let left1 = null;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1115:    let right0 = getOnlineSkin({ skin: onlineSkin.value });
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1116:    let right1 = null;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1117:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1118:    if (onlineSession && onlineLobbyData) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1119:      const l0 = norm.find((p) => p.side === 'opponent' && p.slot === 0);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1120:      const l1 = norm.find((p) => p.side === 'opponent' && p.slot === 1);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1121:      const r0 = norm.find((p) => p.side === 'player' && p.slot === 0);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1122:      const r1 = norm.find((p) => p.side === 'player' && p.slot === 1);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1123:      left0 = l0 ? getOnlineSkin(l0) : (songMeta.opp || 'dad');
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1124:      left1 = l1 ? getOnlineSkin(l1) : null;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1125:      right0 = r0 ? getOnlineSkin(r0) : 'boyfriend';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1126:      right1 = r1 ? getOnlineSkin(r1) : null;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1127:    }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1128:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1129:    const syncKey = `${stageId}|${songMeta.gf || 'gf'}|${left0}|${left1 || ''}|${right0}|${right1 || ''}|${norm.length}`;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1130:    if (!force && syncKey === onlineStageSyncKey) return;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1131:    onlineStageSyncKey = syncKey;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1132:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1133:    activeStageId = stageId;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1134:    await loadStageBundle(stageId);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1135:    const stg = loadedStages.get(stageId);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1136:    camera.setVerticalBounds(stg?.cameraBounds || null);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1137:    await setStageCast(right0, songMeta.gf || 'gf', left0, false, right1, left1);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1138:    camera.reset(120, 130, stg?.defaultZoom || stageData.defaultZoom || 0.9);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1139:  }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1140:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1141:  async function switchOnlineTeam() {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1142:    if (!onlineSession || !onlineLobbyData) return;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1143:    onlineSwitchSlotButton.disabled = true;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1144:    try {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1145:      const { switchLobbyTeamSlot } = await getOnlineModule();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1146:      const next = await switchLobbyTeamSlot(onlineSession);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1147:      setOnlineStatus(`Switched to ${next.side === 'opponent' ? 'Left' : 'Right'} Slot ${next.slot + 1}.`);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1148:    } catch (error) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1149:      setOnlineStatus(error.message);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1150:    } finally {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1151:      onlineSwitchSlotButton.disabled = false;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1152:    }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1153:  }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1172:    onlineBrowse.hidden = false;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1173:    onlineActiveLobby.hidden = true;
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1174:    syncOnlineStagePreview(true);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1175:  }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1176:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1177:  async function openOnlineSongPicker() {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1178:    if (audioCtx.state === 'suspended') await audioCtx.resume();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1179:    onlineSongPickMode = true;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1180:    onlinePanel.hidden = true;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1181:    fpPlayableChar = 'bf';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1182:    fpCategoryIdx = 0;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1183:    const selectedIndex = FREEPLAY_ITEMS.findIndex((item) => item.id === onlineSelectedSongId);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1184:    fpSelected = selectedIndex >= 0 ? selectedIndex : 1;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1185:    fpSelectedFloat = fpSelected;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1186:    const diffIndex = FREEPLAY_DIFFS.indexOf(onlineSelectedDiff);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1187:    fpDiffIdx = diffIndex >= 0 ? diffIndex : FREEPLAY_DIFFS.indexOf('hard');
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1188:    gameState = 'freeplay';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1189:    updateFreeplayPreview();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1190:  }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1191:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1192:  function exitFreeplayScreen() {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1193:    if (!onlineSongPickMode) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1194:      enterMainMenu();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1195:      return;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1196:    }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1197:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1198:    stopAllAudio();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1199:    onlineSongPickMode = false;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1200:    gameState = 'online';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1201:    onlinePanel.hidden = false;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1202:    if (onlineSession && onlineLobbyData) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1203:      onlinePanel.classList.add('in-lobby');
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1204:      onlineBrowse.hidden = true;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1205:      onlineActiveLobby.hidden = false;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1206:    } else {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1207:      showOnlineBrowse();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1208:    }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1209:  }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1210:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1211:  function renderOnlinePlayers(lobby) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1212:    onlineLobbyData = lobby;
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1213:    syncOnlineStagePreview();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1214:    onlinePlayerList.replaceChildren();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1215:    const mode = lobby.mode || '1v1';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1216:    const expectedTotal = mode === '2v2' ? 4 : (mode === '1v2' || mode === '2v1') ? 3 : 2;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1217:    const players = getNormalizedOnlinePlayers(lobby);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1218:    const me = onlineSession ? players.find((p) => p.uid === onlineSession.uid) : null;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1219:    if (me && onlineSession) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1220:      onlineSession.side = me.side;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1221:      onlineSession.slot = me.slot;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1222:    }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1223:    const readyCount = players.filter((player) => player.ready === true).length;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1224:    document.getElementById('online-player-count').textContent =
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1225:      `${mode.toUpperCase()}  •  ${players.length}/${expectedTotal} players`;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1226:    onlineStartButton.disabled = players.length < expectedTotal || Boolean(lobby.startRequested);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1227:    onlineStartButton.textContent = lobby.startRequested
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1228:      ? 'Preparing songâ€¦'
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1229:      : players.length < expectedTotal
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1230:        ? `Waiting (${players.length}/${expectedTotal})â€¦`
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1231:        : 'Start song';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1232:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1233:    if (fpReturnMode === 'online' && gameState === 'loading' && lobby.startRequested) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1234:      loadState.stepText = lobby.startAt
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1235:        ? 'START TIME SYNCED...'
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1236:        : `WAITING FOR PLAYERS... (${readyCount}/${expectedTotal} READY)`;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1237:    }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1238:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1239:    for (const player of players) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1240:      const item = document.createElement('li');
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1241:      const skinLabels = {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1242:        boyfriend: 'BF',
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1243:        bf26: 'BF (2026 Remaster)',
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1244:        'bf-christmas': 'BF Xmas',
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1245:        'bf-car': 'BF Car',
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1246:        'bf-pixel': 'BF Pixel',
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1247:        bfmii: 'BF (Mii)',
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1248:        boxing_bf: 'BF (Boxing)',
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1249:        sky_classic: 'Sky (Classic)',
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1250:        sky_redux: 'Sky (Redux)',
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1251:        sky_manifest: 'Sky (Manifest)',
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1252:        bfmii: 'BF (Mii)',
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1253:        boxing_bf: 'BF (Boxing)',
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1254:      };
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1255:      const readyText = player.ready ? ' — Ready' : '';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1256:      item.textContent = `${player.username} — ${skinLabels[player.skin] || 'BF'}${readyText}`;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1257:      onlinePlayerList.appendChild(item);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:1258:    }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2799:      onlinePanel.hidden = false;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2800:      showOnlineBrowse();
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2801:      syncOnlineStagePreview(true);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2802:      refreshOnlineLobbyList();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2803:    }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2804:  }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2805:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2806:  function exitOptionsMenu() {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2807:    if (optionsReturnState === 'paused') {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2808:      const pDownscroll = isPlayerDownscroll(prefs);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2809:      opponentStrums.configureLayout(prefs.layout, pDownscroll);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2810:      playerStrums.configureLayout(prefs.layout, pDownscroll);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2811:      gameState = 'paused';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2812:    } else {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2813:      enterMainMenu();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2814:    }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2815:  }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2816:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2817:  function activatePauseChoice(idx) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2818:    if (fpReturnMode === 'online') {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2819:      if (idx === 0) resumeGameplay();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2820:      else if (idx === 1) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2821:        optionSelection = 0;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2822:        optionsReturnState = 'paused';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2823:        gameState = 'options';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2824:      } else if (idx === 2) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2825:        returnFromGameplay(true);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2826:      }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2827:      return;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2828:    }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2829:    if (idx === 0) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2830:      resumeGameplay();
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2831:    } else if (idx === 1) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2832:      startSong({
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2833:        songId: activeSongMeta.id,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2834:        diffName: activeDiffName,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2835:        charVariation: activeCharVariation,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2836:        returnMode: fpReturnMode,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2837:      });
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2838:    } else if (idx === 2) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2839:      const avail = (
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2840:        activeSongMeta.hasErect &&
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2841:        !(activeSongMeta.week === 8 && activeCharVariation === 'bf')
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2842:      )
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2843:        ? FREEPLAY_DIFFS
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2844:        : ['easy', 'normal', 'hard'];
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2845:      const nextDiff = avail[(avail.indexOf(activeDiffName) + 1) % avail.length];
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:2846:      startSong({

@@ -1,0 +1,178 @@
+﻿=== setStageCast in game-controller.js ===
+> C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:808:  async function setStageCast(bfKey, gfKey, oppKey, hideSeparateOpponent = false, bfPartnerKey = null, oppPartnerKey = null) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:809:    const isBlazinBrawl = Boolean(activeSongMeta?.blazin);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:810:    const stageCharacters = loadedStages.get(activeStageId)?.characters || {};
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:811:    const stageBfPos = stageCharacters.bf?.position;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:812:    const stageGfPos = stageCharacters.gf?.position;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:813:    const stageOppPos = stageCharacters.dad?.position;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:814:    const bfStagePos = Array.isArray(stageBfPos)
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:815:      ? stageBfPos
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:816:      : (Array.isArray(stageData.boyfriend) ? stageData.boyfriend : [770, 100]);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:817:    const gfStagePos = Array.isArray(stageGfPos)
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:818:      ? stageGfPos
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:819:      : (Array.isArray(stageData.girlfriend) ? stageData.girlfriend : [400, 130]);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:820:    const oppStagePos = Array.isArray(stageOppPos)
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:821:      ? stageOppPos
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:822:      : (Array.isArray(stageData.opponent) ? stageData.opponent : [100, 100]);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:823:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:824:    gfActsAsOpponent = hideSeparateOpponent;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:825:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:826:    const [baseBfEntry, pEntry, p2Entry, gfEntry, oppEntry, opp2Entry] = await Promise.all([
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:827:      ensureCharacterLoaded('boyfriend'),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:828:      ensureCharacterLoaded(bfKey),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:829:      bfPartnerKey ? ensureCharacterLoaded(bfPartnerKey) : Promise.resolve(null),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:830:      ensureCharacterLoaded(gfKey),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:831:      hideSeparateOpponent ? Promise.resolve(null) : ensureCharacterLoaded(oppKey),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:832:      (!hideSeparateOpponent && oppPartnerKey) ? ensureCharacterLoaded(oppPartnerKey) : Promise.resolve(null),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:833:    ]);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:834:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:835:    const alignCharacterToNativeFloor = (charObj, skinId, nativeId, baseStagePos) => {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:836:      if (!charObj || !skinId || skinId === nativeId) return;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:837:      if (charObj.anchorBottomCenter || charObj.animationRenderer) return;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:838:      const nativeRef = nativeId === 'boyfriend' ? baseBfEntry : (CHARACTER_REGISTRY[nativeId] ? null : baseBfEntry);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:839:      const refEntry = nativeRef || baseBfEntry;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:840:      if (!refEntry) return;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:841:      const refPos = Array.isArray(refEntry.json?.position) ? refEntry.json.position : [0, 350];
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:842:      const refIdle = (refEntry.json?.animations || []).find((a) => a.anim === 'idle') || refEntry.json?.animations?.[0];
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:843:      const refFrame = refIdle ? getAtlasAnimFrames(refEntry.atlas, refIdle.prefix || refIdle.name)?.[0] : null;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:844:      const refH = (refFrame?.frameHeight || 412) * (refEntry.json?.scale || 1);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:845:      const targetBottomY = baseStagePos[1] + (refPos[1] || 0) + refH;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:846:      const curH = (charObj.currentAnim?.frames?.[0]?.frameHeight || refH) * charObj.scale;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:847:      charObj.y = charObj.anchorBottomCenter ? targetBottomY : (targetBottomY - curH);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:848:    };
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:849:    const alignBfSkinFloor = (charObj, skinId, baseStagePos) => alignCharacterToNativeFloor(charObj, skinId, activeSongMeta?.bf || 'boyfriend', baseStagePos);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:850:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:851:    if (pEntry) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:852:      const cfg = pEntry.cfg || CHARACTER_REGISTRY[bfKey] || {};
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:853:      const pPos = isBlazinBrawl
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:854:        ? [1740, 1260]
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:855:        : (Array.isArray(stageBfPos) ? stageBfPos : (cfg.stagePosOverride || bfStagePos));
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:856:      const isPicoFallback = bfKey === 'pico-playable' && Boolean(pEntry.atlas?.usedFallback);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:857:      const resolvedFlipX = cfg.forceFlipX !== undefined ? cfg.forceFlipX : null;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:858:      const resolvedSwapLR = bfKey === 'pico-playable'
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:859:        ? isPicoFallback
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:860:        : (bfKey === 'pico');
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:861:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:862:      boyfriend = new FNFCharacter(pEntry.json, pEntry.atlas, pPos, {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:863:        isPlayer: true,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:864:        swapLeftRight: resolvedSwapLR,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:865:        pixelArt: pEntry.pixel,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:866:        useRawStagePos: isBlazinBrawl || (!Array.isArray(stageBfPos) && Boolean(cfg.stagePosOverride)),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:867:        forceFlipX: resolvedFlipX,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:868:        anchorBottomCenter: Boolean(cfg.anchorBottomCenter) || skySkinKeys.includes(bfKey),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:869:        groundY: cfg.groundY ?? null,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:870:        fallbackAnims: cfg.defaultJson?.animations || null,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:871:        animationRenderer: pEntry.animationRenderer || null,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:872:      });
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:873:      activePlayerId = bfKey;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:874:      if (!isBlazinBrawl) alignBfSkinFloor(boyfriend, bfKey, bfStagePos);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:875:    }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:876:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:877:    if (!gfKey || activeStageId === 'unknownnew') {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:878:      girlfriend = null;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:879:    } else if (gfEntry) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:880:      const cfg = gfEntry.cfg || CHARACTER_REGISTRY[gfKey] || {};
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:881:      const gPos = Array.isArray(stageGfPos) ? stageGfPos : (cfg.stagePosOverride || gfStagePos);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:882:      girlfriend = new FNFCharacter(gfEntry.json, gfEntry.atlas, gPos, {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:883:        isPlayer: false,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:884:        swapLeftRight: false,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:885:        pixelArt: gfEntry.pixel,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:886:        useRawStagePos: isBlazinBrawl || (!Array.isArray(stageGfPos) && Boolean(cfg.stagePosOverride)),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:887:        forceFlipX: cfg.forceFlipX !== undefined ? cfg.forceFlipX : null,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:888:        anchorBottomCenter: Boolean(cfg.anchorBottomCenter) || skySkinKeys.includes(bfKey),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:889:        groundY: cfg.groundY ?? null,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:890:        fallbackAnims: cfg.defaultJson?.animations || null,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:891:        animationRenderer: gfEntry.animationRenderer || null,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:892:      });
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:893:    }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:894:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:895:    if (hideSeparateOpponent) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:896:      opponentChar = null;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:897:      activeOpponentId = 'gf';
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:898:    } else if (oppEntry) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:899:      const cfg = oppEntry.cfg || CHARACTER_REGISTRY[oppKey] || {};
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:900:      const opponentIsBoyfriendSkin = boyfriendSkinKeys.includes(oppKey);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:901:      const oPos = isBlazinBrawl
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:902:        ? [1220, 1260]
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:903:        : (Array.isArray(stageOppPos)
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:904:          ? stageOppPos
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:905:          : (opponentIsBoyfriendSkin ? oppStagePos : (cfg.stagePosOverride || oppStagePos)));
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:906:      opponentChar = new FNFCharacter(oppEntry.json, oppEntry.atlas, oPos, {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:907:        isPlayer: false,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:908:        swapLeftRight: opponentIsBoyfriendSkin && !skySkinKeys.includes(oppKey),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:909:        pixelArt: oppEntry.pixel,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:910:        useRawStagePos: isBlazinBrawl ||
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:911:          (!Array.isArray(stageOppPos) && !opponentIsBoyfriendSkin && Boolean(cfg.stagePosOverride)),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:912:        forceFlipX: cfg.forceFlipX !== undefined ? cfg.forceFlipX : null,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:913:        anchorBottomCenter: Boolean(cfg.anchorBottomCenter) || skySkinKeys.includes(bfKey),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:914:        groundY: opponentIsBoyfriendSkin ? null : (cfg.groundY ?? null),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:915:        fallbackAnims: cfg.defaultJson?.animations || null,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:916:        animationRenderer: oppEntry.animationRenderer || null,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:917:      });
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:918:      activeOpponentId = oppKey;
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:919:      if (!isBlazinBrawl) alignCharacterToNativeFloor(opponentChar, oppKey, activeSongMeta?.opp || 'dad', oppStagePos);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:920:    }
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:921:
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:922:    if (p2Entry && !isBlazinBrawl) {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:923:      const cfg2 = p2Entry.cfg || CHARACTER_REGISTRY[bfPartnerKey] || {};
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:924:      const basePPos = Array.isArray(stageBfPos) ? stageBfPos : (cfg2.stagePosOverride || bfStagePos);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:925:      const p2Pos = [basePPos[0] + 155, basePPos[1] - 25];
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:926:      boyfriendPartner = new FNFCharacter(p2Entry.json, p2Entry.atlas, p2Pos, {
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:927:        isPlayer: true,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:928:        swapLeftRight: bfPartnerKey === 'pico' || bfPartnerKey === 'pico-playable',
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:929:        pixelArt: p2Entry.pixel,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:930:        useRawStagePos: !Array.isArray(stageBfPos) && Boolean(cfg2.stagePosOverride),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:931:        forceFlipX: cfg2.forceFlipX !== undefined ? cfg2.forceFlipX : null,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:932:        anchorBottomCenter: Boolean(cfg2.anchorBottomCenter),
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:933:        groundY: cfg2.groundY ?? null,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:934:        fallbackAnims: cfg2.defaultJson?.animations || null,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:935:        animationRenderer: p2Entry.animationRenderer || null,
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:936:      });
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:937:      alignBfSkinFloor(boyfriendPartner, bfPartnerKey, [bfStagePos[0] + 155, bfStagePos[1] - 25]);
+  C:\Users\mn227717\Downloads\Multi Funk\game-controller.js:938:    } else {
+=== phillyStreets.json characters block ===
+      "scale": [1, 1],
+      "animType": "sparrow",
+      "name": "phillyForeground",
+      "isPixel": false,
+      "assetPath": "phillyStreets/phillyForeground",
+      "scroll": [1, 1],
+      "alpha": 1,
+      "animations": []
+    },
+    {
+      "danceEvery": 0,
+      "zIndex": 690,
+      "position": [920, 1045],
+      "scale": [1, 1],
+      "animType": "sparrow",
+      "name": "spraycanPile",
+      "isPixel": false,
+      "assetPath": "SpraycanPile",
+      "scroll": [1, 1],
+      "alpha": 1,
+      "animations": []
+    }
+  ],
+  "cameraZoom": 0.75,
+  "version": "1.0.0",
+  "characters": {
+    "bf": {
+      "zIndex": 400,
+      "position": [2151, 1228],
+      "cameraOffsets": [-350, -100]
+    },
+    "gf": {
+      "zIndex": 300,
+      "position": [1453, 1100],
+      "cameraOffsets": [0, 0]
+    },
+    "dad": {
+      "zIndex": 350,
+      "position": [920, 1310],
+      "cameraOffsets": [500, -100]
+    }
+  },
+  "name": "Philly (Streets)",
+  "directory": "weekend1"
+}

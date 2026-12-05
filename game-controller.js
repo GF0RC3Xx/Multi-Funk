@@ -644,8 +644,8 @@ export async function init() {
           { img: bg, x: -450, y: -100, sx: 2.0 },
           { img: layer4, x: 23, y: 150, sx: 2.0 },
           { img: layer5, x: -458, y: 254, sx: 2.4 },
-          { img: platform, x: 245, y: 745, sx: 1.0 },
-          { img: platform, x: 1485, y: 745, sx: 1.0 },
+          { img: platform, x: 245, y: 790, sx: 1.0 },
+          { img: platform, x: 1485, y: 790, sx: 1.0 },
           { img: split8, x: 0, y: -500, sx: 2.4 },
         ], 3400, 1800);
       }
@@ -832,9 +832,17 @@ export async function init() {
       (!hideSeparateOpponent && oppPartnerKey) ? ensureCharacterLoaded(oppPartnerKey) : Promise.resolve(null),
     ]);
 
-    const alignCharacterToNativeFloor = (charObj, skinId, nativeId, baseStagePos) => {
-      if (!charObj || !skinId || skinId === nativeId) return;
-      if (charObj.anchorBottomCenter || charObj.animationRenderer) return;
+    const isVSliceStage = Boolean(stageCharacters.bf || stageCharacters.dad);
+    const alignCharacterToNativeFloor = (charObj, skinId, nativeId, baseStagePos, vSliceFloorY = null) => {
+      if (!charObj || !skinId) return;
+      if (charObj.animationRenderer) return;
+      if (typeof vSliceFloorY === 'number') {
+        if (skinId === 'pico-playable' || skinId === 'darnell' || skinId === 'darnell-blazin' || skinId === 'nene') return;
+        const curH = (charObj.currentAnim?.frames?.[0]?.frameHeight || 412) * charObj.scale;
+        charObj.y = charObj.anchorBottomCenter ? vSliceFloorY : (vSliceFloorY - curH);
+        return;
+      }
+      if (skinId === nativeId && !charObj.anchorBottomCenter) return;
       const nativeRef = nativeId === 'boyfriend' ? baseBfEntry : (CHARACTER_REGISTRY[nativeId] ? null : baseBfEntry);
       const refEntry = nativeRef || baseBfEntry;
       if (!refEntry) return;
@@ -846,7 +854,13 @@ export async function init() {
       const curH = (charObj.currentAnim?.frames?.[0]?.frameHeight || refH) * charObj.scale;
       charObj.y = charObj.anchorBottomCenter ? targetBottomY : (targetBottomY - curH);
     };
-    const alignBfSkinFloor = (charObj, skinId, baseStagePos) => alignCharacterToNativeFloor(charObj, skinId, activeSongMeta?.bf || 'boyfriend', baseStagePos);
+    const alignBfSkinFloor = (charObj, skinId, baseStagePos) => alignCharacterToNativeFloor(
+      charObj,
+      skinId,
+      activeSongMeta?.bf || 'boyfriend',
+      baseStagePos,
+      isVSliceStage && Array.isArray(stageBfPos) ? stageBfPos[1] : null
+    );
 
     if (pEntry) {
       const cfg = pEntry.cfg || CHARACTER_REGISTRY[bfKey] || {};
@@ -857,7 +871,7 @@ export async function init() {
       const resolvedFlipX = cfg.forceFlipX !== undefined ? cfg.forceFlipX : null;
       const resolvedSwapLR = bfKey === 'pico-playable'
         ? isPicoFallback
-        : (bfKey === 'pico');
+        : (bfKey === 'pico' || skySkinKeys.includes(bfKey));
 
       boyfriend = new FNFCharacter(pEntry.json, pEntry.atlas, pPos, {
         isPlayer: true,
@@ -885,7 +899,7 @@ export async function init() {
         pixelArt: gfEntry.pixel,
         useRawStagePos: isBlazinBrawl || (!Array.isArray(stageGfPos) && Boolean(cfg.stagePosOverride)),
         forceFlipX: cfg.forceFlipX !== undefined ? cfg.forceFlipX : null,
-        anchorBottomCenter: Boolean(cfg.anchorBottomCenter) || skySkinKeys.includes(bfKey),
+        anchorBottomCenter: Boolean(cfg.anchorBottomCenter),
         groundY: cfg.groundY ?? null,
         fallbackAnims: cfg.defaultJson?.animations || null,
         animationRenderer: gfEntry.animationRenderer || null,
@@ -910,13 +924,21 @@ export async function init() {
         useRawStagePos: isBlazinBrawl ||
           (!Array.isArray(stageOppPos) && !opponentIsBoyfriendSkin && Boolean(cfg.stagePosOverride)),
         forceFlipX: cfg.forceFlipX !== undefined ? cfg.forceFlipX : null,
-        anchorBottomCenter: Boolean(cfg.anchorBottomCenter) || skySkinKeys.includes(bfKey),
+        anchorBottomCenter: Boolean(cfg.anchorBottomCenter) || skySkinKeys.includes(oppKey),
         groundY: opponentIsBoyfriendSkin ? null : (cfg.groundY ?? null),
         fallbackAnims: cfg.defaultJson?.animations || null,
         animationRenderer: oppEntry.animationRenderer || null,
       });
       activeOpponentId = oppKey;
-      if (!isBlazinBrawl) alignCharacterToNativeFloor(opponentChar, oppKey, activeSongMeta?.opp || 'dad', oppStagePos);
+      if (!isBlazinBrawl) {
+        alignCharacterToNativeFloor(
+          opponentChar,
+          oppKey,
+          activeSongMeta?.opp || 'dad',
+          oppStagePos,
+          isVSliceStage && Array.isArray(stageOppPos) ? stageOppPos[1] : null
+        );
+      }
     }
 
     if (p2Entry && !isBlazinBrawl) {
