@@ -13,6 +13,7 @@ import {
   runTransaction,
   serverTimestamp,
   set,
+  update,
 } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js';
 
 const firebaseConfig = {
@@ -33,6 +34,37 @@ const database = getDatabase(app);
 let uidPromise = null;
 const eventCleanupRegistered = new Set();
 
+export const MODE_CAPACITIES = {
+  '1v1': { opponent: 1, player: 1, total: 2 },
+  '1v2': { opponent: 1, player: 2, total: 3 },
+  '2v1': { opponent: 2, player: 1, total: 3 },
+  '2v2': { opponent: 2, player: 2, total: 4 },
+};
+
+export function getModeCapacities(mode) {
+  return MODE_CAPACITIES[mode] || MODE_CAPACITIES['1v1'];
+}
+
+export function normalizeLobbyPlayers(lobby) {
+  const hostSide = lobby?.hostSide === 'opponent' ? 'opponent' : 'player';
+  const entries = Object.entries(lobby?.players || {}).sort(
+    ([, a], [, b]) => (Number(a?.joinedAt) || 0) - (Number(b?.joinedAt) || 0),
+  );
+  const byUid = {};
+  const sideCounts = { opponent: 0, player: 0 };
+
+  for (const [uid, raw] of entries) {
+    let side = raw?.side === 'opponent' || raw?.side === 'player'
+      ? raw.side
+      : (uid === lobby?.hostUid ? hostSide : (hostSide === 'player' ? 'opponent' : 'player'));
+    let slot = Number.isInteger(raw?.slot) ? raw.slot : sideCounts[side];
+    if (slot > 1) slot = 1;
+    sideCounts[side] = Math.max(sideCounts[side], slot + 1);
+    byUid[uid] = { ...raw, uid, side, slot };
+  }
+  return byUid;
+}
+
 async function getUid() {
   if (!uidPromise) {
     uidPromise = signInAnonymously(auth)
@@ -45,7 +77,7 @@ async function getUid() {
   return uidPromise;
 }
 
-function makePlayer(username, skin) {
+function makePlayer(username, skin, side = 'player', slot = 0) {
   const cleanUsername = String(username).trim();
   const allowedSkins = ['boyfriend', 'bf26', 'bf-christmas', 'bf-car', 'bf-pixel', 'bfmii', 'boxing_bf'];
   if (!cleanUsername || cleanUsername.length > 20) {
@@ -57,6 +89,8 @@ function makePlayer(username, skin) {
   return {
     username: cleanUsername,
     skin,
+    side,
+    slot,
     joinedAt: Date.now(),
   };
 }
@@ -74,6 +108,10 @@ function validateDiffName(diffName) {
     throw new Error('Choose a difficulty from Freeplay.');
   }
   return diffName;
+}
+
+function validateMode(mode) {
+  return Object.prototype.hasOwnProperty.call(MODE_CAPACITIES, mode) ? mode : '1v1';
 }
 
 function flipSide() {
@@ -98,12 +136,32 @@ function makeLobbyCode() {
   return Array.from(values, (value) => alphabet[value % alphabet.length]).join('');
 }
 
-export async function createLobby(username, skin, songId, diffName = 'hard') {
-  const player = makePlayer(username, skin);
+function findNextOpenSlot(lobby, preferredSide = null) {
+  const mode = validateMode(lobby?.mode);
+  const caps = getModeCapacities(mode);
+  const normalized = Object.values(normalizeLobbyPlayers(lobby));
+  const used = new Set(normalized.map((p) => `${p.side}:${p.slot}`));
+  const sideOrder = preferredSide === 'opponent'
+    ? ['opponent', 'player']
+    : preferredSide === 'player'
+      ? ['player', 'opponent']
+      : ['opponent', 'player'];
+
+  for (const side of sideOrder) {
+    for (let slot = 0; slot < caps[side]; slot += 1) {
+      if (!used.has(`${side}:${slot}`)) return { side, slot };
+    }
+  }
+  return null;
+}
+
+export async function createLobby(username, skin, songId, diffName = 'hard', mode = '1v1') {
   const selectedSongId = validateSongId(songId);
   const selectedDiffName = validateDiffName(diffName);
+  const selectedMode = validateMode(mode);
   const uid = await getUid();
-  const hostSide = flipSide();
+  const hostSide = selectedMode === '1v2' ? 'opponent' : selectedMode === '2v1' ? 'player' : flipSide();
+  const player = makePlayer(username, skin, hostSide, 0);
 
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const lobbyId = makeLobbyCode();
@@ -115,6 +173,7 @@ export async function createLobby(username, skin, songId, diffName = 'hard') {
         createdAt: Date.now(),
         songId: selectedSongId,
         diffName: selectedDiffName,
+        mode: selectedMode,
         hostSide,
         players: { [uid]: player },
       };
@@ -141,6 +200,8 @@ export async function createLobby(username, skin, songId, diffName = 'hard') {
       hostUid: uid,
       isHost: true,
       side: hostSide,
+      slot: 0,
+      mode: selectedMode,
       songId: selectedSongId,
       diffName: selectedDiffName,
     };
@@ -150,7 +211,6 @@ export async function createLobby(username, skin, songId, diffName = 'hard') {
 }
 
 export async function joinLobby(lobbyCode, username, skin) {
-  const player = makePlayer(username, skin);
   const lobbyId = String(lobbyCode).trim().toUpperCase();
   if (!/^[A-HJ-NP-Z2-9]{6}$/.test(lobbyId)) {
     throw new Error('Enter a 6-character lobby code.');
@@ -163,13 +223,18 @@ export async function joinLobby(lobbyCode, username, skin) {
 
   const lobby = snapshot.val();
   if (!lobby.hostUid) throw new Error('That lobby is not available.');
-  const players = lobby.players || {};
-  if (Object.keys(players).length >= 2 && !players[uid]) {
-    throw new Error('That lobby already has two players.');
-  }
-  const hostSide = lobby.hostSide === 'opponent' ? 'opponent' : 'player';
-  const side = hostSide === 'player' ? 'opponent' : 'player';
+  const mode = validateMode(lobby.mode);
+  const caps = getModeCapacities(mode);
+  const normalized = normalizeLobbyPlayers(lobby);
 
+  let openSlot = normalized[uid]
+    ? { side: normalized[uid].side, slot: normalized[uid].slot }
+    : findNextOpenSlot(lobby);
+  if (!openSlot || Object.keys(normalized).length >= caps.total && !normalized[uid]) {
+    throw new Error(`That ${mode} lobby is already full (${caps.total}/${caps.total}).`);
+  }
+
+  const player = makePlayer(username, skin, openSlot.side, openSlot.slot);
   const playerRef = ref(database, `lobbies/${lobbyId}/players/${uid}`);
   try {
     await set(playerRef, player);
@@ -197,10 +262,49 @@ export async function joinLobby(lobbyCode, username, skin) {
     uid,
     hostUid: lobby.hostUid,
     isHost: lobby.hostUid === uid,
-    side: lobby.hostUid === uid ? hostSide : side,
+    side: openSlot.side,
+    slot: openSlot.slot,
+    mode,
     songId: lobby.songId || SONG_CATALOG[0].id,
     diffName: lobby.diffName || 'hard',
   };
+}
+
+export async function switchLobbyTeamSlot(session) {
+  const lobbyRef = ref(database, `lobbies/${session.lobbyId}`);
+  const snapshot = await get(lobbyRef);
+  if (!snapshot.exists()) throw new Error('Lobby closed.');
+  const lobby = snapshot.val();
+  const mode = validateMode(lobby.mode);
+  const caps = getModeCapacities(mode);
+  const normalized = normalizeLobbyPlayers(lobby);
+  const me = normalized[session.uid];
+  if (!me) throw new Error('You are not in this lobby.');
+
+  const used = new Set(
+    Object.values(normalized)
+      .filter((p) => p.uid !== session.uid)
+      .map((p) => `${p.side}:${p.slot}`),
+  );
+
+  const candidates = [];
+  const otherSide = me.side === 'player' ? 'opponent' : 'player';
+  for (let s = 0; s < caps[otherSide]; s += 1) candidates.push({ side: otherSide, slot: s });
+  for (let s = 0; s < caps[me.side]; s += 1) {
+    if (s !== me.slot) candidates.push({ side: me.side, slot: s });
+  }
+
+  const next = candidates.find((c) => !used.has(`${c.side}:${c.slot}`));
+  if (!next) throw new Error('No other open slot available.');
+
+  await update(ref(database, `lobbies/${session.lobbyId}/players/${session.uid}`), {
+    side: next.side,
+    slot: next.slot,
+    lobbyReady: false,
+  });
+  session.side = next.side;
+  session.slot = next.slot;
+  return next;
 }
 
 export function watchLobby(lobbyId, callback, onError) {
@@ -231,13 +335,19 @@ export async function listLobbies() {
 
   return entries
     .filter(([, lobby]) => lobby.players && Object.keys(lobby.players).length > 0)
-    .map(([lobbyId, lobby]) => ({
-      lobbyId,
-      playerCount: Object.keys(lobby.players).length,
-      hostUid: lobby.hostUid,
-      songId: lobby.songId || SONG_CATALOG[0].id,
-      diffName: lobby.diffName || 'hard',
-    }))
+    .map(([lobbyId, lobby]) => {
+      const mode = validateMode(lobby.mode);
+      const caps = getModeCapacities(mode);
+      return {
+        lobbyId,
+        mode,
+        maxPlayers: caps.total,
+        playerCount: Object.keys(lobby.players).length,
+        hostUid: lobby.hostUid,
+        songId: lobby.songId || SONG_CATALOG[0].id,
+        diffName: lobby.diffName || 'hard',
+      };
+    })
     .sort((a, b) => a.lobbyId.localeCompare(b.lobbyId));
 }
 
@@ -246,9 +356,19 @@ export async function requestLobbyStart(session) {
   const lobbyRef = ref(database, `lobbies/${session.lobbyId}`);
   const snapshot = await get(lobbyRef);
   if (!snapshot.exists()) throw new Error('This lobby has closed.');
-  const players = Object.values(snapshot.val().players || {});
-  if (players.length < 2) throw new Error('Wait for another player to join first.');
-  if (players.some((player) => player.lobbyReady !== true)) throw new Error('Both players must ready up first.');
+  const lobby = snapshot.val();
+  const mode = validateMode(lobby.mode);
+  const caps = getModeCapacities(mode);
+  const players = Object.values(normalizeLobbyPlayers(lobby));
+  const oppCount = players.filter((p) => p.side === 'opponent').length;
+  const playerCount = players.filter((p) => p.side === 'player').length;
+
+  if (players.length < caps.total || oppCount < caps.opponent || playerCount < caps.player) {
+    throw new Error(`Need ${caps.opponent} Left and ${caps.player} Right for ${mode}.`);
+  }
+  if (players.some((player) => player.lobbyReady !== true)) {
+    throw new Error('All players must ready up first.');
+  }
   await set(ref(database, `lobbies/${session.lobbyId}/startRequested`), true);
 }
 
@@ -267,8 +387,10 @@ export async function scheduleLobbyStart(session) {
   if (!snapshot.exists()) throw new Error('This lobby has closed.');
 
   const lobby = snapshot.val();
+  const mode = validateMode(lobby.mode);
+  const caps = getModeCapacities(mode);
   const players = Object.values(lobby.players || {});
-  if (players.length < 2 || players.some((player) => player.ready !== true)) return false;
+  if (players.length < caps.total || players.some((player) => player.ready !== true)) return false;
   if (lobby.startAt) return true;
 
   await set(ref(database, `lobbies/${session.lobbyId}/startAt`), serverTimestamp());

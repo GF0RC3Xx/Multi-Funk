@@ -287,6 +287,15 @@
           </div>
           <p id="online-song-selection"></p>
           <div class="online-actions">
+            <label class="online-field" style="min-width:130px;text-align:left;">
+              Match Mode
+              <select id="online-mode">
+                <option value="1v1">1v1 (2P)</option>
+                <option value="1v2">1v2 (3P)</option>
+                <option value="2v1">2v1 (3P)</option>
+                <option value="2v2">2v2 (4P)</option>
+              </select>
+            </label>
             <button id="online-choose-song" type="button">Choose song / mix in Freeplay</button>
           </div>
           <div class="online-actions">
@@ -307,6 +316,7 @@
           <ul id="online-player-list" aria-label="Players in lobby"></ul>
           <div class="online-actions">
             <button id="online-ready" type="button">Ready Up (R)</button>
+            <button id="online-switch-slot" type="button">Switch Team</button>
             <button id="online-start" type="button" hidden>Start song</button>
             <button id="online-leave" type="button">Leave lobby</button>
           </div>

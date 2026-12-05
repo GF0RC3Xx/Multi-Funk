@@ -17,6 +17,9 @@
         "diffName": {
           ".validate": "newData.val() == 'easy' || newData.val() == 'normal' || newData.val() == 'hard' || newData.val() == 'erect' || newData.val() == 'nightmare'"
         },
+        "mode": {
+          ".validate": "newData.val() == '1v1' || newData.val() == '1v2' || newData.val() == '2v1' || newData.val() == '2v2'"
+        },
         "hostSide": {
           ".validate": "newData.val() == 'player' || newData.val() == 'opponent'"
         },
@@ -32,6 +35,12 @@
           "$uid": {
             ".write": "auth != null && auth.uid == $uid && root.child('lobbies').child($lobbyId).child('hostUid').exists()",
             ".validate": "!newData.exists() || (auth != null && auth.uid == $uid && newData.hasChildren(['username', 'skin', 'joinedAt']) && newData.child('username').isString() && newData.child('username').val().length > 0 && newData.child('username').val().length <= 20 && newData.child('joinedAt').isNumber() && (newData.child('skin').val() == 'boyfriend' || newData.child('skin').val() == 'bf26' || newData.child('skin').val() == 'bf-christmas' || newData.child('skin').val() == 'bf-car' || newData.child('skin').val() == 'bf-pixel' || newData.child('skin').val() == 'bfmii' || newData.child('skin').val() == 'boxing_bf'))",
+            "side": {
+              ".validate": "newData.val() == 'player' || newData.val() == 'opponent'"
+            },
+            "slot": {
+              ".validate": "newData.isNumber() && (newData.val() == 0 || newData.val() == 1)"
+            },
             "ready": {
               ".validate": "newData.isBoolean()"
             },

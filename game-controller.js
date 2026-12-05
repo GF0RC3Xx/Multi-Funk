@@ -766,13 +766,15 @@ export async function init() {
   });
   let activePlayerId = 'boyfriend';
   let girlfriend = null;
+  let boyfriendPartner = null;
   let opponentChar = null;
+  let opponentPartner = null;
   let activeOpponentId = 'dad';
   let gfActsAsOpponent = false;
   let activeSongMeta = SONG_CATALOG[0];
   const boyfriendSkinKeys = ['boyfriend', 'bf26', 'bf-christmas', 'bf-car', 'bf-pixel', 'bfmii', 'boxing_bf'];
 
-  async function setStageCast(bfKey, gfKey, oppKey, hideSeparateOpponent = false) {
+  async function setStageCast(bfKey, gfKey, oppKey, hideSeparateOpponent = false, bfPartnerKey = null, oppPartnerKey = null) {
     const isBlazinBrawl = Boolean(activeSongMeta?.blazin);
     const stageCharacters = loadedStages.get(activeStageId)?.characters || {};
     const stageBfPos = stageCharacters.bf?.position;
@@ -790,10 +792,12 @@ export async function init() {
 
     gfActsAsOpponent = hideSeparateOpponent;
 
-    const [pEntry, gfEntry, oppEntry] = await Promise.all([
+    const [pEntry, p2Entry, gfEntry, oppEntry, opp2Entry] = await Promise.all([
       ensureCharacterLoaded(bfKey),
+      bfPartnerKey ? ensureCharacterLoaded(bfPartnerKey) : Promise.resolve(null),
       ensureCharacterLoaded(gfKey),
       hideSeparateOpponent ? Promise.resolve(null) : ensureCharacterLoaded(oppKey),
+      (!hideSeparateOpponent && oppPartnerKey) ? ensureCharacterLoaded(oppPartnerKey) : Promise.resolve(null),
     ]);
 
     if (pEntry) {
@@ -862,6 +866,47 @@ export async function init() {
       });
       activeOpponentId = oppKey;
     }
+
+    if (p2Entry && !isBlazinBrawl) {
+      const cfg2 = p2Entry.cfg || CHARACTER_REGISTRY[bfPartnerKey] || {};
+      const basePPos = Array.isArray(stageBfPos) ? stageBfPos : (cfg2.stagePosOverride || bfStagePos);
+      const p2Pos = [basePPos[0] + 155, basePPos[1] - 25];
+      boyfriendPartner = new FNFCharacter(p2Entry.json, p2Entry.atlas, p2Pos, {
+        isPlayer: true,
+        swapLeftRight: bfPartnerKey === 'pico' || bfPartnerKey === 'pico-playable',
+        pixelArt: p2Entry.pixel,
+        useRawStagePos: !Array.isArray(stageBfPos) && Boolean(cfg2.stagePosOverride),
+        forceFlipX: cfg2.forceFlipX !== undefined ? cfg2.forceFlipX : null,
+        anchorBottomCenter: Boolean(cfg2.anchorBottomCenter),
+        groundY: cfg2.groundY ?? null,
+        fallbackAnims: cfg2.defaultJson?.animations || null,
+        animationRenderer: p2Entry.animationRenderer || null,
+      });
+    } else {
+      boyfriendPartner = null;
+    }
+
+    if (opp2Entry && !hideSeparateOpponent && !isBlazinBrawl) {
+      const cfgO2 = opp2Entry.cfg || CHARACTER_REGISTRY[oppPartnerKey] || {};
+      const opp2IsBf = boyfriendSkinKeys.includes(oppPartnerKey);
+      const baseOPos = Array.isArray(stageOppPos)
+        ? stageOppPos
+        : (opp2IsBf ? oppStagePos : (cfgO2.stagePosOverride || oppStagePos));
+      const o2Pos = [baseOPos[0] - 155, baseOPos[1] - 25];
+      opponentPartner = new FNFCharacter(opp2Entry.json, opp2Entry.atlas, o2Pos, {
+        isPlayer: false,
+        swapLeftRight: false,
+        pixelArt: opp2Entry.pixel,
+        useRawStagePos: !Array.isArray(stageOppPos) && !opp2IsBf && Boolean(cfgO2.stagePosOverride),
+        forceFlipX: cfgO2.forceFlipX !== undefined ? cfgO2.forceFlipX : null,
+        anchorBottomCenter: Boolean(cfgO2.anchorBottomCenter),
+        groundY: opp2IsBf ? null : (cfgO2.groundY ?? null),
+        fallbackAnims: cfgO2.defaultJson?.animations || null,
+        animationRenderer: opp2Entry.animationRenderer || null,
+      });
+    } else {
+      opponentPartner = null;
+    }
   }
 
   await setStageCast('boyfriend', 'gf', prefs.opponentId === 'auto' ? 'dad' : prefs.opponentId, false);
@@ -888,6 +933,7 @@ export async function init() {
   const onlineActiveLobby = document.getElementById('online-active-lobby');
   const onlineUsername = document.getElementById('online-username');
   const onlineSkin = document.getElementById('online-skin');
+  const onlineModeSelect = document.getElementById('online-mode');
   const onlineSongSelection = document.getElementById('online-song-selection');
   const onlineChooseSongButton = document.getElementById('online-choose-song');
   const onlineLobbyCodeInput = document.getElementById('online-lobby-code-input');
@@ -900,14 +946,14 @@ export async function init() {
   const onlineLeaveButton = document.getElementById('online-leave');
   const onlineStartButton = document.getElementById('online-start');
   const onlineReadyButton = document.getElementById('online-ready');
+  const onlineSwitchSlotButton = document.getElementById('online-switch-slot');
   const onlineProfileStorageKey = 'multifunk_online_profile';
   let onlineSession = null;
   let onlineLobbyData = null;
   let onlineStageSyncKey = '';
   let onlineLobbyBeatTimer = 0;
   let onlineLobbyUnsubscribe = null;
-  let onlineNotesUnsubscribe = null;
-  let onlineNotesPeerUid = null;
+  const onlineNotesUnsubscribers = new Map();
   let onlineModulePromise = null;
   let onlineStartHandled = false;
   let onlineSchedulePending = false;
@@ -982,24 +1028,45 @@ export async function init() {
     boxing_bf: 'BF (Boxing)',
   };
 
+  function getNormalizedOnlinePlayers(lobby) {
+    if (!lobby?.players) return [];
+    const hostSide = lobby.hostSide === 'opponent' ? 'opponent' : 'player';
+    const entries = Object.entries(lobby.players).sort(
+      ([, a], [, b]) => (Number(a?.joinedAt) || 0) - (Number(b?.joinedAt) || 0),
+    );
+    const counts = { opponent: 0, player: 0 };
+    return entries.map(([uid, raw]) => {
+      const side = raw?.side === 'opponent' || raw?.side === 'player'
+        ? raw.side
+        : (uid === lobby.hostUid ? hostSide : (hostSide === 'player' ? 'opponent' : 'player'));
+      const slot = Number.isInteger(raw?.slot) ? Math.min(1, Math.max(0, raw.slot)) : counts[side];
+      counts[side] = Math.max(counts[side], slot + 1);
+      return { ...raw, uid, side, slot };
+    });
+  }
+
   async function syncOnlineStagePreview(force = false) {
     const songId = onlineLobbyData?.songId || onlineSelectedSongId;
     const songMeta = SONG_CATALOG.find((s) => s.id === songId) || SONG_CATALOG[0];
     const stageId = songMeta.stage || 'stage';
-    const players = Object.entries(onlineLobbyData?.players || {});
-    let leftSkin = songMeta.opp || 'dad';
-    let rightSkin = getOnlineSkin({ skin: onlineSkin.value });
+    const norm = getNormalizedOnlinePlayers(onlineLobbyData);
+    let left0 = songMeta.opp || 'dad';
+    let left1 = null;
+    let right0 = getOnlineSkin({ skin: onlineSkin.value });
+    let right1 = null;
 
     if (onlineSession && onlineLobbyData) {
-      const localEntry = players.find(([uid]) => uid === onlineSession.uid)?.[1] || null;
-      const peerEntry = players.find(([uid]) => uid !== onlineSession.uid)?.[1] || null;
-      const playerSideObj = onlineSession.side === 'player' ? localEntry : peerEntry;
-      const oppSideObj = onlineSession.side === 'opponent' ? localEntry : peerEntry;
-      rightSkin = playerSideObj ? getOnlineSkin(playerSideObj) : 'boyfriend';
-      leftSkin = oppSideObj ? getOnlineSkin(oppSideObj) : (songMeta.opp || 'dad');
+      const l0 = norm.find((p) => p.side === 'opponent' && p.slot === 0);
+      const l1 = norm.find((p) => p.side === 'opponent' && p.slot === 1);
+      const r0 = norm.find((p) => p.side === 'player' && p.slot === 0);
+      const r1 = norm.find((p) => p.side === 'player' && p.slot === 1);
+      left0 = l0 ? getOnlineSkin(l0) : (songMeta.opp || 'dad');
+      left1 = l1 ? getOnlineSkin(l1) : null;
+      right0 = r0 ? getOnlineSkin(r0) : 'boyfriend';
+      right1 = r1 ? getOnlineSkin(r1) : null;
     }
 
-    const syncKey = `${stageId}|${songMeta.gf || 'gf'}|${leftSkin}|${rightSkin}|${players.length}`;
+    const syncKey = `${stageId}|${songMeta.gf || 'gf'}|${left0}|${left1 || ''}|${right0}|${right1 || ''}|${norm.length}`;
     if (!force && syncKey === onlineStageSyncKey) return;
     onlineStageSyncKey = syncKey;
 
@@ -1007,8 +1074,22 @@ export async function init() {
     await loadStageBundle(stageId);
     const stg = loadedStages.get(stageId);
     camera.setVerticalBounds(stg?.cameraBounds || null);
-    await setStageCast(rightSkin, songMeta.gf || 'gf', leftSkin, false);
+    await setStageCast(right0, songMeta.gf || 'gf', left0, false, right1, left1);
     camera.reset(120, 130, stg?.defaultZoom || stageData.defaultZoom || 0.9);
+  }
+
+  async function switchOnlineTeam() {
+    if (!onlineSession || !onlineLobbyData) return;
+    onlineSwitchSlotButton.disabled = true;
+    try {
+      const { switchLobbyTeamSlot } = await getOnlineModule();
+      const next = await switchLobbyTeamSlot(onlineSession);
+      setOnlineStatus(`Switched to ${next.side === 'opponent' ? 'Left' : 'Right'} Slot ${next.slot + 1}.`);
+    } catch (error) {
+      setOnlineStatus(error.message);
+    } finally {
+      onlineSwitchSlotButton.disabled = false;
+    }
   }
 
   async function toggleOnlineReady() {
@@ -1065,21 +1146,28 @@ export async function init() {
     onlineLobbyData = lobby;
     syncOnlineStagePreview();
     onlinePlayerList.replaceChildren();
-    const players = Object.values(lobby.players || {});
+    const mode = lobby.mode || '1v1';
+    const expectedTotal = mode === '2v2' ? 4 : (mode === '1v2' || mode === '2v1') ? 3 : 2;
+    const players = getNormalizedOnlinePlayers(lobby);
+    const me = onlineSession ? players.find((p) => p.uid === onlineSession.uid) : null;
+    if (me && onlineSession) {
+      onlineSession.side = me.side;
+      onlineSession.slot = me.slot;
+    }
     const readyCount = players.filter((player) => player.ready === true).length;
     document.getElementById('online-player-count').textContent =
-      `${players.length} player${players.length === 1 ? '' : 's'} in lobby`;
-    onlineStartButton.disabled = players.length < 2 || Boolean(lobby.startRequested);
+      `${mode.toUpperCase()}  •  ${players.length}/${expectedTotal} players`;
+    onlineStartButton.disabled = players.length < expectedTotal || Boolean(lobby.startRequested);
     onlineStartButton.textContent = lobby.startRequested
       ? 'Preparing song…'
-      : players.length < 2
-        ? 'Waiting for player…'
+      : players.length < expectedTotal
+        ? `Waiting (${players.length}/${expectedTotal})…`
         : 'Start song';
 
     if (fpReturnMode === 'online' && gameState === 'loading' && lobby.startRequested) {
       loadState.stepText = lobby.startAt
         ? 'START TIME SYNCED...'
-        : `WAITING FOR BOTH PLAYERS... (${readyCount}/2 READY)`;
+        : `WAITING FOR PLAYERS... (${readyCount}/${expectedTotal} READY)`;
     }
 
     for (const player of players) {
@@ -1110,10 +1198,9 @@ export async function init() {
             if (!lobby) {
               const wasInOnlineMatch = fpReturnMode === 'online' && gameState !== 'online';
               if (onlineLobbyUnsubscribe) onlineLobbyUnsubscribe();
-              if (onlineNotesUnsubscribe) onlineNotesUnsubscribe();
+              for (const unsub of onlineNotesUnsubscribers.values()) unsub();
+              onlineNotesUnsubscribers.clear();
               onlineLobbyUnsubscribe = null;
-              onlineNotesUnsubscribe = null;
-              onlineNotesPeerUid = null;
               onlineSession = null;
               onlineStartHandled = false;
               if (wasInOnlineMatch) {
@@ -1130,34 +1217,49 @@ export async function init() {
               return;
             }
             renderOnlinePlayers(lobby);
-            const playerUids = Object.keys(lobby.players || {});
-            const peerUid = playerUids.find((uid) => uid !== session.uid) || null;
-            if (!peerUid && fpReturnMode === 'online' && (gameState === 'playing' || gameState === 'paused' || gameState === 'loading' || gameState === 'countdown')) {
-              returnFromGameplay(true, 'Other player left the match. Returned to Online menu.');
+            const normPlayers = getNormalizedOnlinePlayers(lobby);
+            const activePeerUids = new Set(
+              normPlayers.filter((p) => p.uid !== session.uid).map((p) => p.uid),
+            );
+            const oppSideCount = normPlayers.filter((p) => p.side === 'opponent').length;
+            const playerSideCount = normPlayers.filter((p) => p.side === 'player').length;
+
+            if ((oppSideCount === 0 || playerSideCount === 0) && fpReturnMode === 'online' && (gameState === 'playing' || gameState === 'paused' || gameState === 'loading' || gameState === 'countdown')) {
+              returnFromGameplay(true, 'Opposing team left the match. Returned to Online menu.');
               return;
             }
-            if (peerUid !== onlineNotesPeerUid) {
-              if (onlineNotesUnsubscribe) onlineNotesUnsubscribe();
-              onlineNotesUnsubscribe = null;
-              onlineNotesPeerUid = peerUid;
-              if (peerUid) {
-                onlineNotesUnsubscribe = watchLobbyNotes(
+
+            for (const [uid, unsub] of onlineNotesUnsubscribers.entries()) {
+              if (!activePeerUids.has(uid)) {
+                unsub();
+                onlineNotesUnsubscribers.delete(uid);
+              }
+            }
+            for (const peerUid of activePeerUids) {
+              if (!onlineNotesUnsubscribers.has(peerUid)) {
+                const unsub = watchLobbyNotes(
                   session.lobbyId,
                   peerUid,
-                  handleRemoteLobbyNote,
+                  (ev) => handleRemoteLobbyNote(ev, peerUid),
                   (error) => setOnlineStatus(`Note connection error: ${error.message}`),
                 );
+                onlineNotesUnsubscribers.set(peerUid, unsub);
               }
             }
 
             if (lobby.startRequested && !onlineStartHandled) {
               onlineStartHandled = true;
               onlinePanel.hidden = true;
-              const localSkin = getOnlineSkin(lobby.players?.[session.uid]);
-              const peerSkin = getOnlineSkin(peerUid ? lobby.players?.[peerUid] : null);
-              const onlineSkins = session.side === 'player'
-                ? { player: localSkin, opponent: peerSkin }
-                : { player: peerSkin, opponent: localSkin };
+              const p0 = normPlayers.find((p) => p.side === 'player' && p.slot === 0);
+              const p1 = normPlayers.find((p) => p.side === 'player' && p.slot === 1);
+              const o0 = normPlayers.find((p) => p.side === 'opponent' && p.slot === 0);
+              const o1 = normPlayers.find((p) => p.side === 'opponent' && p.slot === 1);
+              const onlineSkins = {
+                player: getOnlineSkin(p0),
+                playerPartner: p1 ? getOnlineSkin(p1) : null,
+                opponent: getOnlineSkin(o0),
+                opponentPartner: o1 ? getOnlineSkin(o1) : null,
+              };
               startSong({
                 songId: lobby.songId,
                 diffName: lobby.diffName || 'hard',
@@ -1184,7 +1286,7 @@ export async function init() {
               session.isHost &&
               lobby.startRequested &&
               !lobby.startAt &&
-              players.length === 2 &&
+              players.length >= 2 &&
               players.every((player) => player.ready === true) &&
               !onlineSchedulePending
             ) {
@@ -1222,9 +1324,8 @@ export async function init() {
 
   function beginOnlineSession(session) {
     if (onlineLobbyUnsubscribe) onlineLobbyUnsubscribe();
-    if (onlineNotesUnsubscribe) onlineNotesUnsubscribe();
-    onlineNotesUnsubscribe = null;
-    onlineNotesPeerUid = null;
+    for (const unsub of onlineNotesUnsubscribers.values()) unsub();
+    onlineNotesUnsubscribers.clear();
     onlineSession = session;
     onlineStartHandled = false;
     onlineSchedulePending = false;
@@ -1275,7 +1376,7 @@ export async function init() {
           const item = document.createElement('li');
           const label = document.createElement('span');
           label.textContent =
-            `${getOnlineSongLabel(lobby.songId, lobby.diffName)} — ${lobby.lobbyId} — ${lobby.playerCount} player${lobby.playerCount === 1 ? '' : 's'}`;
+            `[${(lobby.mode || '1v1').toUpperCase()}] ${getOnlineSongLabel(lobby.songId, lobby.diffName)} — ${lobby.lobbyId} — ${lobby.playerCount}/${lobby.maxPlayers || 2}`;
           const joinButton = document.createElement('button');
           joinButton.type = 'button';
           joinButton.textContent = 'Join';
@@ -1304,6 +1405,7 @@ export async function init() {
         onlineSkin.value,
         onlineSelectedSongId,
         onlineSelectedDiff,
+        onlineModeSelect.value,
       );
       beginOnlineSession(session);
     } catch (error) {
@@ -1338,10 +1440,8 @@ export async function init() {
       const { leaveLobby } = await getOnlineModule();
       await leaveLobby(onlineSession);
       if (onlineLobbyUnsubscribe) onlineLobbyUnsubscribe();
-      if (onlineNotesUnsubscribe) onlineNotesUnsubscribe();
-      onlineLobbyUnsubscribe = null;
-      onlineNotesUnsubscribe = null;
-      onlineNotesPeerUid = null;
+      for (const unsub of onlineNotesUnsubscribers.values()) unsub();
+      onlineNotesUnsubscribers.clear();
       onlineSession = null;
       onlineStartHandled = false;
       showOnlineBrowse();
@@ -1364,6 +1464,7 @@ export async function init() {
   onlineLeaveButton.addEventListener('click', leaveOnlineLobby);
   onlineStartButton.addEventListener('click', startOnlineSong);
   onlineReadyButton.addEventListener('click', toggleOnlineReady);
+  onlineSwitchSlotButton.addEventListener('click', switchOnlineTeam);
   document.getElementById('online-back').addEventListener('click', () => enterMainMenu());
   onlineLobbyCodeInput.addEventListener('input', () => {
     onlineLobbyCodeInput.value = onlineLobbyCodeInput.value.toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g, '');
@@ -2013,29 +2114,45 @@ export async function init() {
     }
   }
 
-  function handleRemoteLobbyNote(event) {
+  function getCharacterForSideAndSlot(side, slot = 0) {
+    if (side === 'player') {
+      return (slot === 1 && boyfriendPartner) ? boyfriendPartner : boyfriend;
+    }
+    if (gfActsAsOpponent) return girlfriend;
+    return (slot === 1 && opponentPartner) ? opponentPartner : opponentChar;
+  }
+
+  function handleRemoteLobbyNote(event, peerUid) {
     if (gameState !== 'playing' && gameState !== 'countdown') return;
     if (!activeChart || !onlineSession || !event) return;
+
+    const norm = getNormalizedOnlinePlayers(onlineLobbyData);
+    const sender = norm.find((p) => p.uid === peerUid);
+    const senderSide = sender?.side || (onlineSession.side === 'player' ? 'opponent' : 'player');
+    const senderSlot = sender?.slot || 0;
 
     const noteIndex = Number(event.noteIndex);
     const note = activeChart.notes[noteIndex];
     if (
       !Number.isInteger(noteIndex) ||
       !note ||
-      note.side === onlineSession.side ||
-      note.dir !== Number(event.dir) ||
-      note.hit
+      note.side !== senderSide ||
+      note.dir !== Number(event.dir)
     ) return;
 
-    note.hit = true;
-    note.missed = false;
-    note.oppTriggered = true;
-    if (note.sustain > 0.05) note.holding = true;
-    const strums = getStrumsForSide(note.side);
-    const singer = getSingerForSide(note.side);
+    const strums = getStrumsForSide(senderSide);
+    const singer = getCharacterForSideAndSlot(senderSide, senderSlot);
     strums.setState(note.dir, 'confirm', Math.max(0.11, note.sustain));
     if (singer) singer.playAnim(dirToSingAnim[note.dir], true, false);
-    triggerBlazinBrawlAnimations(note, note.side);
+
+    // Only mark the note as consumed if it belongs to the opposing team
+    if (senderSide !== onlineSession.side && !note.hit) {
+      note.hit = true;
+      note.missed = false;
+      note.oppTriggered = true;
+      if (note.sustain > 0.05) note.holding = true;
+      triggerBlazinBrawlAnimations(note, note.side);
+    }
   }
 
   function launchPreparedAudio(pkg) {
@@ -2141,7 +2258,7 @@ export async function init() {
       loadState.progress = 0.35;
       loadState.stepText = 'LOADING CHARACTERS...';
 
-      await setStageCast(targetBf, targetGf, targetOpp, hideOpp);
+      await setStageCast(targetBf, targetGf, targetOpp, hideOpp, onlineSkins?.playerPartner || null, onlineSkins?.opponentPartner || null);
       if (token !== loadState.token) return;
       loadState.progress = 0.62;
       loadState.stepText = 'LOADING CHART & AUDIO...';
@@ -2288,7 +2405,7 @@ export async function init() {
     const onlineMatch = fpReturnMode === 'online' && onlineSession;
     const localSide = onlineMatch ? getLocalSide() : 'player';
     const localStrums = getStrumsForSide(localSide);
-    const localSinger = getSingerForSide(localSide);
+    const localSinger = onlineMatch ? getCharacterForSideAndSlot(localSide, onlineSession.slot || 0) : getSingerForSide(localSide);
 
     for (let i = noteScanStart; i < notes.length; i++) {
       const n = notes[i];
@@ -3181,7 +3298,9 @@ export async function init() {
     ctx.save();
     ctx.translate(-camera.scrollX, -camera.scrollY);
     if (girlfriend) girlfriend.draw(ctx);
+    if (opponentPartner) opponentPartner.draw(ctx);
     if (opponentChar) opponentChar.draw(ctx);
+    if (boyfriendPartner) boyfriendPartner.draw(ctx);
     boyfriend.draw(ctx);
     ctx.restore();
 
@@ -3517,11 +3636,15 @@ export async function init() {
       onlineLobbyBeatTimer -= 0.5;
       if (girlfriend) girlfriend.dance(false);
       if (boyfriend) boyfriend.dance(false);
+      if (boyfriendPartner) boyfriendPartner.dance(false);
       if (opponentChar) opponentChar.dance(false);
+      if (opponentPartner) opponentPartner.dance(false);
     }
     if (girlfriend) girlfriend.update(dt, false);
     if (boyfriend) boyfriend.update(dt, false);
+    if (boyfriendPartner) boyfriendPartner.update(dt, false);
     if (opponentChar) opponentChar.update(dt, false);
+    if (opponentPartner) opponentPartner.update(dt, false);
 
     renderWorld(dt);
 
@@ -3531,14 +3654,21 @@ export async function init() {
       return;
     }
 
-    const entries = Object.entries(onlineLobbyData.players || {});
-    const localEntry = entries.find(([uid]) => uid === onlineSession.uid)?.[1] || null;
-    const peerEntry = entries.find(([uid]) => uid !== onlineSession.uid)?.[1] || null;
-    const leftPlayer = onlineSession.side === 'opponent' ? localEntry : peerEntry;
-    const rightPlayer = onlineSession.side === 'player' ? localEntry : peerEntry;
+    const norm = getNormalizedOnlinePlayers(onlineLobbyData);
+    const mode = onlineLobbyData.mode || '1v1';
+    const left0 = norm.find((p) => p.side === 'opponent' && p.slot === 0) || null;
+    const left1 = norm.find((p) => p.side === 'opponent' && p.slot === 1) || null;
+    const right0 = norm.find((p) => p.side === 'player' && p.slot === 0) || null;
+    const right1 = norm.find((p) => p.side === 'player' && p.slot === 1) || null;
 
-    drawOnlinePlayerCard(leftPlayer, 'LEFT', 24, 118);
-    drawOnlinePlayerCard(rightPlayer, 'RIGHT', 336, 118);
+    drawOnlinePlayerCard(left0, 'LEFT 1', 24, 118);
+    if (mode === '2v1' || mode === '2v2') {
+      drawOnlinePlayerCard(left1, 'LEFT 2', 24, 234);
+    }
+    drawOnlinePlayerCard(right0, 'RIGHT 1', 336, 118);
+    if (mode === '1v2' || mode === '2v2') {
+      drawOnlinePlayerCard(right1, 'RIGHT 2', 336, 234);
+    }
 
     ctx.save();
     drawRoundedRect(24, 22, 470, 82, 12);
@@ -4412,6 +4542,8 @@ export async function init() {
       boyfriend.update(dt, false);
       if (opponentChar) opponentChar.update(dt, false);
       if (girlfriend) girlfriend.update(dt, false);
+      if (boyfriendPartner) boyfriendPartner.update(dt, false);
+      if (opponentPartner) opponentPartner.update(dt, false);
       opponentStrums.update(dt);
       playerStrums.update(dt);
 
@@ -4432,7 +4564,9 @@ export async function init() {
         if (girlfriend) girlfriend.dance(false);
         if (curBeat % 2 === 0) {
           boyfriend.dance(false);
+          if (boyfriendPartner) boyfriendPartner.dance(false);
           if (opponentChar) opponentChar.dance(false);
+          if (opponentPartner) opponentPartner.dance(false);
         }
         if (curBeat % 4 === 2 && !onComboMenu) {
           camera.zoom = 1.12;
@@ -4502,7 +4636,9 @@ export async function init() {
         if (girlfriend && !gfActsAsOpponent) girlfriend.dance(false);
         if (curBeat % 2 === 0) {
           boyfriend.dance(false);
+          if (boyfriendPartner) boyfriendPartner.dance(false);
           if (opponentChar) opponentChar.dance(false);
+          if (opponentPartner) opponentPartner.dance(false);
         }
       }
 
@@ -4512,7 +4648,7 @@ export async function init() {
       const onlineMatch = fpReturnMode === 'online' && onlineSession;
       const localSide = onlineMatch ? getLocalSide() : 'player';
       const localStrums = getStrumsForSide(localSide);
-      const localSinger = getSingerForSide(localSide);
+      const localSinger = onlineMatch ? getCharacterForSideAndSlot(localSide, onlineSession.slot || 0) : getSingerForSide(localSide);
 
       while (
         noteScanStart < notes.length &&
@@ -4605,6 +4741,12 @@ export async function init() {
             ? anyDirHeld
             : oppSingingNow,
         );
+      }
+      if (boyfriendPartner) {
+        boyfriendPartner.update(dt, onlineMatch && localSide === 'player' && (onlineSession.slot || 0) === 1 ? anyDirHeld : false);
+      }
+      if (opponentPartner) {
+        opponentPartner.update(dt, onlineMatch && localSide === 'opponent' && (onlineSession.slot || 0) === 1 ? anyDirHeld : false);
       }
       if (girlfriend) {
         girlfriend.update(
