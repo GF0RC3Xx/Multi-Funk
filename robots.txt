@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://multi-funk.romielmoises.workers.dev/sitemap.xml
