@@ -463,7 +463,12 @@ export async function init() {
         erect ? PATHS.phillyStreetsErectJson : PATHS.phillyStreetsJson,
       );
       if (stageDefinition) {
-        bundle.characters = stageDefinition.characters || {};
+        const rawChars = stageDefinition.characters || {};
+        const adjustedChars = JSON.parse(JSON.stringify(rawChars));
+        if (adjustedChars.bf && Array.isArray(adjustedChars.bf.position)) {
+          adjustedChars.bf.position[0] -= 155;
+        }
+        bundle.characters = adjustedChars;
         bundle.defaultZoom = Number(stageDefinition.cameraZoom) || 0.77;
         bundle.cameraBounds = stageDefinition.cameraBounds || null;
       }
@@ -514,14 +519,16 @@ export async function init() {
       }
     } else if (stageId === 'philly') {
       const stageDefinition = await loadOptionalJSON('./stages/philly/philly.json');
-      if (stageDefinition) {
-        bundle.defaultZoom = Number(stageDefinition.defaultZoom) || 1.05;
-        bundle.characters = {
-          bf: { position: stageDefinition.boyfriend, cameraOffsets: stageDefinition.camera_boyfriend },
-          gf: { position: stageDefinition.girlfriend, cameraOffsets: stageDefinition.camera_girlfriend },
-          dad: { position: stageDefinition.opponent, cameraOffsets: stageDefinition.camera_opponent },
-        };
-      }
+      bundle.defaultZoom = Number(stageDefinition?.defaultZoom) || 1.02;
+      const bfPos = Array.isArray(stageDefinition?.boyfriend) ? [...stageDefinition.boyfriend] : [770, 100];
+      const gfPos = Array.isArray(stageDefinition?.girlfriend) ? [...stageDefinition.girlfriend] : [400, 130];
+      const dadPos = Array.isArray(stageDefinition?.opponent) ? [...stageDefinition.opponent] : [100, 100];
+      dadPos[1] = Math.max(dadPos[1], 165);
+      bundle.characters = {
+        bf: { position: bfPos, cameraOffsets: stageDefinition?.camera_boyfriend || [-60, -20] },
+        gf: { position: gfPos, cameraOffsets: stageDefinition?.camera_girlfriend || [0, 0] },
+        dad: { position: dadPos, cameraOffsets: stageDefinition?.camera_opponent || [80, -30] },
+      };
 
       const [sky, city, win, behind, street] = await Promise.all([
         loadOptionalImage('./stages/philly/sky.png'),
@@ -581,6 +588,15 @@ export async function init() {
         ]);
       }
     } else if (stageId === 'school' || stageId === 'schoolEvil') {
+      bundle.defaultZoom = 1.05;
+      bundle.characters = {
+        bf: { position: [970, 320], cameraOffsets: [-120, -70] },
+        gf: { position: [580, 190], cameraOffsets: [0, 0] },
+        dad: {
+          position: stageId === 'schoolEvil' ? [220, 295] : [220, 220],
+          cameraOffsets: stageId === 'schoolEvil' ? [130, -20] : [140, 35],
+        },
+      };
       const evilSchool = stageId === 'schoolEvil'
         ? await loadOptionalImage('./stages/schoolEvil/evilSchool.png')
         : null;
@@ -644,8 +660,8 @@ export async function init() {
           { img: bg, x: -450, y: -100, sx: 2.0 },
           { img: layer4, x: 23, y: 150, sx: 2.0 },
           { img: layer5, x: -458, y: 254, sx: 2.4 },
-          { img: platform, x: 245, y: 790, sx: 1.0 },
-          { img: platform, x: 1485, y: 790, sx: 1.0 },
+          { img: platform, x: 215, y: 695, sx: 1.0 },
+          { img: platform, x: 1365, y: 695, sx: 1.0 },
           { img: split8, x: 0, y: -500, sx: 2.4 },
         ], 3400, 1800);
       }
@@ -865,10 +881,11 @@ export async function init() {
     if (pEntry) {
       const cfg = pEntry.cfg || CHARACTER_REGISTRY[bfKey] || {};
       const pPos = isBlazinBrawl
-        ? [1740, 1260]
+        ? [1585, 1260]
         : (Array.isArray(stageBfPos) ? stageBfPos : (cfg.stagePosOverride || bfStagePos));
       const isPicoFallback = bfKey === 'pico-playable' && Boolean(pEntry.atlas?.usedFallback);
-      const resolvedFlipX = cfg.forceFlipX !== undefined ? cfg.forceFlipX : null;
+      const needsPicoMirror = (bfKey === 'pico-playable' && isPicoFallback) || bfKey === 'pico';
+      const resolvedFlipX = cfg.forceFlipX !== undefined ? cfg.forceFlipX : (needsPicoMirror ? true : null);
       const resolvedSwapLR = bfKey === 'pico-playable'
         ? isPicoFallback
         : (bfKey === 'pico' || skySkinKeys.includes(bfKey));
@@ -913,7 +930,7 @@ export async function init() {
       const cfg = oppEntry.cfg || CHARACTER_REGISTRY[oppKey] || {};
       const opponentIsBoyfriendSkin = boyfriendSkinKeys.includes(oppKey);
       const oPos = isBlazinBrawl
-        ? [1220, 1260]
+        ? [1335, 1260]
         : (Array.isArray(stageOppPos)
           ? stageOppPos
           : (opponentIsBoyfriendSkin ? oppStagePos : (cfg.stagePosOverride || oppStagePos)));
@@ -1635,9 +1652,25 @@ export async function init() {
     return fpPlayableChar === 'bf' ? FP_CATEGORIES : FP_CATEGORIES.slice(0, -1);
   }
 
+  function songSupportsErectForChar(item, playableChar = fpPlayableChar) {
+    if (!item || !item.hasErect) return false;
+    if (item.week === 8 && playableChar === 'bf') return false;
+    if (playableChar === 'pico') {
+      if (item.hasPicoErect !== undefined) return Boolean(item.hasPicoErect);
+      return item.week === 8 || Boolean(item.picoErect);
+    }
+    return true;
+  }
+
+  function getAllowedFreeplayDiffs(item, playableChar = fpPlayableChar) {
+    return songSupportsErectForChar(item, playableChar)
+      ? FREEPLAY_DIFFS
+      : ['easy', 'normal', 'hard'];
+  }
+
   function getEffectiveFreeplayDiff(item, diff, playableChar = fpPlayableChar) {
     if (diff !== 'erect' && diff !== 'nightmare') return diff;
-    if (!item.hasErect || (item.week === 8 && playableChar === 'bf')) return 'hard';
+    if (!songSupportsErectForChar(item, playableChar)) return 'hard';
     return diff;
   }
 
@@ -1666,7 +1699,7 @@ export async function init() {
       if (fpPlayableChar === 'bf' && i.week === 8 && !i.bfMix) return false;
       if (cat === 'VOL 1') return i.album === 'FNF OST VOL 1';
       if (cat === 'VOL 2') return i.album === 'FNF OST VOL 2';
-      if (cat === 'ERECT') return i.hasErect && !(fpPlayableChar === 'bf' && i.week === 8);
+      if (cat === 'ERECT') return songSupportsErectForChar(i, fpPlayableChar);
       if (cat === 'BF MIXES') return fpPlayableChar === 'bf' && Boolean(i.bfMix);
       return true;
     });
@@ -1937,7 +1970,7 @@ export async function init() {
     const id = songMeta.id;
     const wantsPico = charVar === 'pico' && songMeta.hasPico;
     const isSpecialDiff = diffName === 'erect' || diffName === 'nightmare';
-    const wantsErect = isSpecialDiff && songMeta.hasErect;
+    const wantsErect = isSpecialDiff && songSupportsErectForChar(songMeta, charVar);
     const useBfMix = charVar === 'bf' && songMeta.bfMix && !wantsErect;
     const effectiveDiff = isSpecialDiff && !wantsErect ? 'hard' : diffName;
     const chartNames = [...new Set([songMeta.chartName || id, id])];
@@ -2670,10 +2703,10 @@ export async function init() {
         fpSelected = (fpSelected + 1) % list.length;
         updateFreeplayPreview();
       } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
-        fpDiffIdx = (fpDiffIdx - 1 + FREEPLAY_DIFFS.length) % FREEPLAY_DIFFS.length;
+        const _aDiffsL = getAllowedFreeplayDiffs(getFilteredFreeplayItems()[fpSelected]); const _curL = Math.max(0, _aDiffsL.indexOf(getEffectiveFreeplayDiff(getFilteredFreeplayItems()[fpSelected], FREEPLAY_DIFFS[fpDiffIdx]))); fpDiffIdx = FREEPLAY_DIFFS.indexOf(_aDiffsL[(_curL - 1 + _aDiffsL.length) % _aDiffsL.length]);
         updateFreeplayPreview();
       } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
-        fpDiffIdx = (fpDiffIdx + 1) % FREEPLAY_DIFFS.length;
+        const _aDiffsR = getAllowedFreeplayDiffs(getFilteredFreeplayItems()[fpSelected]); const _curR = Math.max(0, _aDiffsR.indexOf(getEffectiveFreeplayDiff(getFilteredFreeplayItems()[fpSelected], FREEPLAY_DIFFS[fpDiffIdx]))); fpDiffIdx = FREEPLAY_DIFFS.indexOf(_aDiffsR[(_curR + 1) % _aDiffsR.length]);
         updateFreeplayPreview();
       } else if (e.code === 'KeyQ' || e.code === 'KeyE') {
         const step = e.code === 'KeyE' ? 1 : -1;
@@ -3075,10 +3108,10 @@ export async function init() {
             fpSelectedFloat = fpSelected;
             updateFreeplayPreview();
           } else if (box.action === 'diffLeft') {
-            fpDiffIdx = (fpDiffIdx - 1 + FREEPLAY_DIFFS.length) % FREEPLAY_DIFFS.length;
+            const _aDiffsL = getAllowedFreeplayDiffs(getFilteredFreeplayItems()[fpSelected]); const _curL = Math.max(0, _aDiffsL.indexOf(getEffectiveFreeplayDiff(getFilteredFreeplayItems()[fpSelected], FREEPLAY_DIFFS[fpDiffIdx]))); fpDiffIdx = FREEPLAY_DIFFS.indexOf(_aDiffsL[(_curL - 1 + _aDiffsL.length) % _aDiffsL.length]);
             updateFreeplayPreview();
           } else if (box.action === 'diffRight') {
-            fpDiffIdx = (fpDiffIdx + 1) % FREEPLAY_DIFFS.length;
+            const _aDiffsR = getAllowedFreeplayDiffs(getFilteredFreeplayItems()[fpSelected]); const _curR = Math.max(0, _aDiffsR.indexOf(getEffectiveFreeplayDiff(getFilteredFreeplayItems()[fpSelected], FREEPLAY_DIFFS[fpDiffIdx]))); fpDiffIdx = FREEPLAY_DIFFS.indexOf(_aDiffsR[(_curR + 1) % _aDiffsR.length]);
             updateFreeplayPreview();
           } else if (box.action === 'cat') {
             fpCategoryIdx = box.index;
@@ -4036,7 +4069,7 @@ export async function init() {
       drawShadowText(curDiff.toUpperCase(), diffX, diffY + 12, diffColors[curDiff] || '#FFFFFF', 3);
     }
 
-    FREEPLAY_DIFFS.forEach((dName, idx) => {
+    getAllowedFreeplayDiffs(curItem).forEach((dName, idx) => {
       const isActive = dName === curDiff;
       const isErectDot = dName === 'erect' || dName === 'nightmare';
       ctx.beginPath();
