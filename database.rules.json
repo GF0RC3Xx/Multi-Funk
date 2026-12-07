@@ -1,4 +1,4 @@
-﻿{
+{
   "rules": {
     ".read": "auth != null",
     "lobbies": {
@@ -17,7 +17,7 @@
         },
         "diffName": {
           ".write": "auth != null && auth.uid == root.child('lobbies').child($lobbyId).child('hostUid').val()",
-          ".validate": "newData.val() == 'easy' || newData.val() == 'normal' || newData.val() == 'hard' || newData.val() == 'erect' || newData.val() == 'nightmare'"
+          ".validate": "newData.val() == 'easy' || newData.val() == 'normal' || newData.val() == 'hard' || newData.val() == 'erect' || newData.val() == 'nightmare' || newData.val() == 'hell'"
         },
         "mode": {
           ".validate": "newData.val() == '1v1' || newData.val() == '1v2' || newData.val() == '2v1' || newData.val() == '2v2'"

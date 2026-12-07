@@ -98,6 +98,8 @@ export const PATHS = {
   diffErect: './assets/freeplay/difficulties/freeplayerect.png',
   diffNightmareImg: './assets/freeplay/difficulties/freeplaynightmare.png',
   diffNightmareXml: './assets/freeplay/difficulties/freeplaynightmare.xml',
+  diffHellImg: './assets/freeplay/difficulties/hell/hell-spritesheet.png',
+  diffHellXml: './assets/freeplay/difficulties/hell/hell-spritesheet.xml',
   diffFlameImg: './assets/freeplay/difficulties/freeplayFlame.png',
   diffFlameXml: './assets/freeplay/difficulties/freeplayFlame.xml',
   albumVol1: './assets/freeplay/albums/volume1.png',

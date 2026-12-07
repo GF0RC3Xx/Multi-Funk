@@ -53,6 +53,8 @@ const DEFAULT_PREFS = {
   downscroll: true,
   showOpponentNotes: true,
   ghostTapping: true,
+  botplay: false,
+  botplayKey: 'F5',
   opponentId: 'auto',
   noteOffset: 0,
   comboOffset: [0, 0, 0, 0],
@@ -82,6 +84,8 @@ export function loadPrefs() {
       downscroll: layout === 'vslice' ? true : Boolean(saved.downscroll),
       showOpponentNotes: saved.showOpponentNotes !== undefined ? Boolean(saved.showOpponentNotes) : true,
       ghostTapping: saved.ghostTapping !== undefined ? Boolean(saved.ghostTapping) : true,
+      botplay: Boolean(saved.botplay),
+      botplayKey: typeof saved.botplayKey === 'string' && /^(Digit[0-9]|Numpad[0-9]|F([1-9]|1[0-2]))$/.test(saved.botplayKey) ? saved.botplayKey : 'F5',
       opponentId: validOpps.includes(saved.opponentId) ? saved.opponentId : 'auto',
       noteOffset: typeof saved.noteOffset === 'number' ? Math.max(-500, Math.min(500, saved.noteOffset)) : 0,
       comboOffset: Array.isArray(saved.comboOffset) && saved.comboOffset.length === 4
@@ -147,6 +151,7 @@ export function saveSongScore(songId, diff, score, accuracy, charTag = 'bf') {
 export function formatKeyCode(code) {
   if (code.startsWith('Key')) return code.slice(3);
   if (code.startsWith('Digit')) return code.slice(5);
+  if (code.startsWith('Numpad')) return 'NUM ' + code.slice(6);
   const map = {
     ArrowLeft: 'LEFT',
     ArrowDown: 'DOWN',

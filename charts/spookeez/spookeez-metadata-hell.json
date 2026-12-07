@@ -1,0 +1,46 @@
+{
+    "version":  "2.2.4",
+    "songName":  "Spookeez Hell",
+    "artist":  "Kawai Sprite (feat. Saruky)",
+    "charter":  "Spazkid + fabs",
+    "offsets":  {
+
+                },
+    "playData":  {
+                     "difficulties":  [
+                                          "hell"
+                                      ],
+                     "characters":  {
+                                        "player":  "bf-dark",
+                                        "girlfriend":  "gf-dark",
+                                        "opponent":  "spooky-dark",
+                                        "instrumental":  "erect",
+                                        "opponentVocals":  [
+                                                               "spooky-dark"
+                                                           ],
+                                        "playerVocals":  [
+                                                             "bf-dark"
+                                                         ]
+                                    },
+                     "stage":  "spookyMansionErect",
+                     "noteStyle":  "funkin",
+                     "ratings":  {
+                                     "hell":  13
+                                 },
+                     "album":  "volume3"
+                 },
+    "generatedBy":  "Friday Night Funkin\u0027 - v0.8.1",
+    "timeChanges":  [
+                        {
+                            "t":  0,
+                            "b":  0,
+                            "bpm":  166,
+                            "bt":  [
+                                       4,
+                                       4,
+                                       4,
+                                       4
+                                   ]
+                        }
+                    ]
+}

@@ -122,6 +122,12 @@ export async function init() {
     diffEasyImg,
     diffNormalImg,
     diffHardImg,
+    diffHellImg,
+    diffHellAtlas,
+    storyDiffEasyImg,
+    storyDiffNormalImg,
+    storyDiffHardImg,
+    storyDiffHellImg,
     diffErectImg,
     diffNightmareImg,
     diffNightmareAtlas,
@@ -197,6 +203,12 @@ export async function init() {
     loadOptionalImage(PATHS.diffEasy),
     loadOptionalImage(PATHS.diffNormal),
     loadOptionalImage(PATHS.diffHard),
+    loadOptionalImage(PATHS.diffHellImg),
+    loadOptionalSparrowAtlas(PATHS.diffHellXml, PATHS.diffHellImg),
+    loadOptionalImage('./assets/menudifficulties/easy.png'),
+    loadOptionalImage('./assets/menudifficulties/normal.png'),
+    loadOptionalImage('./assets/menudifficulties/hard.png'),
+    loadOptionalImage('./assets/menudifficulties/hell.png'),
     loadOptionalImage(PATHS.diffErect),
     loadOptionalImage(PATHS.diffNightmareImg),
     loadOptionalSparrowAtlas(PATHS.diffNightmareXml, PATHS.diffNightmareImg),
@@ -1018,6 +1030,7 @@ export async function init() {
   let optionSelection = 0;
   let optionsReturnState = 'menu';
   let rebindingDir = -1;
+  let rebindingBotplayKey = false;
   let hoverBoxes = [];
   let statusBanner = { text: '', timer: 0, color: '#FFFFFF' };
 
@@ -1065,7 +1078,7 @@ export async function init() {
   }
 
   function getOnlineSongLabel(songId, diffName) {
-    return `${getOnlineSongTitle(songId)} — ${String(diffName || 'hard').toUpperCase()}`;
+    return `${getOnlineSongTitle(songId)} - ${String(diffName || 'hard').toUpperCase()}`;
   }
 
   function updateOnlineSongSelection() {
@@ -1236,6 +1249,7 @@ export async function init() {
 
     stopAllAudio();
     onlineSongPickMode = false;
+    disableBotplayForOnline();
     gameState = 'online';
     onlinePanel.hidden = false;
     if (onlineSession && onlineLobbyData) {
@@ -1261,12 +1275,12 @@ export async function init() {
     }
     const readyCount = players.filter((player) => player.ready === true).length;
     document.getElementById('online-player-count').textContent =
-      `${mode.toUpperCase()}  •  ${players.length}/${expectedTotal} players`;
+      `${mode.toUpperCase()} - ${players.length}/${expectedTotal} players`;
     onlineStartButton.disabled = players.length < expectedTotal || Boolean(lobby.startRequested);
     onlineStartButton.textContent = lobby.startRequested
-      ? 'Preparing songâ€¦'
+      ? 'Preparing song-'
       : players.length < expectedTotal
-        ? `Waiting (${players.length}/${expectedTotal})â€¦`
+        ? `Waiting (${players.length}/${expectedTotal})-`
         : 'Start song';
 
     if (fpReturnMode === 'online' && gameState === 'loading' && lobby.startRequested) {
@@ -1291,8 +1305,8 @@ export async function init() {
         bfmii: 'BF (Mii)',
         boxing_bf: 'BF (Boxing)',
       };
-      const readyText = player.ready ? ' — Ready' : '';
-      item.textContent = `${player.username} — ${skinLabels[player.skin] || 'BF'}${readyText}`;
+      const readyText = player.ready ? ' - Ready' : '';
+      item.textContent = `${player.username} - ${skinLabels[player.skin] || 'BF'}${readyText}`;
       onlinePlayerList.appendChild(item);
     }
   }
@@ -1316,7 +1330,8 @@ export async function init() {
               if (wasInOnlineMatch) {
                 stopAllAudio();
                 countdownState.active = false;
-                gameState = 'online';
+                disableBotplayForOnline();
+    gameState = 'online';
                 onlinePanel.hidden = false;
               }
               showOnlineBrowse();
@@ -1407,7 +1422,7 @@ export async function init() {
                   const message = 'Host could not schedule the song; waiting for both players to be ready.';
                   setOnlineStatus(message);
                   if (gameState === 'loading') {
-                    loadState.stepText = 'START NOT SCHEDULED — CHECK PLAYER READY STATUS';
+                    loadState.stepText = 'START NOT SCHEDULED - CHECK PLAYER READY STATUS';
                     showStatusBanner(message, '#F9393F', 8.0);
                   }
                 })
@@ -1415,7 +1430,7 @@ export async function init() {
                   console.error('Could not schedule the online start:', error);
                   setOnlineStatus(`Could not schedule the start: ${error.message}`);
                   if (gameState === 'loading') {
-                    loadState.stepText = 'START SYNC FAILED — CHECK CONSOLE';
+                    loadState.stepText = 'START SYNC FAILED - CHECK CONSOLE';
                     showStatusBanner('Online start sync failed. Check the console for details.', '#F9393F', 8.0);
                   }
                 })
@@ -1461,7 +1476,7 @@ export async function init() {
   async function startOnlineSong() {
     if (!onlineSession || !onlineSession.isHost) return;
     onlineStartButton.disabled = true;
-    setOnlineStatus('Waiting for both players to load the songâ€¦');
+    setOnlineStatus('Waiting for both players to load the song-');
     try {
       const { requestLobbyStart } = await getOnlineModule();
       await requestLobbyStart(onlineSession);
@@ -1473,7 +1488,7 @@ export async function init() {
 
   async function refreshOnlineLobbyList() {
     onlineRefreshButton.disabled = true;
-    setOnlineStatus('Loading lobbiesâ€¦');
+    setOnlineStatus('Loading lobbies-');
     try {
       const { listLobbies } = await getOnlineModule();
       const lobbies = await listLobbies();
@@ -1487,7 +1502,7 @@ export async function init() {
           const item = document.createElement('li');
           const label = document.createElement('span');
           label.textContent =
-            `[${(lobby.mode || '1v1').toUpperCase()}] ${getOnlineSongLabel(lobby.songId, lobby.diffName)} — ${lobby.lobbyId} — ${lobby.playerCount}/${lobby.maxPlayers || 2}`;
+            `[${(lobby.mode || '1v1').toUpperCase()}] ${getOnlineSongLabel(lobby.songId, lobby.diffName)} - ${lobby.lobbyId} - ${lobby.playerCount}/${lobby.maxPlayers || 2}`;
           const joinButton = document.createElement('button');
           joinButton.type = 'button';
           joinButton.textContent = 'Join';
@@ -1507,7 +1522,7 @@ export async function init() {
   async function createOnlineLobby() {
     onlineCreateButton.disabled = true;
     saveOnlineProfile();
-    setOnlineStatus('Creating lobbyâ€¦');
+    setOnlineStatus('Creating lobby-');
     try {
       if (audioCtx.state === 'suspended') await audioCtx.resume();
       const { createLobby } = await getOnlineModule();
@@ -1529,7 +1544,7 @@ export async function init() {
   async function joinOnlineLobby(lobbyCode = onlineLobbyCodeInput.value) {
     onlineJoinButton.disabled = true;
     saveOnlineProfile();
-    setOnlineStatus('Joining lobbyâ€¦');
+    setOnlineStatus('Joining lobby-');
     try {
       if (audioCtx.state === 'suspended') await audioCtx.resume();
       const { joinLobby } = await getOnlineModule();
@@ -1546,7 +1561,7 @@ export async function init() {
     if (!onlineSession) return;
     onlineLeaveButton.disabled = true;
     leavingOnlineLobby = true;
-    setOnlineStatus('Leaving lobbyâ€¦');
+    setOnlineStatus('Leaving lobby-');
     try {
       const { leaveLobby } = await getOnlineModule();
       await leaveLobby(onlineSession);
@@ -1629,7 +1644,7 @@ export async function init() {
     { id: 'random', title: 'Random', week: 0, album: 'FNF OST VOL 1', stage: 'stage', bf: 'boyfriend', gf: 'gf', opp: 'dad', voiceOpp: 'dad', hasErect: true, hasPico: true, isRandom: true },
     ...SONG_CATALOG.map((s) => ({ ...s, isRandom: false })),
   ];
-  const FREEPLAY_DIFFS = ['easy', 'normal', 'hard', 'erect', 'nightmare'];
+  const FREEPLAY_DIFFS = ['easy', 'normal', 'hard', 'erect', 'nightmare', 'hell'];
   const FP_CATEGORIES = ['ALL', 'VOL 1', 'VOL 2', 'ERECT', 'BF MIXES'];
   let fpPlayableChar = 'bf';
   let fpCharSwitchFlash = 0;
@@ -1662,13 +1677,19 @@ export async function init() {
     return true;
   }
 
+  function songSupportsHell(item) {
+    return Boolean(item && ((item.id === 'dadbattle' || item.id === 'bopeebo' || item.id === 'fresh' || item.id === 'spookeez') || item.isRandom));
+  }
+
   function getAllowedFreeplayDiffs(item, playableChar = fpPlayableChar) {
-    return songSupportsErectForChar(item, playableChar)
-      ? FREEPLAY_DIFFS
+    const base = songSupportsErectForChar(item, playableChar)
+      ? ['easy', 'normal', 'hard', 'erect', 'nightmare']
       : ['easy', 'normal', 'hard'];
+    return songSupportsHell(item) ? [...base, 'hell'] : base;
   }
 
   function getEffectiveFreeplayDiff(item, diff, playableChar = fpPlayableChar) {
+    if (diff === 'hell') return songSupportsHell(item) ? 'hell' : 'hard';
     if (diff !== 'erect' && diff !== 'nightmare') return diff;
     if (!songSupportsErectForChar(item, playableChar)) return 'hard';
     return diff;
@@ -1683,7 +1704,7 @@ export async function init() {
       return `${item.title} (BF Mix)`;
     }
     const effectiveDiff = getEffectiveFreeplayDiff(item, diff, playableChar);
-    return effectiveDiff === 'erect' || effectiveDiff === 'nightmare'
+    if (effectiveDiff === 'hell') return item.title + ' (Hell)'; return effectiveDiff === 'erect' || effectiveDiff === 'nightmare'
       ? `${item.title} (Erect)`
       : item.title;
   }
@@ -1872,17 +1893,20 @@ export async function init() {
   async function getFreeplayDifficultyRating(item, diff) {
     const effectiveDiff = getEffectiveFreeplayDiff(item, diff);
     const wantsPico = fpPlayableChar === 'pico' && item.hasPico;
+    const wantsHell = effectiveDiff === 'hell';
     const wantsErect = effectiveDiff === 'erect' || effectiveDiff === 'nightmare';
-    const useBfMix = fpPlayableChar === 'bf' && item.bfMix && !wantsErect;
-    const cacheKey = `${item.id}_${useBfMix ? 'bf-mix' : (wantsPico ? 'pico' : (wantsErect ? 'erect' : 'bf'))}`;
+    const useBfMix = fpPlayableChar === 'bf' && item.bfMix && !wantsErect && !wantsHell;
+    const cacheKey = `${item.id}_${wantsHell ? 'hell' : (useBfMix ? 'bf-mix' : (wantsPico ? 'pico' : (wantsErect ? 'erect' : 'bf')))}`;
 
     if (!fpMetadataCache.has(cacheKey)) {
       const chartNames = [...new Set([item.chartName || item.id, item.id])];
-      const suffixes = useBfMix
-        ? ['metadata-bf', 'metadata']
-        : (wantsErect
-          ? ['metadata-erect', 'metadata']
-          : (wantsPico ? ['metadata-pico', 'pico-metadata', 'metadata'] : ['metadata']));
+      const suffixes = wantsHell
+        ? ['metadata-hell', 'metadata-erect', 'metadata']
+        : (useBfMix
+          ? ['metadata-bf', 'metadata']
+          : (wantsErect
+            ? ['metadata-erect', 'metadata']
+            : (wantsPico ? ['metadata-pico', 'pico-metadata', 'metadata'] : ['metadata'])));
       const candidates = suffixes.flatMap((suffix) =>
         chartNames.map((name) => `./charts/${item.id}/${name}-${suffix}.json`)
       );
@@ -1912,7 +1936,7 @@ export async function init() {
 
     const diff = getEffectiveFreeplayDiff(item, FREEPLAY_DIFFS[fpDiffIdx]);
     const wantsPico = fpPlayableChar === 'pico' && item.hasPico;
-    const wantsErect = diff === 'erect' || diff === 'nightmare';
+    const wantsErect = diff === 'erect' || diff === 'nightmare' || diff === 'hell';
     const useBfMix = fpPlayableChar === 'bf' && item.bfMix && !wantsErect;
 
     getFreeplayDifficultyRating(item, diff).then((rating) => {
@@ -1969,7 +1993,7 @@ export async function init() {
   async function loadSongPackage(songMeta, diffName, charVar = 'bf') {
     const id = songMeta.id;
     const wantsPico = charVar === 'pico' && songMeta.hasPico;
-    const isSpecialDiff = diffName === 'erect' || diffName === 'nightmare';
+    const isHellDiff = diffName === 'hell' && songSupportsHell(songMeta); const isSpecialDiff = diffName === 'erect' || diffName === 'nightmare' || isHellDiff;
     const wantsErect = isSpecialDiff && songSupportsErectForChar(songMeta, charVar);
     const useBfMix = charVar === 'bf' && songMeta.bfMix && !wantsErect;
     const effectiveDiff = isSpecialDiff && !wantsErect ? 'hard' : diffName;
@@ -1977,7 +2001,7 @@ export async function init() {
     const chartSuffixes = useBfMix
       ? ['chart-bf', 'chart']
       : (wantsErect
-        ? ['chart-erect', 'chart']
+        ? (isHellDiff ? ['chart-hell', 'hell', 'chart-erect', 'chart'] : ['chart-erect', 'chart'])
         : (wantsPico
           ? ['chart-pico', 'pico-chart', 'pico', 'chart']
           : ['chart', effectiveDiff, 'hard', 'legacy']));
@@ -2092,6 +2116,10 @@ export async function init() {
       loadSongStem(audioCtx, id, oppVoxStems),
     ]);
 
+    if (isHellDiff && rawChart?.notes && !Array.isArray(rawChart.notes) && !rawChart.notes.hell) {
+      rawChart.notes.hell = rawChart.notes.erect || rawChart.notes.hard || [];
+    }
+
     const chart = parseAnyChart(rawChart, metaJson, effectiveDiff, songMeta.title, wantsPico);
     chart.events = rawChart.events;
 
@@ -2149,7 +2177,7 @@ export async function init() {
       console.error('Could not synchronize the online song start:', error);
       setOnlineStatus(`Could not synchronize the song start: ${error.message}`);
       if (gameState === 'loading') {
-        loadState.stepText = 'START SYNC FAILED — CHECK CONSOLE';
+        loadState.stepText = 'START SYNC FAILED - CHECK CONSOLE';
         showStatusBanner('Online start sync failed. Check the console for details.', '#F9393F', 8.0);
       }
     }
@@ -2401,6 +2429,26 @@ export async function init() {
       noteScanStart = 0;
       secScanStart = 0;
       activeDiffName = pkg.effectiveDiff;
+      if (effectiveDiffName === 'hell' && activeChart && Array.isArray(activeChart.sections)) {
+        activeChart.speed = Math.max(Number(activeChart.speed) || 2.4, 3.25);
+        activeChart.sections.forEach((sec) => {
+          if (!Array.isArray(sec.notes) || sec.notes.length < 2) return;
+          const extras = [];
+          for (let i = 0; i < sec.notes.length; i++) {
+            const n = sec.notes[i];
+            const t = Number(n[0]);
+            const lane = Number(n[1]);
+            const len = Number(n[2]) || 0;
+            if (len === 0 && i % 2 === 0) {
+              const base = lane >= 4 ? 4 : 0;
+              const mirrorLane = base + (3 - (lane % 4));
+              if (mirrorLane !== lane) extras.push([t, mirrorLane, 0, n[3] || '']);
+            }
+          }
+          sec.notes.push(...extras);
+          sec.notes.sort((a, b) => a[0] - b[0]);
+        });
+      }
       cachedHudKey = '';
 
       const pDownscroll = isPlayerDownscroll(prefs);
@@ -2474,7 +2522,7 @@ export async function init() {
         await markLobbyPlayerReady(onlineSession);
         maybeLaunchPreparedOnlineMatch();
       } else {
-        loadState.stepText = 'READY — LOCK IN!';
+        loadState.stepText = 'READY - LOCK IN!';
         loadState.lockInReady = true;
         loadState.lockInTimer = 1.0;
         loadState.pendingStartFn = () => beginSongCountdown(pkg);
@@ -2485,7 +2533,8 @@ export async function init() {
       if (fpReturnMode === 'online') {
         onlinePanel.hidden = false;
         setOnlineStatus(`Could not prepare the online song: ${err.message}`);
-        gameState = 'online';
+        disableBotplayForOnline();
+    gameState = 'online';
       } else if (fpReturnMode === 'freeplay') enterFreeplayState();
       else if (fpReturnMode === 'story') enterStoryMenu();
       else enterMainMenu();
@@ -2496,6 +2545,7 @@ export async function init() {
     stopAllAudio();
     storyPlaylist = [];
     rebindingDir = -1;
+    rebindingBotplayKey = false;
     countdownState.active = false;
     activeStageId = 'stage';
     camera.setVerticalBounds(null);
@@ -2510,10 +2560,18 @@ export async function init() {
       onlineBrowse.hidden = !onlineSession;
       onlineActiveLobby.hidden = !onlineSession;
       setOnlineStatus(customOnlineMsg || 'Match ended. The lobby is still open.');
-      gameState = 'online';
+      disableBotplayForOnline();
+    gameState = 'online';
     } else if (fpReturnMode === 'freeplay') enterFreeplayState();
     else if (fpReturnMode === 'story') enterStoryMenu();
     else enterMainMenu();
+  }
+
+  function disableBotplayForOnline() {
+    if (prefs.botplay) {
+      prefs.botplay = false;
+      savePrefs(prefs);
+    }
   }
 
   function getDirFromCode(code) {
@@ -2639,6 +2697,30 @@ export async function init() {
       return;
     }
 
+    if (gameState === 'options' && rebindingBotplayKey) {
+      e.preventDefault();
+      if (e.code === 'Escape') {
+        rebindingBotplayKey = false;
+      } else if (/^(Digit[0-9]|Numpad[0-9]|F([1-9]|1[0-2]))$/.test(e.code)) {
+        prefs.botplayKey = e.code;
+        savePrefs(prefs);
+        rebindingBotplayKey = false;
+      }
+      return;
+    }
+
+    const isBotplayHotkey = e.code === prefs.botplayKey || (prefs.botplayKey === 'F5' && e.code === 'F9');
+    if (isBotplayHotkey && rebindingDir === -1 && document.activeElement?.tagName !== 'INPUT') {
+      e.preventDefault();
+      if (gameState === 'online' || fpReturnMode === 'online' || onlineSession) {
+        disableBotplayForOnline();
+      } else {
+        prefs.botplay = !prefs.botplay;
+        savePrefs(prefs);
+      }
+      return;
+    }
+
     if (gameState === 'options' && rebindingDir !== -1) {
       e.preventDefault();
       if (e.code !== 'Escape') {
@@ -2646,6 +2728,7 @@ export async function init() {
         savePrefs(prefs);
       }
       rebindingDir = -1;
+    rebindingBotplayKey = false;
       return;
     }
 
@@ -2674,9 +2757,9 @@ export async function init() {
       } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
         storyWeekIdx = (storyWeekIdx + 1) % STORY_WEEKS.length;
       } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
-        storyDiffIdx = (storyDiffIdx - 1 + 3) % 3;
+        storyDiffIdx = (storyDiffIdx - 1 + ((STORY_WEEKS[storyWeekIdx]?.tracks || []).includes('dadbattle') ? 4 : 3)) % ((STORY_WEEKS[storyWeekIdx]?.tracks || []).includes('dadbattle') ? 4 : 3);
       } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
-        storyDiffIdx = (storyDiffIdx + 1) % 3;
+        storyDiffIdx = (storyDiffIdx + 1) % ((STORY_WEEKS[storyWeekIdx]?.tracks || []).includes('dadbattle') ? 4 : 3);
       } else if (e.code === 'Enter' || e.code === 'Space') {
         launchStoryWeek(storyWeekIdx);
       }
@@ -2735,7 +2818,7 @@ export async function init() {
     }
 
     if (gameState === 'options') {
-      const totalOptions = 11;
+      const totalOptions = 13;
       if (e.code === 'Escape') {
         exitOptionsMenu();
       } else if (e.code === 'ArrowUp' || e.code === 'KeyW') {
@@ -2850,7 +2933,8 @@ export async function init() {
       optionsReturnState = 'menu';
       gameState = 'options';
     } else {
-      gameState = 'online';
+      disableBotplayForOnline();
+    gameState = 'online';
       onlinePanel.hidden = false;
       showOnlineBrowse();
       syncOnlineStagePreview(true);
@@ -2915,7 +2999,7 @@ export async function init() {
 
   function launchStoryWeek(wkIdx) {
     const wk = STORY_WEEKS[wkIdx];
-    const diff = ['easy', 'normal', 'hard'][storyDiffIdx];
+    const diff = ((wk.tracks || []).includes('dadbattle') ? ['easy', 'normal', 'hard', 'hell'] : ['easy', 'normal', 'hard'])[Math.min(storyDiffIdx, (wk.tracks || []).includes('dadbattle') ? 3 : 2)];
     storyWeekScore = 0;
     storyPlaylist = [...wk.tracks];
     const firstId = storyPlaylist.shift();
@@ -2937,7 +3021,8 @@ export async function init() {
       onlineSongPickMode = false;
       updateOnlineSongSelection();
       onlinePanel.hidden = false;
-      gameState = 'online';
+      disableBotplayForOnline();
+    gameState = 'online';
       if (onlineSession && onlineLobbyData) {
         onlinePanel.classList.add('in-lobby');
         onlineBrowse.hidden = true;
@@ -2989,8 +3074,16 @@ export async function init() {
     } else if (idx === 5) {
       enterOffsetState();
     } else if (idx >= 6 && idx <= 9) {
+      rebindingBotplayKey = false;
       rebindingDir = idx - 6;
     } else if (idx === 10) {
+      prefs.botplay = !prefs.botplay;
+      savePrefs(prefs);
+    } else if (idx === 11) {
+      rebindingDir = -1;
+      rebindingBotplayKey = true;
+    } else if (idx === 12) {
+      rebindingBotplayKey = false;
       exitOptionsMenu();
     }
   }
@@ -3063,7 +3156,7 @@ export async function init() {
       if (mx >= box.x && mx <= box.x + box.w && my >= box.y && my <= box.y + box.h) {
         if (gameState === 'menu') menuSelection = box.index;
         if (gameState === 'paused') pauseSelection = box.index;
-        if (gameState === 'options' && rebindingDir === -1) optionSelection = box.index;
+        if (gameState === 'options' && rebindingDir === -1 && !rebindingBotplayKey) optionSelection = box.index;
       }
     }
   });
@@ -3091,8 +3184,8 @@ export async function init() {
         } else if (gameState === 'paused') {
           activatePauseChoice(box.index);
         } else if (gameState === 'story') {
-          if (box.action === 'diffLeft') storyDiffIdx = (storyDiffIdx - 1 + 3) % 3;
-          else if (box.action === 'diffRight') storyDiffIdx = (storyDiffIdx + 1) % 3;
+          if (box.action === 'diffLeft') storyDiffIdx = (storyDiffIdx - 1 + ((STORY_WEEKS[storyWeekIdx]?.tracks || []).includes('dadbattle') ? 4 : 3)) % ((STORY_WEEKS[storyWeekIdx]?.tracks || []).includes('dadbattle') ? 4 : 3);
+          else if (box.action === 'diffRight') storyDiffIdx = (storyDiffIdx + 1) % ((STORY_WEEKS[storyWeekIdx]?.tracks || []).includes('dadbattle') ? 4 : 3);
           else if (box.action === 'back') enterMainMenu();
           else if (box.action === 'week') {
             if (storyWeekIdx === box.index) launchStoryWeek(storyWeekIdx);
@@ -3127,7 +3220,7 @@ export async function init() {
               updateFreeplayPreview();
             }
           }
-        } else if (gameState === 'options' && rebindingDir === -1) {
+        } else if (gameState === 'options' && rebindingDir === -1 && !rebindingBotplayKey) {
           activateOptionRow(box.index);
         } else if (gameState === 'offsets') {
           if (box.action === 'toggleMode') onComboMenu = !onComboMenu;
@@ -3516,7 +3609,7 @@ export async function init() {
     ctx.textAlign = 'center';
     ctx.font = 'bold 20px "VCR OSD Mono", "Segoe UI", sans-serif';
     drawShadowText(
-      `${activeSongMeta.title.toUpperCase()} [${activeDiffName.toUpperCase()}]  •  SCORE: ${score}`,
+      `${activeSongMeta.title.toUpperCase()} [${activeDiffName.toUpperCase()}] - SCORE: ${score}`,
       CANVAS_WIDTH / 2,
       168,
       '#94A3B8',
@@ -3594,7 +3687,7 @@ export async function init() {
     ctx.textAlign = 'center';
     ctx.font = 'bold 22px "VCR OSD Mono", "Segoe UI", sans-serif';
     drawShadowText(
-      `${loadState.diffLabel}  •  CHAR: ${loadState.charLabel}`,
+      `${loadState.diffLabel} - CHAR: ${loadState.charLabel}`,
       CANVAS_WIDTH / 2,
       395,
       isPico ? '#A3E635' : '#38BDF8',
@@ -3727,7 +3820,7 @@ export async function init() {
     ctx.save();
     ctx.textAlign = 'left';
     ctx.font = 'bold 16px "VCR OSD Mono", "Segoe UI", sans-serif';
-    drawShadowText('MULTI FUNK v1.0  •  V-SLICE WEB ENGINE', 16, CANVAS_HEIGHT - 16, '#FFFFFF', 2);
+    drawShadowText('MULTI FUNK v1.0 - V-SLICE WEB ENGINE', 16, CANVAS_HEIGHT - 16, '#FFFFFF', 2);
     ctx.restore();
   }
 
@@ -3755,7 +3848,7 @@ export async function init() {
     }
 
     const skinName = onlineSkinLabels[player.skin] || 'BF';
-    drawShadowText(`${player.username} • ${skinName}`, cardX + 16, cardY + 32, '#FFFFFF', 2);
+    drawShadowText(`${player.username} - ${skinName}`, cardX + 16, cardY + 32, '#FFFFFF', 2);
     ctx.font = '16px "5by7", "VCR OSD Mono", sans-serif';
     drawShadowText(`SIDE: ${sideLabel}  |  PING: LIVE`, cardX + 16, cardY + 58, '#38BDF8', 2);
     ctx.font = 'bold 20px "VCR OSD Mono", sans-serif';
@@ -3907,17 +4000,27 @@ export async function init() {
 
     const leftArrow = getAtlasAnimFrames(storyUiAtlas, 'arrow left')[0];
     const rightArrow = getAtlasAnimFrames(storyUiAtlas, 'arrow right')[0];
-    const diffFrame = getAtlasAnimFrames(storyUiAtlas, diffNames[storyDiffIdx])[0];
+    const hasStoryHell = (STORY_WEEKS[storyWeekIdx]?.tracks || []).includes('dadbattle');
+    const maxStoryDiffs = hasStoryHell ? 4 : 3;
+    if (storyDiffIdx >= maxStoryDiffs) storyDiffIdx = maxStoryDiffs - 1;
+    const storyDiffImgs = [storyDiffEasyImg, storyDiffNormalImg, storyDiffHardImg, storyDiffHellImg];
+    const storyDiffLabels = ['EASY', 'NORMAL', 'HARD', 'HELL'];
+    const storyDiffFallbackColors = ['#12FA05', '#FFFF00', '#FF0000', '#9E003D'];
+    const activeDiffImg = storyDiffImgs[storyDiffIdx];
 
-    if (leftArrow) drawSparrowFrame(ctx, storyUiAtlas, leftArrow, diffX - 122, diffY, { center: true });
-    if (rightArrow) drawSparrowFrame(ctx, storyUiAtlas, rightArrow, diffX + 122, diffY, { center: true });
+    if (leftArrow) drawSparrowFrame(ctx, storyUiAtlas, leftArrow, diffX - 135, diffY, { center: true });
+    if (rightArrow) drawSparrowFrame(ctx, storyUiAtlas, rightArrow, diffX + 135, diffY, { center: true });
 
-    if (diffFrame) {
-      drawSparrowFrame(ctx, storyUiAtlas, diffFrame, diffX, diffY, { scale: 0.85, center: true });
+    if (activeDiffImg && activeDiffImg.width > 4) {
+      const targetH = 56;
+      const scale = targetH / activeDiffImg.height;
+      const dw = activeDiffImg.width * scale;
+      const dh = targetH;
+      ctx.drawImage(activeDiffImg, diffX - dw / 2, diffY - dh / 2, dw, dh);
     } else {
       ctx.font = 'bold 34px "VCR OSD Mono", "Segoe UI", sans-serif';
-      ctx.fillStyle = diffColors[storyDiffIdx];
-      ctx.fillText(diffNames[storyDiffIdx], diffX, diffY + 12);
+      ctx.fillStyle = storyDiffFallbackColors[storyDiffIdx] || '#FFFFFF';
+      ctx.fillText(storyDiffLabels[storyDiffIdx] || 'HARD', diffX, diffY + 12);
     }
 
     hoverBoxes.push({ x: 1110, y: 656, w: 146, h: 44, action: 'back' });
@@ -3994,7 +4097,7 @@ export async function init() {
     hoverBoxes.push({ x: diffX - 185, y: diffY - 32, w: 60, h: 64, action: 'diffLeft' });
     hoverBoxes.push({ x: diffX + 125, y: diffY - 32, w: 60, h: 64, action: 'diffRight' });
 
-    const starCount = fpStarsImg ? Math.min(10, fpDifficultyRating) : 0;
+    const starCount = fpStarsImg ? Math.min(15, fpDifficultyRating) : 0;
     const starSize = 14;
     const starGap = 2;
     const starsWidth = starCount * starSize + Math.max(0, starCount - 1) * starGap;
@@ -4058,6 +4161,13 @@ export async function init() {
       const f = diffNightmareAtlas.frames[Math.floor((now / 1000) * 24) % diffNightmareAtlas.frames.length];
       drawSparrowFrame(ctx, diffNightmareAtlas, f, diffX, diffY, { scale: 0.9, center: true });
       drewDiffSprite = true;
+    } else if (curDiff === 'hell' && diffHellAtlas && diffHellAtlas.frames.length > 0) { const f = diffHellAtlas.frames[Math.floor((now / 1000) * 24) % diffHellAtlas.frames.length]; drawSparrowFrame(ctx, diffHellAtlas, f, diffX, diffY, { scale: 0.56, center: true }); drewDiffSprite = true; } else if (curDiff === 'hell' && diffHellImg) {
+      const targetH = 68;
+      const scale = targetH / diffHellImg.height;
+      const dw = diffHellImg.width * scale;
+      const dh = targetH;
+      ctx.drawImage(diffHellImg, diffX - dw / 2, diffY - dh / 2, dw, dh);
+      drewDiffSprite = true;
     } else if (curDiff === 'nightmare' && diffNightmareImg) {
       ctx.drawImage(diffNightmareImg, diffX - diffNightmareImg.width * 0.45, diffY - diffNightmareImg.height * 0.45, diffNightmareImg.width * 0.9, diffNightmareImg.height * 0.9);
       drewDiffSprite = true;
@@ -4071,12 +4181,12 @@ export async function init() {
 
     getAllowedFreeplayDiffs(curItem).forEach((dName, idx) => {
       const isActive = dName === curDiff;
-      const isErectDot = dName === 'erect' || dName === 'nightmare';
+      const isHellDot = dName === 'hell'; const isErectDot = dName === 'erect' || dName === 'nightmare';
       ctx.beginPath();
       ctx.arc(diffX - 60 + idx * 30, diffY + 70, isActive ? 7 : 5, 0, Math.PI * 2);
       ctx.fillStyle = isActive
-        ? (isErectDot ? '#FF2E93' : '#FFFFFF')
-        : (isErectDot ? 'rgba(255, 46, 147, 0.45)' : 'rgba(0,0,0,0.45)');
+        ? (isHellDot ? '#9E003D' : (isErectDot ? '#FF2E93' : '#FFFFFF'))
+        : (isHellDot ? 'rgba(158, 0, 61, 0.55)' : (isErectDot ? 'rgba(255, 46, 147, 0.45)' : 'rgba(0,0,0,0.45)'));
       ctx.fill();
     });
 
@@ -4149,7 +4259,7 @@ export async function init() {
 
       const subTag = song.isRandom
         ? 'SHUFFLE ANY TRACK'
-        : `${song.week === 0 ? 'TUTORIAL' : `WEEK ${song.week}`}  •  ${song.album}`;
+        : `${song.week === 0 ? 'TUTORIAL' : `WEEK ${song.week}`} - ${song.album}`;
       ctx.font = '16px "5by7", "VCR OSD Mono", "Segoe UI", sans-serif';
       ctx.fillStyle = (selected && !capFrame) ? '#475569' : '#CBD5E1';
       ctx.fillText(subTag, capX + 106, capY + 72);
@@ -4345,14 +4455,16 @@ export async function init() {
       { name: 'KEYBIND: DOWN', value: rebindingDir === 1 ? 'PRESS ANY KEY...' : formatKeyCode(prefs.keybinds[1]) },
       { name: 'KEYBIND: UP', value: rebindingDir === 2 ? 'PRESS ANY KEY...' : formatKeyCode(prefs.keybinds[2]) },
       { name: 'KEYBIND: RIGHT', value: rebindingDir === 3 ? 'PRESS ANY KEY...' : formatKeyCode(prefs.keybinds[3]) },
+      { name: 'BOTPLAY', value: prefs.botplay ? 'ON' : 'OFF' },
+      { name: 'BOTPLAY HOTKEY', value: rebindingBotplayKey ? 'PRESS 0-9 OR F1-F12...' : (prefs.botplayKey === 'F5' ? 'F5 / F9' : formatKeyCode(prefs.botplayKey)) },
       { name: optionsReturnState === 'paused' ? 'BACK TO SONG' : 'BACK TO MENU', value: 'ESC' },
     ];
 
     rows.forEach((row, idx) => {
       const w = 880;
-      const h = 44;
+      const h = 40;
       const x = (CANVAS_WIDTH - w) / 2;
-      const y = 88 + idx * 54;
+      const y = 66 + idx * 48;
       const selected = optionSelection === idx;
 
       hoverBoxes.push({ x, y, w, h, index: idx });
@@ -4569,13 +4681,23 @@ export async function init() {
     if (hudKey !== cachedHudKey) {
       cachedHudKey = hudKey;
       const acc = totalNotesJudged > 0 ? ((accuracySum / totalNotesJudged) * 100).toFixed(1) : '100.0';
-      const tag = activeCharVariation === 'pico' ? `${activeDiffName.toUpperCase()} • PICO` : activeDiffName.toUpperCase();
-      cachedHudText = `${activeSongMeta.title} [${tag}]  •  Score: ${score}  |  Misses: ${misses}  |  Accuracy: ${acc}%`;
+      const tag = activeCharVariation === 'pico' ? `${activeDiffName.toUpperCase()} - PICO` : activeDiffName.toUpperCase();
+      cachedHudText = `${activeSongMeta.title} [${tag}] - Score: ${score}  |  Misses: ${misses}  |  Accuracy: ${acc}%`;
     }
 
     ctx.font = 'bold 17px "VCR OSD Mono", "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
     drawShadowText(cachedHudText, CANVAS_WIDTH / 2, barY + 42, '#FFFFFF', 2);
+
+    const isBotplayActive = Boolean(prefs.botplay) && fpReturnMode !== 'online' && !onlineSession;
+    if (isBotplayActive) {
+      ctx.save();
+      ctx.globalAlpha = 0.75 + 0.25 * Math.sin(performance.now() / 220);
+      ctx.font = 'bold 26px "VCR OSD Mono", "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      drawShadowText('BOYPLAY', CANVAS_WIDTH / 2, barY + 74, '#38BDF8', 2);
+      ctx.restore();
+    }
 
     if (ratingPopup && ratingPopup.timer > 0) {
       const baseX = CANVAS_WIDTH * 0.35;
@@ -4606,7 +4728,7 @@ export async function init() {
 
     ctx.textAlign = 'center';
     ctx.font = 'bold 28px "VCR OSD Mono", "Segoe UI", sans-serif';
-    drawShadowText(`${activeSongMeta.title}  —  ${activeDiffName.toUpperCase()}`, CANVAS_WIDTH / 2, 225, '#FFFFFF', 2);
+    drawShadowText(`${activeSongMeta.title}  -  ${activeDiffName.toUpperCase()}`, CANVAS_WIDTH / 2, 225, '#FFFFFF', 2);
     drawShadowText(`Final Score: ${score}`, CANVAS_WIDTH / 2, 275, '#FFFFFF', 2);
     drawShadowText(`Accuracy: ${acc}%`, CANVAS_WIDTH / 2, 325, '#FFFFFF', 2);
     drawShadowText(`Max Combo: ${maxCombo}`, CANVAS_WIDTH / 2, 375, '#FFFFFF', 2);
@@ -4828,6 +4950,32 @@ export async function init() {
             oppSingingNow = true;
           }
         } else {
+          const isBotplayActive = Boolean(prefs.botplay) && !onlineMatch && fpReturnMode !== 'online';
+          if (isBotplayActive && n.side === localSide) {
+            if (!n.hit && !n.missed && songTime >= n.time) {
+              n.hit = true;
+              if (n.sustain > 0.05) n.holding = true;
+              if (playerVoiceGain) {
+                playerVoiceGain.gain.setValueAtTime(1.0, audioCtx.currentTime);
+              }
+              localStrums.setState(n.dir, 'confirm', Math.max(0.11, n.sustain));
+              if (localSinger) localSinger.playAnim(dirToSingAnim[n.dir], true, false);
+              triggerBlazinBrawlAnimations(n, localSide);
+              combo++;
+              if (combo > maxCombo) maxCombo = combo;
+              totalNotesJudged++;
+              score += 350;
+              accuracySum += 1.0;
+              health = Math.min(2, health + 0.045);
+              ratingPopup = { text: 'SICK!!', timer: 0.65 };
+            }
+            if (n.holding && songTime >= n.time + n.sustain) {
+              n.holding = false;
+            }
+            if (n.hit && songTime <= n.time + n.sustain) {
+              boyfriendSingingNow = true;
+            }
+          }
           if (!n.hit && !n.missed && songTime > n.time + 0.175) {
             n.missed = true;
             misses++;

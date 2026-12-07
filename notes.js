@@ -257,7 +257,7 @@ export function parseAnyChart(rawJson, metadataJson = null, difficulty = 'hard',
 
     const timeChanges = Array.isArray(metadataJson?.timeChanges) && metadataJson.timeChanges.length > 0
       ? [...metadataJson.timeChanges].sort((a, b) => (a.t || 0) - (b.t || 0))
-      : [{ t: 0, bpm: (difficulty === 'erect' || difficulty === 'nightmare') ? 200 : 150 }];
+      : [{ t: 0, bpm: (difficulty === 'erect' || difficulty === 'nightmare' || difficulty === 'hell') ? 200 : 150 }];
 
     const initialBpm = timeChanges[0].bpm || 150;
 

@@ -103,7 +103,7 @@ function validateSongId(songId) {
 }
 
 function validateDiffName(diffName) {
-  const allowedDiffs = ['easy', 'normal', 'hard', 'erect', 'nightmare'];
+  const allowedDiffs = ['easy', 'normal', 'hard', 'erect', 'nightmare', 'hell'];
   if (!allowedDiffs.includes(diffName)) {
     throw new Error('Choose a difficulty from Freeplay.');
   }
