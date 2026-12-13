@@ -13,9 +13,27 @@ export async function loadCustomFont(familyName, url) {
   }
 }
 
+const isMobileAssetEnv =
+  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
+  (navigator.maxTouchPoints > 1 && window.innerWidth <= 1024);
+
 async function promoteToGpuBitmap(img) {
   try {
     if (typeof img.decode === 'function') await img.decode();
+    if (isMobileAssetEnv) {
+      const maxDim = 2048;
+      if (img.width > maxDim || img.height > maxDim) {
+        const scale = Math.min(maxDim / img.width, maxDim / img.height);
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.width * scale));
+        c.height = Math.max(1, Math.round(img.height * scale));
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        c._mobileScale = scale;
+        img.src = '';
+        return c;
+      }
+      return img;
+    }
     if (typeof createImageBitmap === 'function') {
       return await createImageBitmap(img);
     }
@@ -201,6 +219,7 @@ export async function loadSparrowAtlas(xmlUrl, imageUrl, fallbackXmlUrl = null, 
     loadImage(targetImgUrl, fallbackImageUrl),
   ]);
 
+  const uvScale = image && image._mobileScale ? image._mobileScale : 1;
   const parser = new DOMParser();
   const safeXml = xmlText.replace(/name="<(\d*)"/g, 'name="&lt;$1"'); const xmlDoc = parser.parseFromString(safeXml, 'application/xml');
   const subTextures = xmlDoc.querySelectorAll('SubTexture');
@@ -211,23 +230,24 @@ export async function loadSparrowAtlas(xmlUrl, imageUrl, fallbackXmlUrl = null, 
   const frames = [];
   subTextures.forEach((node) => {
     const name = node.getAttribute('name');
-    const x = parseInt(node.getAttribute('x'), 10);
-    const y = parseInt(node.getAttribute('y'), 10);
-    const width = parseInt(node.getAttribute('width'), 10);
-    const height = parseInt(node.getAttribute('height'), 10);
+    const rawX = parseInt(node.getAttribute('x'), 10);
+    const rawY = parseInt(node.getAttribute('y'), 10);
+    const rawW = parseInt(node.getAttribute('width'), 10);
+    const rawH = parseInt(node.getAttribute('height'), 10);
 
     const frameX = node.hasAttribute('frameX') ? parseInt(node.getAttribute('frameX'), 10) : 0;
     const frameY = node.hasAttribute('frameY') ? parseInt(node.getAttribute('frameY'), 10) : 0;
-    const frameWidth = node.hasAttribute('frameWidth') ? parseInt(node.getAttribute('frameWidth'), 10) : width;
-    const frameHeight = node.hasAttribute('frameHeight') ? parseInt(node.getAttribute('frameHeight'), 10) : height;
+    const frameWidth = node.hasAttribute('frameWidth') ? parseInt(node.getAttribute('frameWidth'), 10) : rawW;
+    const frameHeight = node.hasAttribute('frameHeight') ? parseInt(node.getAttribute('frameHeight'), 10) : rawH;
     const rotated = node.getAttribute('rotated') === 'true';
 
     frames.push({
       name,
-      x,
-      y,
-      width,
-      height,
+      x: Math.round(rawX * uvScale),
+      y: Math.round(rawY * uvScale),
+      width: Math.max(1, Math.round(rawW * uvScale)),
+      height: Math.max(1, Math.round(rawH * uvScale)),
+      uvScale,
       frameX,
       frameY,
       frameWidth,
@@ -369,6 +389,8 @@ export function drawSparrowFrame(ctx, atlas, frame, x, y, options = {}) {
     }
   }
 
+  const invUv = frame.uvScale ? (1 / frame.uvScale) : 1;
+  const drawScale = scale * invUv;
   const fullW = frame.frameWidth * scale;
   const fullH = frame.frameHeight * scale;
   const baseX = center ? x - fullW / 2 : x;
@@ -383,8 +405,8 @@ export function drawSparrowFrame(ctx, atlas, frame, x, y, options = {}) {
       srcH,
       baseX - frame.frameX * scale,
       baseY - frame.frameY * scale,
-      srcW * scale,
-      srcH * scale
+      srcW * drawScale,
+      srcH * drawScale
     );
     return;
   }
@@ -404,8 +426,8 @@ export function drawSparrowFrame(ctx, atlas, frame, x, y, options = {}) {
       srcH,
       -frame.frameX * scale,
       -frame.frameY * scale,
-      srcW * scale,
-      srcH * scale
+      srcW * drawScale,
+      srcH * drawScale
     );
   } else {
     ctx.drawImage(
@@ -416,8 +438,8 @@ export function drawSparrowFrame(ctx, atlas, frame, x, y, options = {}) {
       frame.height,
       baseX - frame.frameX * scale,
       baseY - frame.frameY * scale,
-      frame.width * scale,
-      frame.height * scale
+      frame.width * drawScale,
+      frame.height * drawScale
     );
   }
 

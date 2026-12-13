@@ -238,6 +238,7 @@ export async function init() {
     ...Array.from({ length: 10 }, (_, d) => loadOptionalImage(`./assets/ui/num${d}.png`)),
   ]);
 
+  const loadGoAudio = (url) => (isMobileDevice ? Promise.resolve(null) : loadAudioBuffer(audioCtx, url));
   const [
     menuMusicBuffer,
     intro3Buf,
@@ -262,18 +263,18 @@ export async function init() {
     loadAudioBuffer(audioCtx, PATHS.sfxIntro2),
     loadAudioBuffer(audioCtx, PATHS.sfxIntro1),
     loadAudioBuffer(audioCtx, PATHS.sfxIntroGo),
-    loadAudioBuffer(audioCtx, PATHS.sfxLoss),
-    loadAudioBuffer(audioCtx, PATHS.sfxLossPico),
-    loadAudioBuffer(audioCtx, PATHS.sfxLossPixel),
-    loadAudioBuffer(audioCtx, PATHS.sfxLossPixelPico),
-    loadAudioBuffer(audioCtx, PATHS.musicGameOver),
-    loadAudioBuffer(audioCtx, PATHS.musicGameOverPico),
-    loadAudioBuffer(audioCtx, PATHS.musicGameOverPixel),
-    loadAudioBuffer(audioCtx, PATHS.musicGameOverPixelPico),
-    loadAudioBuffer(audioCtx, PATHS.musicGameOverEnd),
-    loadAudioBuffer(audioCtx, PATHS.musicGameOverEndPico),
-    loadAudioBuffer(audioCtx, PATHS.musicGameOverEndPixel),
-    loadAudioBuffer(audioCtx, PATHS.musicGameOverEndPixelPico),
+    loadGoAudio(PATHS.sfxLoss),
+    loadGoAudio(PATHS.sfxLossPico),
+    loadGoAudio(PATHS.sfxLossPixel),
+    loadGoAudio(PATHS.sfxLossPixelPico),
+    loadGoAudio(PATHS.musicGameOver),
+    loadGoAudio(PATHS.musicGameOverPico),
+    loadGoAudio(PATHS.musicGameOverPixel),
+    loadGoAudio(PATHS.musicGameOverPixelPico),
+    loadGoAudio(PATHS.musicGameOverEnd),
+    loadGoAudio(PATHS.musicGameOverEndPico),
+    loadGoAudio(PATHS.musicGameOverEndPixel),
+    loadGoAudio(PATHS.musicGameOverEndPixelPico),
   ]);
 
   const gameOverAudio = {
@@ -2619,6 +2620,26 @@ export async function init() {
             ? 'pico-playable'
             : (songMeta.bf || 'boyfriend')));
 
+      // Free previous stage & non-essential characters BEFORE loading new assets to prevent mobile peak-RAM OOM crashes
+      if (isMobileDevice) {
+        opponentChar = null;
+        opponentPartner = null;
+        boyfriendPartner = null;
+        for (const [k, stgBundle] of Array.from(loadedStages.entries())) {
+          if (k !== activeStageId) {
+            if (stgBundle?.composite) {
+              stgBundle.composite.width = 0;
+              stgBundle.composite.height = 0;
+            }
+            loadedStages.delete(k);
+          }
+        }
+        const preKeep = new Set([targetBf, targetGf, targetOpp].filter(Boolean));
+        for (const k of Array.from(loadedCharCache.keys())) {
+          if (!preKeep.has(k)) loadedCharCache.delete(k);
+        }
+      }
+
       await loadStageBundle(activeStageId);
       if (token !== loadState.token) return;
       camera.setVerticalBounds(loadedStages.get(activeStageId)?.cameraBounds || null);
@@ -3498,10 +3519,11 @@ export async function init() {
     }
   });
 
-  window.addEventListener('pointerup', (e) => {
+  const clearPointerState = (e) => {
     draggingComboTarget = null;
     if (touchScrollState.pointerId === e.pointerId) {
       touchScrollState.pointerId = null;
+      touchScrollState.moved = false;
     }
     if (activeTouches.has(e.pointerId)) {
       const lane = activeTouches.get(e.pointerId);
@@ -3509,6 +3531,11 @@ export async function init() {
       heldDirs[lane] = false;
       getStrumsForSide(getLocalSide()).setState(lane, 'static');
     }
+  };
+  window.addEventListener('pointerup', clearPointerState);
+  window.addEventListener('pointercancel', (e) => {
+    suppressNextClick = false;
+    clearPointerState(e);
   });
 
   canvas.addEventListener('click', (e) => {
