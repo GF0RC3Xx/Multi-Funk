@@ -63,6 +63,7 @@ const DEFAULT_PREFS = {
   keybinds: ['KeyA', 'KeyS', 'KeyW', 'KeyD'],
   fpsCap: 60,
   showFps: true,
+  potatoMode: false,
 };
 
 export function isPlayerDownscroll(prefs) {
@@ -100,6 +101,7 @@ export function loadPrefs() {
         : [...DEFAULT_PREFS.keybinds],
       fpsCap: VALID_FPS_CAPS.includes(Number(saved.fpsCap)) ? Number(saved.fpsCap) : 60,
       showFps: saved.showFps !== undefined ? Boolean(saved.showFps) : true,
+      potatoMode: Boolean(saved.potatoMode),
     };
   } catch {
     return {

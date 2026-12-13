@@ -58,10 +58,10 @@ export function detectDeviceTier() {
 export const DEVICE_PROFILE = detectDeviceTier();
 const isMobileAssetEnv = DEVICE_PROFILE.isMobile;
 
-async function promoteToGpuBitmap(img) {
+async function promoteToGpuBitmap(img, skipDownscale = false) {
   try {
     if (typeof img.decode === 'function') await img.decode();
-    if (isMobileAssetEnv) {
+    if (isMobileAssetEnv && !skipDownscale) {
       const maxDim = DEVICE_PROFILE.maxAtlasDim;
   if (img.width > maxDim || img.height > maxDim) {
     const scale = Math.min(maxDim / img.width, maxDim / img.height);
@@ -82,14 +82,14 @@ if (typeof createImageBitmap === 'function') {
 return img;
 }
 
-export function loadImage(src, fallbackSrc = null) {
+export function loadImage(src, fallbackSrc = null, skipDownscale = false) {
 return new Promise((resolve, reject) => {
 const img = new Image();
-img.onload = () => promoteToGpuBitmap(img).then(resolve);
+img.onload = () => promoteToGpuBitmap(img, skipDownscale).then(resolve);
 img.onerror = () => {
   if (fallbackSrc) {
     const fb = new Image();
-    fb.onload = () => promoteToGpuBitmap(fb).then(resolve);
+    fb.onload = () => promoteToGpuBitmap(fb, skipDownscale).then(resolve);
     fb.onerror = () => reject(new Error(`Failed to load image: ${src}`));
     fb.src = fallbackSrc;
   } else {
@@ -246,7 +246,7 @@ try {
 }
 }
 
-export async function loadSparrowAtlas(xmlUrl, imageUrl, fallbackXmlUrl = null, fallbackImageUrl = null) {
+export async function loadSparrowAtlas(xmlUrl, imageUrl, fallbackXmlUrl = null, fallbackImageUrl = null, options = {}) {
 let usedFallback = false;
 let xmlRes = await fetch(xmlUrl);
 if (!xmlRes.ok && fallbackXmlUrl) {
