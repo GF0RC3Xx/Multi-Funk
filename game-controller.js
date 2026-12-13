@@ -62,6 +62,11 @@ export async function init() {
   const [
     ,
     ,
+    ,
+    ,
+    ,
+    ,
+    ,
     stageData,
     bfData,
     bfAtlas,
@@ -116,6 +121,7 @@ export async function init() {
     fpCapsulePicoAtlas,
     fpStarsImg,
     fpLetterAtlas,
+    fpRankBadgesAtlas,
     fpDjAnimJson,
     fpDjSpriteJson,
     fpDjSpriteImg,
@@ -135,10 +141,16 @@ export async function init() {
     diffFlameAtlas,
     albumVol1Img,
     albumVol2Img,
+    checkboxAtlas,
     ...numImgs
   ] = await Promise.all([
     loadCustomFont('VCR OSD Mono', PATHS.fontVcr),
+    loadCustomFont('VCR OSD Mono Bold', PATHS.fontVcrBold),
     loadCustomFont('5by7', PATHS.font5by7),
+    loadCustomFont('5by7 Bold', PATHS.font5by7Bold),
+    loadCustomFont("You're Gone", PATHS.fontYoureGone),
+    loadCustomFont('DS-Digital', PATHS.fontDsDigital),
+    loadCustomFont('Quantico', PATHS.fontQuantico),
     loadJSON(PATHS.stageJson),
     loadJSON(CHARACTER_REGISTRY.boyfriend.json),
     loadSparrowAtlas(CHARACTER_REGISTRY.boyfriend.xml, CHARACTER_REGISTRY.boyfriend.img),
@@ -157,7 +169,7 @@ export async function init() {
     loadOptionalImage(PATHS.uiGo),
     loadOptionalSparrowAtlas(PATHS.logoXml, PATHS.logoImg),
     loadOptionalSparrowAtlas(PATHS.gfTitleXml, PATHS.gfTitleImg),
-    loadOptionalSparrowAtlas(PATHS.titleEnterXml, PATHS.titleEnterImg),
+    Promise.resolve(null),
     loadOptionalSparrowAtlas('./assets/mainmenu/storymode.xml', './assets/mainmenu/storymode.png')
       .then((a) => a || loadOptionalSparrowAtlas('./assets/mainmenu/menu_story_mode.xml', './assets/mainmenu/menu_story_mode.png')),
     loadOptionalSparrowAtlas('./assets/mainmenu/freeplay.xml', './assets/mainmenu/freeplay.png')
@@ -169,8 +181,8 @@ export async function init() {
     loadOptionalImage(PATHS.menuBg),
     loadOptionalImage(PATHS.menuBgMagenta),
     loadOptionalImage(PATHS.menuDesat),
-    loadOptionalSparrowAtlas(PATHS.storyUiXml, PATHS.storyUiImg),
-    loadOptionalSparrowAtlas(PATHS.storyCharsXml, PATHS.storyCharsImg),
+    Promise.resolve(null),
+    Promise.resolve(null),
     loadOptionalImage('./assets/storymenu/week1.png'),
     loadOptionalImage('./assets/storymenu/week2.png'),
     loadOptionalImage('./assets/storymenu/week3.png'),
@@ -197,6 +209,7 @@ export async function init() {
     loadOptionalSparrowAtlas(PATHS.fpCapsulePicoXml, PATHS.fpCapsulePicoImg),
     loadOptionalImage(PATHS.fpStarsImg),
     loadOptionalSparrowAtlas(PATHS.fpLetterXml, PATHS.fpLetterImg),
+    loadOptionalSparrowAtlas('./assets/freeplay/rankbadges.xml', './assets/freeplay/rankbadges.png'),
     loadOptionalJSON(PATHS.fpDjAnimJson),
     loadOptionalJSON(PATHS.fpDjSpriteJson),
     loadOptionalImage(PATHS.fpDjSpriteImg),
@@ -216,6 +229,7 @@ export async function init() {
     loadOptionalSparrowAtlas(PATHS.diffFlameXml, PATHS.diffFlameImg),
     loadOptionalImage(PATHS.albumVol1),
     loadOptionalImage(PATHS.albumVol2),
+    loadOptionalSparrowAtlas('./assets/options/checkboxanim.xml', './assets/options/checkboxanim.png'),
     ...Array.from({ length: 10 }, (_, d) => loadOptionalImage(`./assets/ui/num${d}.png`)),
   ]);
 
@@ -753,6 +767,7 @@ export async function init() {
 
   const djAnimateRenderer = new AnimateAtlasRenderer(fpDjAnimJson, fpDjSpriteJson, fpDjSpriteImg);
   const alphabetRenderer = new FNFAlphabetRenderer(alphabetAtlas);
+  noteAtlas.useTrimmedCache = true;
   const noteRenderer = new NoteRenderer(noteAtlas);
   const ratingImages = {
     'SICK!!': sickImg,
@@ -864,10 +879,11 @@ export async function init() {
     const alignCharacterToNativeFloor = (charObj, skinId, nativeId, baseStagePos, vSliceFloorY = null) => {
       if (!charObj || !skinId) return;
       if (charObj.animationRenderer) return;
+      const charJsonPosY = Array.isArray(charObj.data?.position) ? (charObj.data.position[1] || 0) : 0;
       if (typeof vSliceFloorY === 'number') {
         if (skinId === 'pico-playable' || skinId === 'darnell' || skinId === 'darnell-blazin' || skinId === 'nene') return;
         const curH = (charObj.currentAnim?.frames?.[0]?.frameHeight || 412) * charObj.scale;
-        charObj.y = charObj.anchorBottomCenter ? vSliceFloorY : (vSliceFloorY - curH);
+        charObj.y = (charObj.anchorBottomCenter ? vSliceFloorY : (vSliceFloorY - curH)) + charJsonPosY;
         return;
       }
       if (skinId === nativeId && !charObj.anchorBottomCenter) return;
@@ -880,7 +896,7 @@ export async function init() {
       const refH = (refFrame?.frameHeight || 412) * (refEntry.json?.scale || 1);
       const targetBottomY = baseStagePos[1] + (refPos[1] || 0) + refH;
       const curH = (charObj.currentAnim?.frames?.[0]?.frameHeight || refH) * charObj.scale;
-      charObj.y = charObj.anchorBottomCenter ? targetBottomY : (targetBottomY - curH);
+      charObj.y = (charObj.anchorBottomCenter ? targetBottomY : (targetBottomY - curH)) + charJsonPosY;
     };
     const alignBfSkinFloor = (charObj, skinId, baseStagePos) => alignCharacterToNativeFloor(
       charObj,
@@ -1031,6 +1047,48 @@ export async function init() {
   let optionsReturnState = 'menu';
   let rebindingDir = -1;
   let rebindingBotplayKey = false;
+  const optionCheckboxStates = new Map();
+
+  function drawOptionCheckbox(key, checked, cx, cy, dt) {
+    if (typeof checkboxAtlas === 'undefined' || !checkboxAtlas || !checkboxAtlas.frames || checkboxAtlas.frames.length === 0) {
+      alphabetRenderer.drawText(ctx, checked ? 'ON' : 'OFF', cx, cy - 22, {
+        scale: 0.56,
+        align: 'right',
+        fallbackColor: checked ? '#12FA05' : '#F9393F',
+      });
+      return;
+    }
+
+    let st = optionCheckboxStates.get(key);
+    if (!st) {
+      st = { checked, timer: 99 };
+      optionCheckboxStates.set(key, st);
+    } else if (st.checked !== checked) {
+      st.checked = checked;
+      st.timer = 0;
+    } else {
+      st.timer += dt;
+    }
+
+    const animFrames = checkboxAtlas.frames.filter((f) => f.name.startsWith('checkbox anim0'));
+    const revFrames = checkboxAtlas.frames.filter((f) => f.name.startsWith('checkbox anim reverse0'));
+    const finishFrame = checkboxAtlas.frames.find((f) => f.name.startsWith('checkbox finish')) || animFrames[animFrames.length - 1];
+    const idleFrame = checkboxAtlas.frames.find((f) => f.name === 'checkbox0000') || checkboxAtlas.frames[0];
+
+    let frame = checked ? finishFrame : idleFrame;
+    const fps = 24;
+    if (st.checked && animFrames.length > 0) {
+      const idx = Math.floor(st.timer * fps);
+      frame = idx < animFrames.length ? animFrames[idx] : finishFrame;
+    } else if (!st.checked && revFrames.length > 0) {
+      const idx = Math.floor(st.timer * fps);
+      frame = idx < revFrames.length ? revFrames[idx] : idleFrame;
+    }
+
+    if (frame) {
+      drawSparrowFrame(ctx, checkboxAtlas, frame, cx, cy, { scale: 0.52, center: true });
+    }
+  }
   let hoverBoxes = [];
   let statusBanner = { text: '', timer: 0, color: '#FFFFFF' };
 
@@ -1486,6 +1544,33 @@ export async function init() {
     }
   }
 
+  let mfDevUnlocked = false;
+
+  async function forceDeleteLobby(lobbyId) {
+    if (!mfDevUnlocked) return;
+    setOnlineStatus(`Deleting lobby ${lobbyId}...`);
+    try {
+      const { adminDeleteLobby } = await getOnlineModule();
+      await adminDeleteLobby(lobbyId);
+      setOnlineStatus(`Lobby ${lobbyId} deleted.`);
+      await refreshOnlineLobbyList();
+    } catch (error) {
+      setOnlineStatus(`Failed to delete ${lobbyId}: ${error.message}`);
+    }
+  }
+
+  window.dev = function dev(passArg) {
+    const entered = passArg !== undefined ? String(passArg).trim() : window.prompt('Enter MF Engine Dev Password:');
+    if (entered === '955513') {
+      mfDevUnlocked = true;
+      console.log('%c[MF ENGINE] Dev Mode UNLOCKED. Lobby deletion enabled.', 'color: #4ADE80; font-weight: bold;');
+      if (typeof refreshOnlineLobbyList === 'function') refreshOnlineLobbyList();
+      return 'Dev Mode Unlocked';
+    }
+    console.warn('[MF ENGINE] Incorrect dev password.');
+    return 'Access Denied';
+  };
+
   async function refreshOnlineLobbyList() {
     onlineRefreshButton.disabled = true;
     setOnlineStatus('Loading lobbies-');
@@ -1503,15 +1588,32 @@ export async function init() {
           const label = document.createElement('span');
           label.textContent =
             `[${(lobby.mode || '1v1').toUpperCase()}] ${getOnlineSongLabel(lobby.songId, lobby.diffName)} - ${lobby.lobbyId} - ${lobby.playerCount}/${lobby.maxPlayers || 2}`;
+          const btnWrap = document.createElement('div');
+          btnWrap.style.display = 'flex';
+          btnWrap.style.gap = '8px';
+
           const joinButton = document.createElement('button');
           joinButton.type = 'button';
           joinButton.textContent = 'Join';
           joinButton.addEventListener('click', () => joinOnlineLobby(lobby.lobbyId));
-          item.append(label, joinButton);
+          btnWrap.appendChild(joinButton);
+
+          if (mfDevUnlocked) {
+            const delButton = document.createElement('button');
+            delButton.type = 'button';
+            delButton.textContent = 'Delete';
+            delButton.style.background = '#DC2626';
+            delButton.style.borderColor = '#FCA5A5';
+            delButton.style.color = '#FFFFFF';
+            delButton.addEventListener('click', () => forceDeleteLobby(lobby.lobbyId));
+            btnWrap.appendChild(delButton);
+          }
+
+          item.append(label, btnWrap);
           onlineLobbyList.appendChild(item);
         }
       }
-      setOnlineStatus('Lobby list is up to date.');
+      setOnlineStatus(mfDevUnlocked ? 'Lobby list updated [DEV MODE ACTIVE].' : 'Lobby list is up to date.');
     } catch (error) {
       setOnlineStatus(`Could not load lobbies: ${error.message}`);
     } finally {
@@ -1657,6 +1759,7 @@ export async function init() {
   let fpDifficultyRating = 0;
   let fpReturnMode = 'menu';
   let fpPreviewToken = 0;
+  let fpPreviewDebounceTimer = null;
   const fpMetadataCache = new Map();
   let bgMusicSource = null;
 
@@ -1758,6 +1861,10 @@ export async function init() {
   let ratingPopup = null;
   let cachedHudText = '';
   let cachedHudKey = '';
+  const hudTextCanvas = document.createElement('canvas');
+  hudTextCanvas.width = 960;
+  hudTextCanvas.height = 36;
+  const hudTextCtx = hudTextCanvas.getContext('2d');
 
   const heldDirs = [false, false, false, false];
   const heldCodes = new Set();
@@ -1924,9 +2031,14 @@ export async function init() {
     return Number.isFinite(rating) ? Math.max(0, Math.round(rating)) : 0;
   }
 
-  async function updateFreeplayPreview() {
+  function updateFreeplayPreview() {
     const token = ++fpPreviewToken;
     fpDifficultyRating = 0;
+    if (fpPreviewDebounceTimer) {
+      clearTimeout(fpPreviewDebounceTimer);
+      fpPreviewDebounceTimer = null;
+    }
+
     const list = getFilteredFreeplayItems();
     const item = list[fpSelected] || list[0];
     if (!item || item.isRandom) {
@@ -1943,14 +2055,18 @@ export async function init() {
       if (token === fpPreviewToken) fpDifficultyRating = rating;
     });
 
-    const stems = useBfMix
-      ? ['Inst-bf', 'Inst']
-      : (wantsErect
-        ? ['Inst-erect', 'Inst']
-        : (wantsPico ? ['Inst-pico', 'Inst-Pico', 'Inst'] : ['Inst']));
-    const buf = await loadSongStem(audioCtx, item.id, stems);
-    if (token !== fpPreviewToken || gameState !== 'freeplay') return;
-    if (buf) playLoopBuffer(buf, 12, 0.65);
+    fpPreviewDebounceTimer = setTimeout(async () => {
+      fpPreviewDebounceTimer = null;
+      if (token !== fpPreviewToken || gameState !== 'freeplay') return;
+      const stems = useBfMix
+        ? ['Inst-bf', 'Inst']
+        : (wantsErect
+          ? ['Inst-erect', 'Inst']
+          : (wantsPico ? ['Inst-pico', 'Inst-Pico', 'Inst'] : ['Inst']));
+      const buf = await loadSongStem(audioCtx, item.id, stems);
+      if (token !== fpPreviewToken || gameState !== 'freeplay') return;
+      if (buf) playLoopBuffer(buf, 12, 0.65);
+    }, 140);
   }
 
   async function pauseGameplay() {
@@ -2301,6 +2417,9 @@ export async function init() {
     strums.setState(note.dir, 'confirm', Math.max(0.11, note.sustain));
     if (singer) singer.playAnim(dirToSingAnim[note.dir], true, false);
 
+    const remoteSign = senderSide === 'opponent' ? -1 : 1;
+    health = Math.max(0.04, Math.min(1.96, health + 0.035 * remoteSign));
+
     // Only mark the note as consumed if it belongs to the opposing team
     if (senderSide !== onlineSession.side && !note.hit) {
       note.hit = true;
@@ -2362,8 +2481,16 @@ export async function init() {
     const effectiveDiffName = getEffectiveFreeplayDiff(songMeta, diffName, charVariation);
     const token = ++loadState.token;
 
+    fpPreviewToken++;
+    if (fpPreviewDebounceTimer) {
+      clearTimeout(fpPreviewDebounceTimer);
+      fpPreviewDebounceTimer = null;
+    }
+    activeChart = null;
+    activeStateAudioPkg = null;
     if (audioCtx.state === 'suspended') await audioCtx.resume();
     stopAllAudio();
+    await new Promise((r) => setTimeout(r, 0));
 
     fpReturnMode = returnMode;
     activeSongMeta = songMeta;
@@ -2489,6 +2616,49 @@ export async function init() {
       if (opponentChar) opponentChar.dance(true);
       if (girlfriend) girlfriend.dance(true);
 
+      // Evict unused cached stages & extra characters and explicitly release GPU ImageBitmaps
+      if (typeof loadedStages !== 'undefined') {
+        for (const [k, stgBundle] of Array.from(loadedStages.entries())) {
+          if (k !== activeStageId) {
+            if (stgBundle?.composite) {
+              stgBundle.composite.width = 0;
+              stgBundle.composite.height = 0;
+            }
+            if (Array.isArray(stgBundle?.stageRenderer?.props)) {
+              for (const prop of stgBundle.stageRenderer.props) {
+                const bmp = prop?.atlas?.image || prop?.image;
+                if (typeof ImageBitmap !== 'undefined' && bmp instanceof ImageBitmap) {
+                  try { bmp.close(); } catch {}
+                }
+              }
+            }
+            loadedStages.delete(k);
+          }
+        }
+      }
+      if (typeof loadedCharCache !== 'undefined') {
+        const keepChars = new Set(['boyfriend', 'gf', 'dad', 'pico', targetBf, targetGf, targetOpp].filter(Boolean));
+        const activeBitmaps = new Set();
+        for (const keepKey of keepChars) {
+          const kept = loadedCharCache.get(keepKey);
+          if (kept?.atlas?.image) activeBitmaps.add(kept.atlas.image);
+          if (kept?.animationRenderer?.spriteImg) activeBitmaps.add(kept.animationRenderer.spriteImg);
+        }
+        for (const [k, entry] of Array.from(loadedCharCache.entries())) {
+          if (!keepChars.has(k)) {
+            const imgs = [entry?.atlas?.image, entry?.animationRenderer?.spriteImg];
+            for (const bmp of imgs) {
+              if (bmp && !activeBitmaps.has(bmp) && typeof ImageBitmap !== 'undefined' && bmp instanceof ImageBitmap) {
+                try { bmp.close(); } catch {}
+              }
+            }
+            loadedCharCache.delete(k);
+          }
+        }
+      }
+
+      await new Promise((r) => setTimeout(r, 0));
+
       await prewarmImages([
         boyfriend.atlas.image,
         opponentChar?.atlas?.image,
@@ -2503,9 +2673,19 @@ export async function init() {
         goImg,
         ...numImgs,
       ]);
-      boyfriend.prebakeFrames();
-      if (opponentChar) opponentChar.prebakeFrames();
-      if (girlfriend) girlfriend.prebakeFrames();
+
+      const isMobileOrLowMem =
+        /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
+        (navigator.deviceMemory && navigator.deviceMemory <= 4);
+
+      if (!isMobileOrLowMem) {
+        if (boyfriend?.atlas) boyfriend.atlas.useTrimmedCache = true;
+        if (opponentChar?.atlas) opponentChar.atlas.useTrimmedCache = true;
+        if (girlfriend?.atlas) girlfriend.atlas.useTrimmedCache = true;
+        boyfriend.prebakeFrames();
+        if (opponentChar) opponentChar.prebakeFrames();
+        if (girlfriend) girlfriend.prebakeFrames();
+      }
 
       const lastNoteEnd = activeChart.notes.length > 0
         ? activeChart.notes[activeChart.notes.length - 1].time + 3
@@ -2543,6 +2723,8 @@ export async function init() {
 
   function returnFromGameplay(disconnectOnline = false, customOnlineMsg = '') {
     stopAllAudio();
+    activeChart = null;
+    activeStateAudioPkg = null;
     storyPlaylist = [];
     rebindingDir = -1;
     rebindingBotplayKey = false;
@@ -2628,20 +2810,23 @@ export async function init() {
       if (combo > maxCombo) maxCombo = combo;
       totalNotesJudged++;
 
+      const sideSign = localSide === 'opponent' ? -1 : 1;
+      const clampOnlineHealth = (v) => (onlineMatch ? Math.max(0.04, Math.min(1.96, v)) : Math.max(0, Math.min(2, v)));
+
       if (bestAbsDiff <= 0.045) {
         score += 350;
         accuracySum += 1.0;
-        health = Math.min(2, health + 0.045);
+        health = clampOnlineHealth(health + 0.045 * sideSign);
         ratingPopup = { text: 'SICK!!', timer: 0.65 };
       } else if (bestAbsDiff <= 0.095) {
         score += 200;
         accuracySum += 0.8;
-        health = Math.min(2, health + 0.025);
+        health = clampOnlineHealth(health + 0.025 * sideSign);
         ratingPopup = { text: 'GOOD!', timer: 0.65 };
       } else if (bestAbsDiff <= 0.135) {
         score += 100;
         accuracySum += 0.5;
-        health = Math.min(2, health + 0.01);
+        health = clampOnlineHealth(health + 0.01 * sideSign);
         ratingPopup = { text: 'BAD', timer: 0.65 };
       } else {
         score += 50;
@@ -2655,7 +2840,7 @@ export async function init() {
         combo = 0;
         totalNotesJudged++;
         score -= 10;
-        if (fpReturnMode !== 'online') health = Math.max(0, health - 0.07);
+        if (fpReturnMode !== 'online') health = Math.max(0, health - 0.07); else health = Math.max(0.04, Math.min(1.96, health - 0.045 * (localSide === 'opponent' ? -1 : 1)));
         if (localSinger) localSinger.playAnim(dirToMissAnim[dir], true, false);
         if (playerVoiceGain) {
           playerVoiceGain.gain.setValueAtTime(0, audioCtx.currentTime);
@@ -2818,15 +3003,20 @@ export async function init() {
     }
 
     if (gameState === 'options') {
-      const totalOptions = 13;
+      e.preventDefault();
+      const totalOptions = 15;
       if (e.code === 'Escape') {
         exitOptionsMenu();
       } else if (e.code === 'ArrowUp' || e.code === 'KeyW') {
         optionSelection = (optionSelection - 1 + totalOptions) % totalOptions;
       } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
         optionSelection = (optionSelection + 1) % totalOptions;
-      } else if (e.code === 'Enter' || e.code === 'Space' || e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
-        activateOptionRow(optionSelection);
+      } else if (e.code === 'ArrowLeft') {
+        activateOptionRow(optionSelection, -1);
+      } else if (e.code === 'ArrowRight') {
+        activateOptionRow(optionSelection, 1);
+      } else if (e.code === 'Enter' || e.code === 'Space') {
+        activateOptionRow(optionSelection, 0);
       }
       return;
     }
@@ -3007,6 +3197,7 @@ export async function init() {
   }
 
   function launchFreeplaySelection() {
+    fpPreviewToken++;
     const list = getFilteredFreeplayItems();
     let item = list[fpSelected] || list[0];
     if (item.isRandom) {
@@ -3048,10 +3239,12 @@ export async function init() {
     });
   }
 
-  async function activateOptionRow(idx) {
+  async function activateOptionRow(idx, dir = 0) {
+    const step = dir === -1 ? -1 : 1;
     if (idx === 0) {
       const order = ['vslice', 'middlescroll', 'classic'];
-      prefs.layout = order[(order.indexOf(prefs.layout) + 1) % order.length];
+      const cur = Math.max(0, order.indexOf(prefs.layout));
+      prefs.layout = order[(cur + step + order.length) % order.length];
       if (prefs.layout === 'vslice') prefs.downscroll = true;
       savePrefs(prefs);
     } else if (idx === 1) {
@@ -3067,22 +3260,31 @@ export async function init() {
       savePrefs(prefs);
     } else if (idx === 4) {
       const allOpps = ['auto', ...OPPONENT_KEYS];
-      const nextIdx = (allOpps.indexOf(prefs.opponentId) + 1) % allOpps.length;
+      const cur = Math.max(0, allOpps.indexOf(prefs.opponentId));
+      const nextIdx = (cur + step + allOpps.length) % allOpps.length;
       prefs.opponentId = allOpps[nextIdx];
       savePrefs(prefs);
       await setStageCast(activePlayerId, 'gf', prefs.opponentId === 'auto' ? 'dad' : prefs.opponentId, false);
-    } else if (idx === 5) {
+    } else if (idx === 5 && dir === 0) {
       enterOffsetState();
-    } else if (idx >= 6 && idx <= 9) {
+    } else if (idx >= 6 && idx <= 9 && dir === 0) {
       rebindingBotplayKey = false;
       rebindingDir = idx - 6;
     } else if (idx === 10) {
       prefs.botplay = !prefs.botplay;
       savePrefs(prefs);
-    } else if (idx === 11) {
+    } else if (idx === 11 && dir === 0) {
       rebindingDir = -1;
       rebindingBotplayKey = true;
     } else if (idx === 12) {
+      const caps = [30, 45, 60, 75, 90, 120, 0];
+      const cur = Math.max(0, caps.indexOf(Number(prefs.fpsCap)));
+      prefs.fpsCap = caps[(cur + step + caps.length) % caps.length];
+      savePrefs(prefs);
+    } else if (idx === 13) {
+      prefs.showFps = !prefs.showFps;
+      savePrefs(prefs);
+    } else if (idx === 14 && dir === 0) {
       rebindingBotplayKey = false;
       exitOptionsMenu();
     }
@@ -3106,7 +3308,13 @@ export async function init() {
       return;
     }
 
-    if ((gameState === 'playing' || gameState === 'countdown') && prefs.layout === 'vslice') {
+    const isTouchInput = e.pointerType === 'touch' || e.pointerType === 'pen' || ('ontouchstart' in window && navigator.maxTouchPoints > 0);
+    if ((gameState === 'playing' || gameState === 'countdown') && (prefs.layout === 'vslice' || isTouchInput)) {
+      // Top-right mobile pause button hit area
+      if (isTouchInput && mx >= CANVAS_WIDTH - 96 && my <= 84) {
+        if (typeof pauseGame === 'function') pauseGame();
+        return;
+      }
       const lane = Math.min(3, Math.max(0, Math.floor((mx / CANVAS_WIDTH) * 4)));
       activeTouches.set(e.pointerId, lane);
       heldDirs[lane] = true;
@@ -3290,14 +3498,60 @@ export async function init() {
     ctx.restore();
   }
 
-  function getFreeplayRank(accuracy) {
-    if (accuracy >= 100) return 'P';
-    if (accuracy >= 95) return 'S';
-    if (accuracy >= 90) return 'A';
-    if (accuracy >= 80) return 'B';
-    if (accuracy >= 70) return 'C';
-    if (accuracy >= 60) return 'D';
-    return 'F';
+  function getFreeplayRank(accuracy, isFullCombo = false) {
+    if (accuracy >= 100 || (accuracy >= 95 && isFullCombo)) return 'P_GOLD';
+    if (accuracy >= 95) return 'P';
+    if (accuracy >= 90) return 'E';
+    if (accuracy >= 80) return 'G_GREAT';
+    if (accuracy >= 60) return 'G_GOOD';
+    return 'L';
+  }
+
+  function drawRankBadge(rankKey, x, y, now, scale = 1.0, center = false) {
+    const animMap = {
+      P_GOLD: 'PERFECT rank GOLD',
+      P: 'PERFECT rank',
+      E: 'EXCELLENT rank',
+      G_GREAT: 'GREAT rank',
+      G_GOOD: 'GOOD rank',
+      L: 'LOSS rank',
+    };
+    const labelMap = {
+      P_GOLD: 'P',
+      P: 'P',
+      E: 'E',
+      G_GREAT: 'G',
+      G_GOOD: 'G',
+      L: 'L',
+    };
+    const colorMap = {
+      P_GOLD: '#FFD838',
+      P: '#FF66D9',
+      E: '#FDE047',
+      G_GREAT: '#FB923C',
+      G_GOOD: '#E2E8F0',
+      L: '#60A5FA',
+    };
+
+    const animPrefix = animMap[rankKey] || 'LOSS rank';
+    if (fpRankBadgesAtlas) {
+      const frames = getAtlasAnimFrames(fpRankBadgesAtlas, animPrefix);
+      if (frames.length > 0) {
+        const frameIdx = Math.min(frames.length - 1, Math.floor((now / 42) % frames.length));
+        drawSparrowFrame(ctx, fpRankBadgesAtlas, frames[frameIdx], x, y, {
+          scale,
+          center,
+        });
+        return true;
+      }
+    }
+
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.font = `bold ${Math.round(32 * scale)}px "You're Gone", "VCR OSD Mono Bold", sans-serif`;
+    drawShadowText(labelMap[rankKey] || 'L', center ? x : x + 20 * scale, center ? y + 10 * scale : y + 32 * scale, colorMap[rankKey] || '#FFFFFF', 2);
+    ctx.restore();
+    return false;
   }
 
   function drawRatingAndCombo(ratingKey, comboCount, rX, rY, cX, cY, alpha = 1) {
@@ -3777,6 +4031,12 @@ export async function init() {
         timeNow: now,
       });
     }
+
+    ctx.save();
+    ctx.textAlign = 'right';
+    ctx.font = 'bold 16px "Quantico", "VCR OSD Mono", sans-serif';
+    drawShadowText('POWERED BY MF ENGINE v1.0', CANVAS_WIDTH - 20, CANVAS_HEIGHT - 16, '#94A3B8', 2);
+    ctx.restore();
   }
 
   function renderMainMenu(dt, now) {
@@ -3820,7 +4080,7 @@ export async function init() {
     ctx.save();
     ctx.textAlign = 'left';
     ctx.font = 'bold 16px "VCR OSD Mono", "Segoe UI", sans-serif';
-    drawShadowText('MULTI FUNK v1.0 - V-SLICE WEB ENGINE', 16, CANVAS_HEIGHT - 16, '#FFFFFF', 2);
+    drawShadowText('MF ENGINE v1.0  •  V-SLICE + PSYCH WEB ENGINE', 16, CANVAS_HEIGHT - 16, '#FFFFFF', 2);
     ctx.restore();
   }
 
@@ -3882,8 +4142,14 @@ export async function init() {
     renderWorld(dt);
 
     if (!onlineSession || !onlineLobbyData) {
-      ctx.fillStyle = 'rgba(5, 8, 18, 0.42)';
-      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+      if (menuBgImg) {
+        ctx.drawImage(menuBgImg, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+        ctx.fillStyle = 'rgba(10, 12, 24, 0.35)';
+        ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+      } else {
+        ctx.fillStyle = 'rgba(5, 8, 18, 0.42)';
+        ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+      }
       return;
     }
 
@@ -3919,7 +4185,23 @@ export async function init() {
     ctx.restore();
     void now;
   }
+  let lastStoryRenderTime = performance.now();
+  let smoothStoryWeekFloat = 0;
+  let smoothStoryDiffScale = 1.0;
+  let prevStoryDiffIdx = -1;
+
   function renderStoryMenu(now) {
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastStoryRenderTime) / 1000));
+    lastStoryRenderTime = now;
+    const lerpFactor = Math.min(1, dt * 14);
+    smoothStoryWeekFloat += (storyWeekIdx - smoothStoryWeekFloat) * lerpFactor;
+
+    if (prevStoryDiffIdx !== storyDiffIdx) {
+      prevStoryDiffIdx = storyDiffIdx;
+      smoothStoryDiffScale = 1.24;
+    }
+    smoothStoryDiffScale += (1.0 - smoothStoryDiffScale) * Math.min(1, dt * 16);
+
     hoverBoxes = [];
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
@@ -3955,30 +4237,41 @@ export async function init() {
     ctx.fillStyle = '#94A3B8';
     ctx.fillText(curWeek.title, CANVAS_WIDTH - 24, 38);
 
-    STORY_WEEKS.forEach((wk, idx) => {
-      const offset = idx - storyWeekIdx;
-      const y = 485 + offset * 95;
-      if (y < 445 || y > CANVAS_HEIGHT) return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 442, CANVAS_WIDTH, CANVAS_HEIGHT - 442);
+    ctx.clip();
 
+    STORY_WEEKS.forEach((wk, idx) => {
+      const offset = idx - smoothStoryWeekFloat;
+      const y = 485 + offset * 95;
+      if (y < 410 || y > CANVAS_HEIGHT + 20) return;
+
+      const dist = Math.abs(offset);
       const selected = idx === storyWeekIdx;
+      const itemAlpha = Math.max(0.28, 1.0 - Math.min(1, dist) * 0.58);
+      const itemScale = 1.0 - Math.min(1, dist) * 0.08;
+
       hoverBoxes.push({ x: 380, y: y - 10, w: 520, h: 80, action: 'week', index: idx });
 
       ctx.save();
-      ctx.globalAlpha = selected ? 1.0 : 0.45;
+      ctx.globalAlpha = itemAlpha;
       const wImg = weekImages[wk.id];
       if (wImg) {
-        const w = wImg.width * 0.92;
-        const h = wImg.height * 0.92;
-        ctx.drawImage(wImg, CANVAS_WIDTH / 2 - w / 2, y, w, h);
+        const w = wImg.width * 0.92 * itemScale;
+        const h = wImg.height * 0.92 * itemScale;
+        ctx.drawImage(wImg, CANVAS_WIDTH / 2 - w / 2, y + (wImg.height * 0.92 - h) / 2, w, h);
       } else {
         alphabetRenderer.drawText(ctx, wk.id.toUpperCase(), CANVAS_WIDTH / 2, y + 10, {
-          scale: 0.78,
+          scale: 0.78 * itemScale,
           align: 'center',
           timeNow: now,
+          fallbackColor: selected ? '#FFD838' : '#FFFFFF',
         });
       }
       ctx.restore();
     });
+    ctx.restore();
 
     ctx.textAlign = 'center';
     ctx.font = 'bold 26px "VCR OSD Mono", "Segoe UI", sans-serif';
@@ -4011,17 +4304,21 @@ export async function init() {
     if (leftArrow) drawSparrowFrame(ctx, storyUiAtlas, leftArrow, diffX - 135, diffY, { center: true });
     if (rightArrow) drawSparrowFrame(ctx, storyUiAtlas, rightArrow, diffX + 135, diffY, { center: true });
 
+    ctx.save();
+    ctx.translate(diffX, diffY);
+    ctx.scale(smoothStoryDiffScale, smoothStoryDiffScale);
     if (activeDiffImg && activeDiffImg.width > 4) {
       const targetH = 56;
       const scale = targetH / activeDiffImg.height;
       const dw = activeDiffImg.width * scale;
       const dh = targetH;
-      ctx.drawImage(activeDiffImg, diffX - dw / 2, diffY - dh / 2, dw, dh);
+      ctx.drawImage(activeDiffImg, -dw / 2, -dh / 2, dw, dh);
     } else {
       ctx.font = 'bold 34px "VCR OSD Mono", "Segoe UI", sans-serif';
       ctx.fillStyle = storyDiffFallbackColors[storyDiffIdx] || '#FFFFFF';
-      ctx.fillText(storyDiffLabels[storyDiffIdx] || 'HARD', diffX, diffY + 12);
+      ctx.fillText(storyDiffLabels[storyDiffIdx] || 'HARD', 0, 12);
     }
+    ctx.restore();
 
     hoverBoxes.push({ x: 1110, y: 656, w: 146, h: 44, action: 'back' });
     drawRoundedRect(1110, 656, 146, 44, 10);
@@ -4059,12 +4356,20 @@ export async function init() {
       const w = img.width;
       const h = img.height;
       const offset = ((now / 1000) * speedPx) % w;
-      for (let x = -w - offset; x < 430; x += w) {
+      for (let x = -w - offset; x < 500; x += w) {
         ctx.drawImage(img, x, y, w, h);
       }
     };
 
+    // Clip weapon blueprints to the yellow left panel so they sit above yellow and behind the dark cutout
     ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(475, 0);
+    ctx.lineTo(355, CANVAS_HEIGHT);
+    ctx.lineTo(0, CANVAS_HEIGHT);
+    ctx.closePath();
+    ctx.clip();
     ctx.globalAlpha = 0.85;
     drawTiledMarquee(fpTopLoopImg, 185, 36);
     drawTiledMarquee(fpMiddleLoopImg, 275, -48);
@@ -4266,16 +4571,9 @@ export async function init() {
 
       const songScoreKey = getFreeplayScoreKey(song, songDiff, isPicoMode);
       const songScore = cachedScores[songScoreKey] || { score: 0, accuracy: 0 };
-      const rank = !song.isRandom && songScore.accuracy > 0 ? getFreeplayRank(songScore.accuracy) : null;
+      const rank = !song.isRandom && songScore.accuracy > 0 ? getFreeplayRank(songScore.accuracy, Boolean(songScore.fc)) : null;
       if (rank) {
-        const rankFrame = getAtlasAnimFrames(fpLetterAtlas, `${rank.toLowerCase()} instance`)[0];
-        if (rankFrame) {
-          drawSparrowFrame(ctx, fpLetterAtlas, rankFrame, capX + capW - 55, capY + 31, { scale: 0.66 });
-        } else {
-          ctx.textAlign = 'center';
-          ctx.font = 'bold 28px "VCR OSD Mono", "Segoe UI", sans-serif';
-          drawShadowText(rank, capX + capW - 34, capY + 61, '#FF2E93', 2);
-        }
+        drawRankBadge(rank, capX + capW - 58, capY + 49, now, 1.08, true);
       }
       ctx.restore();
     });
@@ -4347,9 +4645,15 @@ export async function init() {
     const coverImg = isVol2 ? (albumVol2Img || albumVol1Img) : albumVol1Img;
     if (coverImg) {
       ctx.save();
-      ctx.translate(1155, 455);
-      ctx.rotate(0.08);
-      ctx.drawImage(coverImg, -110, -110, 220, 220);
+      ctx.translate(1152, 468);
+      ctx.rotate(0.07);
+      drawRoundedRect(-116, -116, 232, 232, 12);
+      ctx.fillStyle = '#090B14';
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = isPicoMode ? '#A3E635' : '#38BDF8';
+      ctx.stroke();
+      ctx.drawImage(coverImg, -108, -108, 216, 216);
       ctx.restore();
     }
 
@@ -4370,20 +4674,30 @@ export async function init() {
     }
   }
 
+  let lastPauseRenderTime = performance.now();
+  let smoothPauseSelection = 0;
+  let smoothPauseRowX = [];
+  let smoothPauseRowScale = [];
+  let smoothPauseRowAlpha = [];
+
   function renderPauseMenu(now) {
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastPauseRenderTime) / 1000));
+    lastPauseRenderTime = now;
+    const lerpFactor = Math.min(1, dt * 16);
+
     hoverBoxes = [];
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.68)';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
     ctx.save();
     ctx.textAlign = 'right';
-    ctx.font = 'bold 32px "VCR OSD Mono", "Segoe UI", sans-serif';
-    drawShadowText(activeSongMeta.title.toUpperCase(), CANVAS_WIDTH - 28, 52, '#FFFFFF', 3);
-    ctx.font = 'bold 24px "VCR OSD Mono", "Segoe UI", sans-serif';
+    ctx.font = 'bold 34px "Quantico", "VCR OSD Mono Bold", sans-serif';
+    drawShadowText(activeSongMeta.title.toUpperCase(), CANVAS_WIDTH - 32, 54, '#FFFFFF', 3);
+    ctx.font = 'bold 22px "5by7 Bold", "VCR OSD Mono", sans-serif';
     const diffLabel = activeCharVariation === 'pico'
       ? `${activeDiffName.toUpperCase()} (PICO MIX)`
       : activeDiffName.toUpperCase();
-    drawShadowText(diffLabel, CANVAS_WIDTH - 28, 86, '#FFD838', 2);
+    drawShadowText(diffLabel, CANVAS_WIDTH - 32, 86, '#FFD838', 2);
     ctx.restore();
 
     const items = fpReturnMode === 'online'
@@ -4396,102 +4710,154 @@ export async function init() {
           'EXIT TO MENU',
         ];
 
+    smoothPauseSelection += (pauseSelection - smoothPauseSelection) * lerpFactor;
+    const highlightY = 175 + smoothPauseSelection * 92;
+
+    ctx.save();
+    const barGrad = ctx.createLinearGradient(55, 0, 680, 0);
+    barGrad.addColorStop(0, 'rgba(255, 216, 56, 0.24)');
+    barGrad.addColorStop(1, 'rgba(255, 216, 56, 0.0)');
+    drawRoundedRect(55, highlightY - 12, 625, 76, 12);
+    ctx.fillStyle = barGrad;
+    ctx.fill();
+    ctx.fillStyle = '#FFD838';
+    ctx.fillRect(55, highlightY - 6, 6, 64);
+    ctx.restore();
+
     items.forEach((label, idx) => {
       const selected = pauseSelection === idx;
-      const y = 175 + idx * 92;
-      const x = selected ? 125 : 90;
-      hoverBoxes.push({ x: 70, y: y - 10, w: 680, h: 72, index: idx });
+      const targetX = selected ? 132 : 88;
+      const targetScale = selected ? 0.86 : 0.74;
+      const targetAlpha = selected ? 1.0 : 0.52;
 
-      alphabetRenderer.drawText(ctx, label, x, y, {
-        scale: selected ? 0.85 : 0.75,
+      if (smoothPauseRowX[idx] === undefined) {
+        smoothPauseRowX[idx] = targetX;
+        smoothPauseRowScale[idx] = targetScale;
+        smoothPauseRowAlpha[idx] = targetAlpha;
+      } else {
+        smoothPauseRowX[idx] += (targetX - smoothPauseRowX[idx]) * lerpFactor;
+        smoothPauseRowScale[idx] += (targetScale - smoothPauseRowScale[idx]) * lerpFactor;
+        smoothPauseRowAlpha[idx] += (targetAlpha - smoothPauseRowAlpha[idx]) * lerpFactor;
+      }
+
+      const y = 175 + idx * 92;
+      hoverBoxes.push({ x: 55, y: y - 12, w: 660, h: 76, index: idx });
+
+      alphabetRenderer.drawText(ctx, label, smoothPauseRowX[idx], y, {
+        scale: smoothPauseRowScale[idx],
         align: 'left',
         timeNow: now,
-        alpha: selected ? 1.0 : 0.55,
+        alpha: smoothPauseRowAlpha[idx],
         fallbackColor: selected ? '#FFD838' : '#FFFFFF',
       });
     });
   }
 
+  let lastOptionsRenderTime = performance.now();
+  let smoothOptionCenter = 0;
+  let smoothOptionRowX = [];
+
   function renderOptionsMenu(now) {
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastOptionsRenderTime) / 1000));
+    lastOptionsRenderTime = now;
     hoverBoxes = [];
 
-    if (menuDesatImg || menuBgImg) {
-      ctx.drawImage(menuDesatImg || menuBgImg, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-      ctx.fillStyle = 'rgba(43, 35, 88, 0.72)';
+    if (menuBgImg || menuDesatImg) {
+      ctx.drawImage(menuBgImg || menuDesatImg, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+      ctx.fillStyle = 'rgba(12, 10, 24, 0.36)';
       ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
     } else {
       ctx.fillStyle = '#1E1B38';
       ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
     }
 
-    alphabetRenderer.drawText(ctx, 'OPTIONS', CANVAS_WIDTH / 2, 16, {
-      scale: 0.78,
-      align: 'center',
-      timeNow: now,
-    });
-
     const layoutLabels = {
-      vslice: 'V-SLICE MOBILE',
+      vslice: 'V-SLICE',
       middlescroll: 'MIDDLESCROLL',
-      classic: 'CLASSIC SPLIT',
+      classic: 'CLASSIC',
     };
 
     const scrollLabel = prefs.layout === 'vslice'
-      ? 'DOWNSCROLL (LOCKED)'
+      ? 'DOWNSCROLL LOCKED'
       : (prefs.downscroll ? 'DOWNSCROLL' : 'UPSCROLL');
 
     const oppLabel = prefs.opponentId === 'auto'
-      ? 'AUTO (MATCH SONG)'
-      : (CHARACTER_REGISTRY[prefs.opponentId]?.label || 'DADDY DEAREST').toUpperCase();
+      ? 'AUTO'
+      : (CHARACTER_REGISTRY[prefs.opponentId]?.label || 'DAD').toUpperCase();
 
     const rows = [
-      { name: 'NOTE LAYOUT', value: layoutLabels[prefs.layout] },
-      { name: 'SCROLL DIRECTION', value: scrollLabel },
-      { name: 'OPPONENT NOTES', value: prefs.showOpponentNotes ? 'VISIBLE' : 'HIDDEN' },
-      { name: 'GHOST TAPPING', value: prefs.ghostTapping ? 'ON' : 'OFF' },
-      { name: 'STAGE OPPONENT', value: oppLabel },
-      { name: 'NOTE & COMBO OFFSETS', value: `${prefs.noteOffset} MS  [CALIBRATE]` },
-      { name: 'KEYBIND: LEFT', value: rebindingDir === 0 ? 'PRESS ANY KEY...' : formatKeyCode(prefs.keybinds[0]) },
-      { name: 'KEYBIND: DOWN', value: rebindingDir === 1 ? 'PRESS ANY KEY...' : formatKeyCode(prefs.keybinds[1]) },
-      { name: 'KEYBIND: UP', value: rebindingDir === 2 ? 'PRESS ANY KEY...' : formatKeyCode(prefs.keybinds[2]) },
-      { name: 'KEYBIND: RIGHT', value: rebindingDir === 3 ? 'PRESS ANY KEY...' : formatKeyCode(prefs.keybinds[3]) },
-      { name: 'BOTPLAY', value: prefs.botplay ? 'ON' : 'OFF' },
-      { name: 'BOTPLAY HOTKEY', value: rebindingBotplayKey ? 'PRESS 0-9 OR F1-F12...' : (prefs.botplayKey === 'F5' ? 'F5 / F9' : formatKeyCode(prefs.botplayKey)) },
-      { name: optionsReturnState === 'paused' ? 'BACK TO SONG' : 'BACK TO MENU', value: 'ESC' },
+      { type: 'choice', name: 'NOTE LAYOUT', value: layoutLabels[prefs.layout] },
+      { type: 'choice', name: 'SCROLL DIRECTION', value: scrollLabel, locked: prefs.layout === 'vslice' },
+      { type: 'toggle', key: 'showOpponentNotes', name: 'OPPONENT NOTES', checked: Boolean(prefs.showOpponentNotes) },
+      { type: 'toggle', key: 'ghostTapping', name: 'GHOST TAPPING', checked: Boolean(prefs.ghostTapping) },
+      { type: 'choice', name: 'STAGE OPPONENT', value: oppLabel },
+      { type: 'choice', name: 'OFFSETS', value: `${prefs.noteOffset} MS` },
+      { type: 'choice', name: 'LEFT', value: rebindingDir === 0 ? 'PRESS KEY' : formatKeyCode(prefs.keybinds[0]) },
+      { type: 'choice', name: 'DOWN', value: rebindingDir === 1 ? 'PRESS KEY' : formatKeyCode(prefs.keybinds[1]) },
+      { type: 'choice', name: 'UP', value: rebindingDir === 2 ? 'PRESS KEY' : formatKeyCode(prefs.keybinds[2]) },
+      { type: 'choice', name: 'RIGHT', value: rebindingDir === 3 ? 'PRESS KEY' : formatKeyCode(prefs.keybinds[3]) },
+      { type: 'toggle', key: 'botplay', name: 'BOTPLAY', checked: Boolean(prefs.botplay) },
+      { type: 'choice', name: 'BOTPLAY KEY', value: rebindingBotplayKey ? '0-9 OR F1-F12' : (prefs.botplayKey === 'F5' ? 'F5 OR F9' : formatKeyCode(prefs.botplayKey)) },
+      { type: 'choice', name: 'FPS CAP', value: Number(prefs.fpsCap) > 0 ? `${prefs.fpsCap} FPS` : 'UNLIMITED' },
+      { type: 'toggle', key: 'showFps', name: 'FPS COUNTER', checked: Boolean(prefs.showFps) },
+      { type: 'choice', name: optionsReturnState === 'paused' ? 'BACK TO SONG' : 'BACK TO MENU', value: 'ESC' },
     ];
 
-    rows.forEach((row, idx) => {
-      const w = 880;
-      const h = 40;
-      const x = (CANVAS_WIDTH - w) / 2;
-      const y = 66 + idx * 48;
+    const visibleRows = 7;
+    const halfWindow = Math.floor(visibleRows / 2);
+    const targetCenter = Math.max(halfWindow, Math.min(rows.length - 1 - halfWindow, optionSelection));
+    const lerpFactor = 1 - Math.exp(-15 * dt);
+    if (!Number.isFinite(smoothOptionCenter)) smoothOptionCenter = targetCenter;
+    smoothOptionCenter += (targetCenter - smoothOptionCenter) * lerpFactor;
+    if (Math.abs(targetCenter - smoothOptionCenter) < 0.002) smoothOptionCenter = targetCenter;
+
+    if (smoothOptionRowX.length !== rows.length) {
+      smoothOptionRowX = rows.map((_, i) => (i === optionSelection ? 118 : 85));
+    }
+
+    for (let idx = 0; idx < rows.length; idx++) {
+      const row = rows[idx];
       const selected = optionSelection === idx;
+      const targetX = selected ? 118 : 85;
+      smoothOptionRowX[idx] += (targetX - smoothOptionRowX[idx]) * lerpFactor;
+      const x = smoothOptionRowX[idx];
 
-      hoverBoxes.push({ x, y, w, h, index: idx });
+      const relSlot = idx - (smoothOptionCenter - halfWindow);
+      const y = 96 + relSlot * 84;
+      if (y < -60 || y > CANVAS_HEIGHT - 36) continue;
 
-      ctx.save();
-      drawRoundedRect(x, y, w, h, 8);
-      ctx.fillStyle = selected ? 'rgba(0, 0, 0, 0.85)' : 'rgba(0, 0, 0, 0.42)';
-      ctx.fill();
-      if (selected) {
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = '#FFD838';
-        ctx.stroke();
+      const edgeFade = Math.min(1, Math.max(0, (y + 30) / 70), Math.max(0, (CANVAS_HEIGHT - 44 - y) / 70));
+      const alpha = (row.locked ? 0.45 : (selected ? 1.0 : 0.65)) * edgeFade;
+
+      hoverBoxes.push({ x: 65, y: y - 10, w: CANVAS_WIDTH - 130, h: 72, index: idx });
+
+      if (row.type === 'toggle') {
+        alphabetRenderer.drawText(ctx, row.name, x, y, {
+          scale: selected ? 0.68 : 0.62,
+          align: 'left',
+          timeNow: now,
+          alpha,
+          fallbackColor: selected ? '#FFD838' : '#FFFFFF',
+        });
+        drawOptionCheckbox(row.key, row.checked, CANVAS_WIDTH - 135, y + 24, dt);
+      } else {
+        const displayLine = `${row.name}: ${row.value}`;
+        alphabetRenderer.drawText(ctx, displayLine, x, y, {
+          scale: selected ? 0.68 : 0.62,
+          align: 'left',
+          timeNow: now,
+          alpha,
+          fallbackColor: selected ? '#FFD838' : '#FFFFFF',
+        });
       }
+    }
 
-      ctx.font = 'bold 21px "VCR OSD Mono", "Segoe UI", sans-serif';
-      ctx.textAlign = 'left';
-      drawShadowText(selected ? `> ${row.name}` : row.name, x + 22, y + 29, selected ? '#FFD838' : '#E2E8F0', 2);
-
-      ctx.textAlign = 'right';
-      const valColor = selected
-        ? '#FFFFFF'
-        : (idx === 1 && prefs.layout === 'vslice' ? '#94A3B8' : '#38BDF8');
-      drawShadowText(row.value, x + w - 22, y + 29, valColor, 2);
-      ctx.restore();
-    });
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 16px "VCR OSD Mono", "Segoe UI", sans-serif';
+    drawShadowText(`UP / DOWN TO SCROLL (${optionSelection + 1}/${rows.length})  |  ENTER / CLICK TO CHANGE  |  ESC TO EXIT`, CANVAS_WIDTH / 2, CANVAS_HEIGHT - 18, '#FFFFFF', 2);
+    ctx.restore();
   }
-
   function renderOffsetCalibrator() {
     hoverBoxes = [];
 
@@ -4584,16 +4950,36 @@ export async function init() {
     const pDownscroll = isPlayerDownscroll(prefs);
     iconBeatScale += (1.0 - iconBeatScale) * Math.min(1, dt * 10);
 
-    if (prefs.layout === 'vslice') {
+    const showVsliceTouchLanes = prefs.layout === 'vslice' || ('ontouchstart' in window && navigator.maxTouchPoints > 0);
+    if (showVsliceTouchLanes) {
+      const laneColors = ['rgba(194, 75, 153, 0.16)', 'rgba(0, 255, 255, 0.16)', 'rgba(18, 250, 5, 0.16)', 'rgba(249, 57, 63, 0.16)'];
+      const laneW = CANVAS_WIDTH / 4;
       ctx.save();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+      for (let i = 0; i < 4; i++) {
+        if (heldDirs[i]) {
+          ctx.fillStyle = laneColors[i];
+          ctx.fillRect(i * laneW, 0, laneW, CANVAS_HEIGHT);
+        }
+      }
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
       ctx.lineWidth = 2;
       for (let i = 1; i < 4; i++) {
-        const lx = (CANVAS_WIDTH / 4) * i;
+        const lx = laneW * i;
         ctx.beginPath();
         ctx.moveTo(lx, 0);
         ctx.lineTo(lx, CANVAS_HEIGHT);
         ctx.stroke();
+      }
+      if ('ontouchstart' in window && navigator.maxTouchPoints > 0) {
+        drawRoundedRect(CANVAS_WIDTH - 82, 16, 64, 52, 12);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(CANVAS_WIDTH - 60, 29, 7, 26);
+        ctx.fillRect(CANVAS_WIDTH - 45, 29, 7, 26);
       }
       ctx.restore();
     }
@@ -4609,6 +4995,7 @@ export async function init() {
       const notes = activeChart.notes;
       for (let i = noteScanStart; i < notes.length; i++) {
         const note = notes[i];
+        if (note.time > songTime + 2.5) break;
         if (note.side === 'opponent' && !showOpponentNotes) continue;
         if (note.missed) continue;
         if (note.hit && note.sustain <= 0.05) continue;
@@ -4683,11 +5070,16 @@ export async function init() {
       const acc = totalNotesJudged > 0 ? ((accuracySum / totalNotesJudged) * 100).toFixed(1) : '100.0';
       const tag = activeCharVariation === 'pico' ? `${activeDiffName.toUpperCase()} - PICO` : activeDiffName.toUpperCase();
       cachedHudText = `${activeSongMeta.title} [${tag}] - Score: ${score}  |  Misses: ${misses}  |  Accuracy: ${acc}%`;
+      hudTextCtx.clearRect(0, 0, hudTextCanvas.width, hudTextCanvas.height);
+      hudTextCtx.font = 'bold 17px "VCR OSD Mono", "Segoe UI", sans-serif';
+      hudTextCtx.textAlign = 'center';
+      hudTextCtx.fillStyle = '#000000';
+      hudTextCtx.fillText(cachedHudText, hudTextCanvas.width / 2 + 2, 24);
+      hudTextCtx.fillStyle = '#FFFFFF';
+      hudTextCtx.fillText(cachedHudText, hudTextCanvas.width / 2, 22);
     }
 
-    ctx.font = 'bold 17px "VCR OSD Mono", "Segoe UI", sans-serif';
-    ctx.textAlign = 'center';
-    drawShadowText(cachedHudText, CANVAS_WIDTH / 2, barY + 42, '#FFFFFF', 2);
+    ctx.drawImage(hudTextCanvas, (CANVAS_WIDTH - hudTextCanvas.width) / 2, barY + 20);
 
     const isBotplayActive = Boolean(prefs.botplay) && fpReturnMode !== 'online' && !onlineSession;
     if (isBotplayActive) {
@@ -4712,41 +5104,202 @@ export async function init() {
     }
   }
 
+  let resultsAnimStart = 0;
+
   function renderResultsScreen(now) {
+    if (!resultsAnimStart || now - resultsAnimStart > 120000) {
+      resultsAnimStart = now;
+    }
+    const elapsed = (now - resultsAnimStart) / 1000;
+    const countT = Math.min(1, elapsed / 0.85);
+    const easeOut = 1 - Math.pow(1 - countT, 3);
+
     hoverBoxes = [{ x: 0, y: 0, w: CANVAS_WIDTH, h: CANVAS_HEIGHT, index: 0 }];
-    ctx.fillStyle = 'rgba(8, 10, 18, 0.82)';
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(7, 9, 18, 0.86)';
     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
-    const acc = totalNotesJudged > 0 ? ((accuracySum / totalNotesJudged) * 100).toFixed(2) : '100.00';
+    // Subtle arcade diagonal stripe accent
+    ctx.fillStyle = 'rgba(49, 176, 209, 0.06)';
+    ctx.fillRect(0, 0, CANVAS_WIDTH, 165);
 
-    alphabetRenderer.drawText(ctx, 'STAGE CLEAR!', CANVAS_WIDTH / 2, 110, {
-      scale: 0.9,
-      align: 'center',
-      timeNow: now,
-      fallbackColor: '#31B0D1',
-    });
+    const rawAcc = totalNotesJudged > 0 ? (accuracySum / totalNotesJudged) * 100 : 100;
+    const animScore = Math.round(score * easeOut);
+    const animAcc = (rawAcc * easeOut).toFixed(2);
+    const rank = getFreeplayRank(rawAcc, misses === 0);
+
+    const rankColors = {
+      P_GOLD: '#FFD838',
+      P: '#FF66D9',
+      E: '#FDE047',
+      G_GREAT: '#FB923C',
+      G_GOOD: '#E2E8F0',
+      L: '#60A5FA',
+    };
+    const rankColor = rankColors[rank] || '#FFFFFF';
+
+    // 1. Header: You're Gone
+    ctx.textAlign = 'center';
+    ctx.font = '74px "You\'re Gone", "VCR OSD Mono Bold", sans-serif';
+    drawShadowText('STAGE CLEAR!', CANVAS_WIDTH / 2, 102, '#38BDF8', 4);
+
+    // 2. Track & Difficulty Subtitle: Quantico + 5by7 Bold
+    const mixSuffix = activeCharVariation === 'pico' ? '  //  PICO MIX' : '';
+    ctx.font = 'bold 26px "Quantico", "VCR OSD Mono Bold", sans-serif';
+    drawShadowText(
+      `${activeSongMeta.title.toUpperCase()}  •  ${activeDiffName.toUpperCase()}${mixSuffix}`,
+      CANVAS_WIDTH / 2,
+      146,
+      '#E2E8F0',
+      2,
+    );
+
+    // 3. Main Scorecard Container
+    const cardX = 220;
+    const cardY = 180;
+    const cardW = 840;
+    const cardH = 380;
+
+    drawRoundedRect(cardX, cardY, cardW, cardH, 18);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+    ctx.stroke();
+
+    // Left Column: Rank Badge Box
+    const badgeX = cardX + 36;
+    const badgeY = cardY + 34;
+    const badgeW = 240;
+    const badgeH = 312;
+
+    drawRoundedRect(badgeX, badgeY, badgeW, badgeH, 14);
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.78)';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = rankColor;
+    ctx.stroke();
 
     ctx.textAlign = 'center';
-    ctx.font = 'bold 28px "VCR OSD Mono", "Segoe UI", sans-serif';
-    drawShadowText(`${activeSongMeta.title}  -  ${activeDiffName.toUpperCase()}`, CANVAS_WIDTH / 2, 225, '#FFFFFF', 2);
-    drawShadowText(`Final Score: ${score}`, CANVAS_WIDTH / 2, 275, '#FFFFFF', 2);
-    drawShadowText(`Accuracy: ${acc}%`, CANVAS_WIDTH / 2, 325, '#FFFFFF', 2);
-    drawShadowText(`Max Combo: ${maxCombo}`, CANVAS_WIDTH / 2, 375, '#FFFFFF', 2);
-    drawShadowText(`Misses: ${misses}`, CANVAS_WIDTH / 2, 425, '#FFFFFF', 2);
+    ctx.font = 'bold 20px "5by7 Bold", "VCR OSD Mono", sans-serif';
+    drawShadowText('CLEAR RANK', badgeX + badgeW / 2, badgeY + 42, '#94A3B8', 2);
 
-    ctx.font = '20px "VCR OSD Mono", "Segoe UI", sans-serif';
-    drawShadowText('Press Enter or Click Anywhere to Continue', CANVAS_WIDTH / 2, 540, '#94A3B8', 2);
+    const pulse = 1 + Math.sin(now / 260) * 0.03;
+    ctx.save();
+    ctx.translate(badgeX + badgeW / 2, badgeY + 174);
+    ctx.scale(pulse, pulse);
+    drawRankBadge(rank, 0, 0, now, 3.3, true);
+    ctx.restore();
+
+    const clearTag = misses === 0 ? 'FULL COMBO!' : 'SONG COMPLETE';
+    ctx.font = 'bold 18px "5by7 Bold", "VCR OSD Mono", sans-serif';
+    drawShadowText(clearTag, badgeX + badgeW / 2, badgeY + 286, misses === 0 ? '#FFD838' : '#38BDF8', 2);
+
+    // Right Column: Digital Score & Stats
+    const rightX = badgeX + badgeW + 44;
+    const rightW = cardX + cardW - rightX - 36;
+
+    // Score Readout (DS-Digital)
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 20px "Quantico", sans-serif';
+    drawShadowText('FINAL SCORE', rightX, cardY + 62, '#94A3B8', 2);
+
+    ctx.font = '68px "DS-Digital", "VCR OSD Mono Bold", monospace';
+    drawShadowText(String(animScore).padStart(7, '0'), rightX, cardY + 124, '#FFD838', 3);
+
+    // Divider line
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.22)';
+    ctx.fillRect(rightX, cardY + 144, rightW, 2);
+
+    // Accuracy Readout (DS-Digital)
+    ctx.font = 'bold 20px "Quantico", sans-serif';
+    drawShadowText('ACCURACY', rightX, cardY + 182, '#94A3B8', 2);
+
+    ctx.font = '56px "DS-Digital", "VCR OSD Mono Bold", monospace';
+    drawShadowText(`${animAcc}%`, rightX, cardY + 234, '#38BDF8', 3);
+
+    // Bottom Sub-stats (Quantico + 5by7 Bold)
+    const subY = cardY + 282;
+    drawRoundedRect(rightX, subY, rightW / 2 - 10, 64, 10);
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.65)';
+    ctx.fill();
+    ctx.font = 'bold 16px "Quantico", sans-serif';
+    ctx.fillStyle = '#94A3B8';
+    ctx.fillText('MAX COMBO', rightX + 16, subY + 24);
+    ctx.font = 'bold 26px "5by7 Bold", "VCR OSD Mono", sans-serif';
+    drawShadowText(`${maxCombo}x`, rightX + 16, subY + 52, '#4ADE80', 2);
+
+    const missBoxX = rightX + rightW / 2 + 10;
+    drawRoundedRect(missBoxX, subY, rightW / 2 - 10, 64, 10);
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.65)';
+    ctx.fill();
+    ctx.font = 'bold 16px "Quantico", sans-serif';
+    ctx.fillStyle = '#94A3B8';
+    ctx.fillText('MISSES', missBoxX + 16, subY + 24);
+    ctx.font = 'bold 26px "5by7 Bold", "VCR OSD Mono", sans-serif';
+    drawShadowText(`${misses}`, missBoxX + 16, subY + 52, misses === 0 ? '#4ADE80' : '#F87171', 2);
+
+    // 4. Footer Prompt: VCR OSD Mono Bold
+    const blinkAlpha = 0.6 + 0.4 * Math.sin(now / 320);
+    ctx.globalAlpha = blinkAlpha;
+    ctx.textAlign = 'center';
+    ctx.font = '22px "VCR OSD Mono Bold", "VCR OSD Mono", sans-serif';
+    drawShadowText('PRESS ENTER OR CLICK ANYWHERE TO CONTINUE', CANVAS_WIDTH / 2, 628, '#E2E8F0', 2);
+    ctx.restore();
   }
 
   // ==========================================================================
   // MAIN ANIMATION LOOP
   // ==========================================================================
 
+  const loopToken = (window.__mfLoopToken = (window.__mfLoopToken || 0) + 1);
   let lastTime = performance.now();
+  const fpsTimestamps = [];
+  let currentFps = 60;
+  let cachedFpsLabel = 'FPS: 60';
+  let cachedFpsWidth = 96;
+  let lastFpsTextUpdate = 0;
+
+  function renderFpsCounter() {
+    if (!prefs.showFps) return;
+    ctx.save();
+    ctx.fillStyle = 'rgba(10, 12, 20, 0.72)';
+    ctx.fillRect(10, 10, cachedFpsWidth, 26);
+    ctx.font = 'bold 15px "VCR OSD Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = currentFps >= 50 ? '#4ADE80' : (currentFps >= 28 ? '#FACC15' : '#F87171');
+    ctx.fillText(cachedFpsLabel, 18, 15);
+    ctx.restore();
+  }
 
   function loop(now) {
-    const dt = Math.min((now - lastTime) / 1000, 0.05);
+    if (window.__mfLoopToken !== loopToken) return;
+
+    const cap = Number(prefs.fpsCap) || 0;
+    const elapsed = now - lastTime;
+    if (cap > 0) {
+      const minInterval = Math.max(4, (1000 / cap) - 1.5);
+      if (elapsed < minInterval) {
+        requestAnimationFrame(loop);
+        return;
+      }
+    }
+
+    const frameStart = performance.now();
+    const dt = Math.min(elapsed / 1000, 0.05);
     lastTime = now;
+
+    fpsTimestamps.push(now);
+    const cutoff = now - 1000;
+    while (fpsTimestamps.length > 0 && fpsTimestamps[0] < cutoff) {
+      fpsTimestamps.shift();
+    }
+    currentFps = fpsTimestamps.length;
+
+
+
 
     if (gameState === 'title') {
       renderTitleScreen(now);
@@ -4982,7 +5535,7 @@ export async function init() {
             combo = 0;
             totalNotesJudged++;
             score -= 10;
-            if (fpReturnMode !== 'online') health = Math.max(0, health - 0.08);
+            if (fpReturnMode !== 'online') health = Math.max(0, health - 0.08); else health = Math.max(0.04, Math.min(1.96, health - 0.055 * (localSide === 'opponent' ? -1 : 1)));
             if (localSinger) localSinger.playAnim(dirToMissAnim[n.dir], true, false);
             if (playerVoiceGain) {
               playerVoiceGain.gain.setValueAtTime(0, audioCtx.currentTime);
@@ -5099,6 +5652,15 @@ export async function init() {
       titleFlashAlpha = Math.max(0, titleFlashAlpha - dt * 2.5);
     }
 
+    if (now - lastFpsTextUpdate >= 150) {
+      lastFpsTextUpdate = now;
+      const capText = cap > 0 ? ` / ${cap}` : '';
+      const frameMs = (performance.now() - frameStart).toFixed(1);
+      cachedFpsLabel = `FPS: ${currentFps}${capText} (${frameMs}ms)`;
+      cachedFpsWidth = cachedFpsLabel.length * 9.5 + 18;
+    }
+
+    renderFpsCounter();
     requestAnimationFrame(loop);
   }
 

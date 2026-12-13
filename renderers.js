@@ -19,6 +19,7 @@ export class AnimateAtlasRenderer {
     this.sprites = new Map();
     this.symbols = new Map();
     this.bakedFrames = [];
+    this.timelineCache = new Map();
 
     const spriteList = spriteJson.ATLAS?.SPRITES || [];
     for (const entry of spriteList) {
@@ -103,12 +104,14 @@ export class AnimateAtlasRenderer {
       }
     }
 
-    const probeSize = 2048;
+    const probeSize = 512;
+    const probeScale = 0.25;
     const probe = document.createElement('canvas');
     probe.width = probeSize;
     probe.height = probeSize;
-    const pctx = probe.getContext('2d');
+    const pctx = probe.getContext('2d', { willReadFrequently: true });
     pctx.translate(probeSize / 2, probeSize / 2);
+    pctx.scale(probeScale, probeScale);
     this._renderTimeline(pctx, this.mainTimeline, startFrame, 0);
 
     const data = pctx.getImageData(0, 0, probeSize, probeSize).data;
@@ -116,8 +119,8 @@ export class AnimateAtlasRenderer {
     let minY = probeSize;
     let maxX = 0;
     let maxY = 0;
-    for (let y = 0; y < probeSize; y += 4) {
-      for (let x = 0; x < probeSize; x += 4) {
+    for (let y = 0; y < probeSize; y += 2) {
+      for (let x = 0; x < probeSize; x += 2) {
         if (data[(y * probeSize + x) * 4 + 3] > 20) {
           if (x < minX) minX = x;
           if (x > maxX) maxX = x;
@@ -126,36 +129,44 @@ export class AnimateAtlasRenderer {
         }
       }
     }
+    probe.width = 0;
+    probe.height = 0;
 
-    const cx = maxX > minX ? (minX + maxX) / 2 - probeSize / 2 : 0;
-    const bottomY = maxY > minY ? maxY - probeSize / 2 : 0;
-    const rawW = Math.max(200, maxX - minX + 40);
-    const rawH = Math.max(200, maxY - minY + 40);
+    const cx = maxX > minX ? ((minX + maxX) / 2 - probeSize / 2) / probeScale : 0;
+    const bottomY = maxY > minY ? (maxY - probeSize / 2) / probeScale : 0;
+    const rawW = Math.max(200, (maxX - minX) / probeScale + 40);
+    const rawH = Math.max(200, (maxY - minY) / probeScale + 40);
     this.centerOffsetX = cx;
     this.bottomOffsetY = bottomY;
     this.width = rawW;
     this.height = rawH;
 
-    const outW = 480;
-    const outH = 480;
-    const fitScale = Math.min((outW - 12) / rawW, (outH - 12) / rawH);
+    this._idleStartFrame = startFrame;
+    this._idleSpan = Math.min(24, Math.max(1, span));
+    this._idleOutSize = 360;
+    this._idleFitScale = Math.min((this._idleOutSize - 12) / rawW, (this._idleOutSize - 12) / rawH);
+    this.bakedFrames = new Array(this._idleSpan).fill(null);
+  }
 
-    for (let i = 0; i < span; i++) {
-      const frameCanvas = document.createElement('canvas');
-      frameCanvas.width = outW;
-      frameCanvas.height = outH;
-      const fctx = frameCanvas.getContext('2d');
-      fctx.translate(outW / 2 - cx * fitScale, outH - 6 - bottomY * fitScale);
-      fctx.scale(fitScale, fitScale);
-      this._renderTimeline(fctx, this.mainTimeline, startFrame + i, 0);
-      this.bakedFrames.push(frameCanvas);
-    }
+  _getBakedIdleFrame(idx) {
+    if (this.bakedFrames[idx]) return this.bakedFrames[idx];
+    const outSize = this._idleOutSize;
+    const fitScale = this._idleFitScale;
+    const frameCanvas = document.createElement('canvas');
+    frameCanvas.width = outSize;
+    frameCanvas.height = outSize;
+    const fctx = frameCanvas.getContext('2d');
+    fctx.translate(outSize / 2 - this.centerOffsetX * fitScale, outSize - 6 - this.bottomOffsetY * fitScale);
+    fctx.scale(fitScale, fitScale);
+    this._renderTimeline(fctx, this.mainTimeline, this._idleStartFrame + idx, 0);
+    this.bakedFrames[idx] = frameCanvas;
+    return frameCanvas;
   }
 
   drawAtBottomCenter(ctx, targetCenterX, targetBottomY, desiredHeight, timeSec = 0) {
     if (!this.valid || this.bakedFrames.length === 0) return;
     const idx = Math.floor(timeSec * this.fps) % this.bakedFrames.length;
-    const img = this.bakedFrames[idx];
+    const img = this._getBakedIdleFrame(idx);
     const scale = desiredHeight / img.height;
     const dw = img.width * scale;
     const dh = img.height * scale;
@@ -168,11 +179,34 @@ export class AnimateAtlasRenderer {
     if (!label) return;
 
     const localFrame = Math.max(0, Math.min(label.duration - 1, Math.floor(frameOffset)));
+    const cacheKey = `:`;
+    let entry = this.timelineCache.get(cacheKey);
+    if (!entry) {
+      const pad = 40;
+      const cw = Math.min(1024, Math.max(256, Math.ceil((this.width || 512) + pad * 2)));
+      const ch = Math.min(1024, Math.max(256, Math.ceil((this.height || 512) + pad * 2)));
+      const anchorX = cw / 2;
+      const anchorY = ch - pad;
+      const off = document.createElement('canvas');
+      off.width = cw;
+      off.height = ch;
+      const octx = off.getContext('2d');
+      octx.translate(anchorX - this.centerOffsetX, anchorY - this.bottomOffsetY);
+      this._renderTimeline(octx, this.mainTimeline, label.start + localFrame, 0);
+      entry = { canvas: off, anchorX, anchorY };
+      if (this.timelineCache.size >= 96) {
+        const oldestKey = this.timelineCache.keys().next().value;
+        const oldest = this.timelineCache.get(oldestKey);
+        if (oldest?.canvas) { oldest.canvas.width = 0; oldest.canvas.height = 0; }
+        this.timelineCache.delete(oldestKey);
+      }
+      this.timelineCache.set(cacheKey, entry);
+    }
+
     ctx.save();
     ctx.translate(x, bottomY);
     ctx.scale(flipX ? -scale : scale, scale);
-    ctx.translate(-this.centerOffsetX, -this.bottomOffsetY);
-    this._renderTimeline(ctx, this.mainTimeline, label.start + localFrame, 0);
+    ctx.drawImage(entry.canvas, -entry.anchorX, -entry.anchorY);
     ctx.restore();
   }
 
@@ -277,24 +311,73 @@ export class FNFAlphabetRenderer {
     if (atlas) this._indexGlyphs();
   }
 
+  _exactFrames(prefix) {
+    if (!this.atlas || !Array.isArray(this.atlas.frames)) return [];
+    const target = prefix.trim();
+    const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`^${escaped}(?:\\s+instance\\s+1)?\\s*\\d*$`, 'i');
+    return this.atlas.frames
+      .filter((f) => {
+        const name = (f.name || '').trim();
+        return name.toLowerCase() === target.toLowerCase() || re.test(name);
+      })
+      .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  }
+
+  _firstAvailable(prefixes) {
+    for (const prefix of prefixes) {
+      const frames = this._exactFrames(prefix);
+      if (frames.length > 0) return frames;
+    }
+    return [];
+  }
+
   _indexGlyphs() {
     for (let code = 65; code <= 90; code++) {
-      const ch = String.fromCharCode(code);
-      const frames = getAtlasAnimFrames(this.atlas, `${ch} bold`);
+      const upper = String.fromCharCode(code);
+      const lower = upper.toLowerCase();
+      const frames = this._firstAvailable([`${lower} bold`, `${upper} bold`]);
+      if (frames.length > 0) this.glyphs.set(upper, frames);
+    }
+    for (let d = 0; d <= 9; d++) {
+      const ch = String(d);
+      const frames = this._firstAvailable([`${ch} bold`, ch]);
       if (frames.length > 0) this.glyphs.set(ch, frames);
     }
     const symbolMap = {
-      '!': 'exclamation point',
-      '?': 'question mark',
-      '.': 'period',
-      ',': 'comma',
-      '-': 'dash',
-      '+': 'plus',
-      ':': 'colon',
-      '&': 'ampersand',
+      '!': ['exclamation bold', 'exclamation point', '! bold'],
+      '?': ['question bold', 'question mark', '? bold'],
+      '.': ['period bold', 'period', '. bold'],
+      ',': ['comma bold', 'comma', ', bold'],
+      "'": ['apostrophe bold', 'apostrophe'],
+      '"': ['quote bold', 'start quote bold', 'end quote bold'],
+      '-': ['- bold', 'dash bold', '-'],
+      '+': ['+ bold', '+'],
+      ':': [': bold', ':'],
+      ';': ['; bold', ';'],
+      '&': ['& bold', 'amp bold', 'amp'],
+      '%': ['% bold', '%'],
+      '(': ['( bold', '('],
+      ')': [') bold', ')'],
+      '[': ['[ bold', '['],
+      ']': ['] bold', ']'],
+      '{': ['{ bold', '{'],
+      '}': ['} bold', '}'],
+      '<': ['< bold', '<'],
+      '>': ['> bold', '>'],
+      '@': ['@ bold', '@'],
+      '^': ['^ bold', '^'],
+      '_': ['_ bold', '_'],
+      '*': ['* bold', 'bullet bold', '*'],
+      '#': ['# bold', 'hashtag'],
+      '$': ['$ bold', 'dollarsign'],
+      '/': ['forward slash bold', 'forward slash'],
+      '\\': ['back slash bold', 'back slash'],
+      '|': ['| bold', '|'],
+      '~': ['~ bold', '~'],
     };
-    for (const [ch, prefix] of Object.entries(symbolMap)) {
-      const frames = getAtlasAnimFrames(this.atlas, prefix);
+    for (const [ch, prefixes] of Object.entries(symbolMap)) {
+      const frames = this._firstAvailable(prefixes);
       if (frames.length > 0) this.glyphs.set(ch, frames);
     }
   }
@@ -308,7 +391,7 @@ export class FNFAlphabetRenderer {
         continue;
       }
       const frames = this.glyphs.get(rawCh);
-      total += (frames && frames[0]) ? (frames[0].frameWidth - 4) * scale : 30 * scale;
+      total += (frames && frames[0]) ? (frames[0].frameWidth + 2) * scale : 28 * scale;
     }
     return total;
   }
@@ -326,10 +409,19 @@ export class FNFAlphabetRenderer {
     ctx.save();
     if (alpha !== 1) ctx.globalAlpha = alpha;
 
+    const drawCanvasGlyph = (str, gx, gy, textAlign) => {
+      ctx.textAlign = textAlign;
+      ctx.font = `bold ${Math.round(54 * scale)}px "VCR OSD Mono", "Segoe UI", sans-serif`;
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = Math.max(4, Math.round(8 * scale));
+      ctx.strokeStyle = '#000000';
+      ctx.strokeText(str, gx, gy);
+      ctx.fillStyle = fallbackColor;
+      ctx.fillText(str, gx, gy);
+    };
+
     if (!this.atlas || this.glyphs.size === 0) {
-      ctx.textAlign = align;
-      ctx.font = fallbackFont;
-      drawShadowText(text, x, y + 36 * scale, fallbackColor, 3);
+      drawCanvasGlyph(text, x, y + 44 * scale, align);
       ctx.restore();
       return;
     }
@@ -355,18 +447,16 @@ export class FNFAlphabetRenderer {
         const charH = frame.frameHeight * scale;
         const yOffset = (68 * scale - charH) * 0.5;
         drawSparrowFrame(ctx, this.atlas, frame, cursorX, y + yOffset, { scale });
-        cursorX += (frame.frameWidth - 4) * scale;
+        cursorX += (frame.frameWidth + 2) * scale;
       } else {
-        ctx.font = fallbackFont;
-        drawShadowText(ch, cursorX, y + 46 * scale, fallbackColor, 3);
-        cursorX += 30 * scale;
+        drawCanvasGlyph(ch, cursorX, y + 46 * scale, 'left');
+        cursorX += 26 * scale;
       }
     }
 
     ctx.restore();
   }
 }
-
 export class StageCamera {
   constructor(scrollX, scrollY, zoom) {
     this.verticalBounds = null;
@@ -885,22 +975,15 @@ export class FNFCharacter {
     const frame = this.currentAnim.frames[this.frameIndex];
     if (!frame) return;
 
+    const [offX, offY] = this.currentAnim.offsets || [0, 0];
+    const effectiveOffX = offX;
+    const offsetScale = s / this.scale;
+
     if (this.anchorBottomCenter) {
       const fullW = frame.frameWidth * s;
       const fullH = frame.frameHeight * s;
-      const nudgeMap = {
-        singLEFT: [-18, 0],
-        singDOWN: [0, 14],
-        singUP: [0, -18],
-        singRIGHT: [18, 0],
-        singLEFTmiss: [-14, 6],
-        singDOWNmiss: [0, 18],
-        singUPmiss: [0, -12],
-        singRIGHTmiss: [14, 6],
-      };
-      const [nx, ny] = nudgeMap[this.currentAnim.name] || [0, 0];
-      const drawX = baseX - fullW / 2 + nx;
-      const drawY = baseY - fullH + ny;
+      const drawX = baseX - fullW / 2 - effectiveOffX * offsetScale;
+      const drawY = baseY - fullH - offY * offsetScale;
 
       drawSparrowFrame(ctx, this.atlas, frame, drawX, drawY, {
         scale: s,
@@ -911,10 +994,8 @@ export class FNFCharacter {
       return;
     }
 
-    const [offX, offY] = this.currentAnim.offsets;
-    const effectiveOffX = this.flipX ? -offX : offX;
-    const drawX = baseX - effectiveOffX * (s / this.scale);
-    const drawY = baseY - offY * (s / this.scale);
+    const drawX = baseX - effectiveOffX * offsetScale;
+    const drawY = baseY - offY * offsetScale;
 
     drawSparrowFrame(ctx, this.atlas, frame, drawX, drawY, {
       scale: s,

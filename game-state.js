@@ -48,6 +48,8 @@ export function drawShadowText(text, x, y, fill = '#FFFFFF', shadowOffset = 2) {
 // 1. PERSISTENT PREFS & IN-MEMORY CACHED HIGH SCORES
 // ============================================================================
 
+const VALID_FPS_CAPS = [30, 45, 60, 75, 90, 120, 0];
+
 const DEFAULT_PREFS = {
   layout: 'vslice',
   downscroll: true,
@@ -59,6 +61,8 @@ const DEFAULT_PREFS = {
   noteOffset: 0,
   comboOffset: [0, 0, 0, 0],
   keybinds: ['KeyA', 'KeyS', 'KeyW', 'KeyD'],
+  fpsCap: 60,
+  showFps: true,
 };
 
 export function isPlayerDownscroll(prefs) {
@@ -94,6 +98,8 @@ export function loadPrefs() {
       keybinds: Array.isArray(saved.keybinds) && saved.keybinds.length === 4
         ? saved.keybinds
         : [...DEFAULT_PREFS.keybinds],
+      fpsCap: VALID_FPS_CAPS.includes(Number(saved.fpsCap)) ? Number(saved.fpsCap) : 60,
+      showFps: saved.showFps !== undefined ? Boolean(saved.showFps) : true,
     };
   } catch {
     return {

@@ -13,14 +13,24 @@ export async function loadCustomFont(familyName, url) {
   }
 }
 
+async function promoteToGpuBitmap(img) {
+  try {
+    if (typeof img.decode === 'function') await img.decode();
+    if (typeof createImageBitmap === 'function') {
+      return await createImageBitmap(img);
+    }
+  } catch {}
+  return img;
+}
+
 export function loadImage(src, fallbackSrc = null) {
   return new Promise((resolve, reject) => {
     const img = new Image();
-    img.onload = () => resolve(img);
+    img.onload = () => promoteToGpuBitmap(img).then(resolve);
     img.onerror = () => {
       if (fallbackSrc) {
         const fb = new Image();
-        fb.onload = () => resolve(fb);
+        fb.onload = () => promoteToGpuBitmap(fb).then(resolve);
         fb.onerror = () => reject(new Error(`Failed to load image: ${src}`));
         fb.src = fallbackSrc;
       } else {
@@ -78,25 +88,53 @@ export async function loadOptionalChartJSON(src) {
 }
 
 const audioBufferCache = new Map();
+const MAX_AUDIO_CACHE_ENTRIES = 3;
+
+function setBoundedAudioCache(src, value) {
+  if (audioBufferCache.has(src)) audioBufferCache.delete(src);
+  audioBufferCache.set(src, value);
+  if (value !== null) {
+    let nonNullCount = 0;
+    for (const [k, v] of audioBufferCache.entries()) {
+      if (v !== null) nonNullCount++;
+      if (nonNullCount > MAX_AUDIO_CACHE_ENTRIES) {
+        for (const [oldKey, oldVal] of audioBufferCache.entries()) {
+          if (oldVal !== null) {
+            audioBufferCache.delete(oldKey);
+            break;
+          }
+        }
+        break;
+      }
+    }
+  }
+}
 
 export async function loadAudioBuffer(audioCtx, src) {
-  if (audioBufferCache.has(src)) return audioBufferCache.get(src);
+  if (audioBufferCache.has(src)) {
+    const cached = audioBufferCache.get(src);
+    if (cached !== null) {
+      audioBufferCache.delete(src);
+      audioBufferCache.set(src, cached);
+    }
+    return cached;
+  }
   try {
     const res = await fetch(src);
     if (!res.ok) {
-      audioBufferCache.set(src, null);
+      setBoundedAudioCache(src, null);
       return null;
     }
     const arrayBuf = await res.arrayBuffer();
     if (arrayBuf.byteLength < 64) {
-      audioBufferCache.set(src, null);
+      setBoundedAudioCache(src, null);
       return null;
     }
     const decoded = await audioCtx.decodeAudioData(arrayBuf);
-    audioBufferCache.set(src, decoded);
+    setBoundedAudioCache(src, decoded);
     return decoded;
   } catch {
-    audioBufferCache.set(src, null);
+    setBoundedAudioCache(src, null);
     return null;
   }
 }
@@ -120,8 +158,11 @@ warmupCanvas.height = 16;
 const warmupCtx = warmupCanvas.getContext('2d');
 
 export async function prewarmImages(images) {
+  const seen = new Set();
   for (const img of images) {
-    if (!img) continue;
+    if (!img || seen.has(img)) continue;
+    seen.add(img);
+    if (typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap) continue;
     try {
       if (typeof img.decode === 'function') await img.decode();
     } catch {
@@ -151,7 +192,7 @@ export async function loadSparrowAtlas(xmlUrl, imageUrl, fallbackXmlUrl = null, 
   ]);
 
   const parser = new DOMParser();
-  const xmlDoc = parser.parseFromString(xmlText, 'application/xml');
+  const safeXml = xmlText.replace(/name="<(\d*)"/g, 'name="&lt;$1"'); const xmlDoc = parser.parseFromString(safeXml, 'application/xml');
   const subTextures = xmlDoc.querySelectorAll('SubTexture');
   if (!subTextures || subTextures.length === 0) {
     throw new Error(`No SubTextures found in: ${xmlUrl}`);
@@ -191,7 +232,7 @@ export async function loadSparrowAtlas(xmlUrl, imageUrl, fallbackXmlUrl = null, 
     frames,
     usedFallback,
     cache: new Map(),
-    useTrimmedCache: image.width >= 2048 || image.height >= 2048,
+    useTrimmedCache: false,
   };
 }
 
@@ -236,7 +277,7 @@ export async function loadPackerAtlas(txtUrl, imageUrl) {
     frames,
     usedFallback: false,
     cache: new Map(),
-    useTrimmedCache: image.width >= 2048 || image.height >= 2048,
+    useTrimmedCache: false,
   };
 }
 

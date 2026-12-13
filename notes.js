@@ -35,29 +35,42 @@ export class NoteRenderer {
       const staticFrame = getAtlasAnimFrames(this.atlas, `arrow static instance ${cfg.static}`)[0];
       const pressFrame = getAtlasAnimFrames(this.atlas, cfg.press)[0];
       const confirmFrame = getAtlasAnimFrames(this.atlas, cfg.confirm)[0];
-      if (noteFrame) this.noteFrames.set(dir, noteFrame);
-      if (staticFrame) this.receptorSprites.set(`${dir}_static`, staticFrame);
-      if (pressFrame) this.receptorSprites.set(`${dir}_press`, pressFrame);
-      if (confirmFrame) this.receptorSprites.set(`${dir}_confirm`, confirmFrame);
+      if (noteFrame) this.noteFrames.set(dir, this._frameToTrimmedCanvas(noteFrame));
+      if (staticFrame) this.receptorSprites.set(`${dir}_static`, this._frameToTrimmedCanvas(staticFrame));
+      if (pressFrame) this.receptorSprites.set(`${dir}_press`, this._frameToTrimmedCanvas(pressFrame));
+      if (confirmFrame) this.receptorSprites.set(`${dir}_confirm`, this._frameToTrimmedCanvas(confirmFrame));
     }
   }
 
-  _frameToCanvas(frame) {
+  _frameToTrimmedCanvas(frame) {
     const canvas = document.createElement('canvas');
-    canvas.width = frame.width;
-    canvas.height = frame.height;
-    canvas.getContext('2d').drawImage(
-      this.atlas.image,
-      frame.x,
-      frame.y,
-      frame.width,
-      frame.height,
-      0,
-      0,
-      frame.width,
-      frame.height
-    );
+    if (frame.rotated) {
+      canvas.width = Math.max(1, frame.height);
+      canvas.height = Math.max(1, frame.width);
+      const c = canvas.getContext('2d');
+      c.translate(0, frame.width);
+      c.rotate(-Math.PI / 2);
+      c.drawImage(this.atlas.image, frame.x, frame.y, frame.width, frame.height, 0, 0, frame.width, frame.height);
+    } else {
+      canvas.width = Math.max(1, frame.width);
+      canvas.height = Math.max(1, frame.height);
+      canvas.getContext('2d').drawImage(
+        this.atlas.image,
+        frame.x,
+        frame.y,
+        frame.width,
+        frame.height,
+        0,
+        0,
+        frame.width,
+        frame.height
+      );
+    }
     return canvas;
+  }
+
+  _frameToCanvas(frame) {
+    return this._frameToTrimmedCanvas(frame);
   }
 
   _initHoldSprites() {
@@ -72,25 +85,30 @@ export class NoteRenderer {
   }
 
   drawReceptor(ctx, dir, state, x, y, baseScale, animScaleMult = 1.0) {
-    const frame = this.receptorSprites.get(`${dir}_${state}`)
+    const sprite = this.receptorSprites.get(`${dir}_${state}`)
       || this.receptorSprites.get(`${dir}_static`);
-    if (!frame) return;
+    if (!sprite) return;
 
-    drawSparrowFrame(ctx, this.atlas, frame, x, y, {
-      scale: baseScale * animScaleMult,
-      center: true,
-    });
+    const s = baseScale * animScaleMult;
+    const w = sprite.width * s;
+    const h = sprite.height * s;
+    ctx.drawImage(sprite, x - w / 2, y - h / 2, w, h);
   }
 
   drawNote(ctx, dir, x, y, scale, alpha = 1) {
-    const frame = this.noteFrames.get(dir);
-    if (!frame) return;
+    const sprite = this.noteFrames.get(dir);
+    if (!sprite) return;
 
-    drawSparrowFrame(ctx, this.atlas, frame, x, y, {
-      scale,
-      center: true,
-      alpha,
-    });
+    const w = sprite.width * scale;
+    const h = sprite.height * scale;
+    if (alpha !== 1) {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(sprite, x - w / 2, y - h / 2, w, h);
+      ctx.restore();
+    } else {
+      ctx.drawImage(sprite, x - w / 2, y - h / 2, w, h);
+    }
   }
 
   drawHoldTrail(ctx, dir, x, headY, tailY, scale, downscroll, alpha = 0.88) {

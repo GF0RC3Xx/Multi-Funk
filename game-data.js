@@ -15,7 +15,12 @@ export const PATHS = {
 
   // Fonts & Gameplay UI
   fontVcr: './assets/fonts/vcr.ttf',
+  fontVcrBold: './assets/fonts/vcr-bold.ttf',
   font5by7: './assets/fonts/5by7.ttf',
+  font5by7Bold: './assets/fonts/5by7_b.ttf',
+  fontYoureGone: './assets/fonts/YoureGone-Regular.otf',
+  fontDsDigital: './assets/fonts/DS-DIGIB.TTF',
+  fontQuantico: './assets/fonts/Quantico-Bold.ttf',
   alphabetXml: './assets/fonts/alphabet.xml',
   alphabetImg: './assets/fonts/alphabet.png',
   uiSick: './assets/ui/sick.png',
@@ -154,7 +159,7 @@ export const CHARACTER_REGISTRY = {
     json: './characters/bf26/BF26.json',
     xml: './characters/bf26/BF26.xml',
     img: './characters/bf26/BF26.png',
-    icon: './assets/icons/icon-bf.png',
+    icon: './assets/icons/icon-26bf.png',
     color: '#31B0D1',
   },
   'bf-car': {

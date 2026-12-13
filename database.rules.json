@@ -1,9 +1,15 @@
 {
   "rules": {
     ".read": "auth != null",
+    "admins": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        ".write": "auth != null && auth.uid == $uid && newData.val() == '955513'"
+      }
+    },
     "lobbies": {
       "$lobbyId": {
-        ".write": "auth != null && ((!data.exists() && newData.exists() && newData.child('hostUid').val() == auth.uid && newData.child('players').hasChild(auth.uid)) || (data.exists() && !newData.exists() && (data.child('hostUid').val() == auth.uid || !data.child('players').hasChildren())))",
+        ".write": "auth != null && ((!data.exists() && newData.exists() && newData.child('hostUid').val() == auth.uid && newData.child('players').hasChild(auth.uid)) || (data.exists() && !newData.exists() && (data.child('hostUid').val() == auth.uid || !data.child('players').hasChildren() || root.child('admins').child(auth.uid).val() == '955513')))",
         ".validate": "!newData.exists() || newData.hasChildren(['hostUid', 'createdAt', 'songId', 'hostSide', 'players'])",
         "hostUid": {
           ".validate": "newData.isString()"

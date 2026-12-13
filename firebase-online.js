@@ -463,3 +463,10 @@ export async function updateLobbySong(session, songId, diffName) {
     diffName: validDiff,
   });
 }
+
+export async function adminDeleteLobby(lobbyId) {
+  await getUid();
+  const cleanId = String(lobbyId || '').trim().toUpperCase();
+  if (!cleanId) throw new Error('Invalid lobby ID.');
+  await remove(ref(database, `lobbies/${cleanId}`));
+}
