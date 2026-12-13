@@ -465,7 +465,7 @@ export async function init() {
 
   const loadedStages = new Map();
   let activeStageId = 'stage';
-  const stageBakeScale = isMobileDevice ? 0.65 : 1.0;
+  const stageBakeScale = isMobileDevice ? 0.4 : 1.0;
 
   function bakeStageComposite(layers, width = 2600, height = 1400) {
     const off = document.createElement('canvas');
@@ -477,7 +477,7 @@ export async function init() {
       if (!l || !l.img) continue;
       octx.save();
       if (l.pixel) octx.imageSmoothingEnabled = false;
-      if (l.filter) octx.filter = l.filter;
+      if (l.filter && !isMobileDevice) octx.filter = l.filter;
       const w = l.img.width * (l.sx || 1);
       const h = l.img.height * (l.sy || l.sx || 1);
       octx.drawImage(l.img, l.x + 600, l.y + 350, w, h);
@@ -2646,7 +2646,8 @@ export async function init() {
       loadState.progress = 0.35;
       loadState.stepText = 'LOADING CHARACTERS...';
 
-      await setStageCast(targetBf, targetGf, targetOpp, hideOpp, onlineSkins?.playerPartner || null, onlineSkins?.opponentPartner || null);
+      const lowRamMobile = isMobileDevice && (!navigator.deviceMemory || navigator.deviceMemory <= 3);
+      await setStageCast(targetBf, lowRamMobile ? null : targetGf, targetOpp, hideOpp, onlineSkins?.playerPartner || null, onlineSkins?.opponentPartner || null);
       if (token !== loadState.token) return;
       loadState.progress = 0.62;
       loadState.stepText = 'LOADING CHART & AUDIO...';

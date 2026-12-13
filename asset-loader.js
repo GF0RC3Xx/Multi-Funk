@@ -21,7 +21,7 @@ async function promoteToGpuBitmap(img) {
 try {
 if (typeof img.decode === 'function') await img.decode();
 if (isMobileAssetEnv) {
-  const maxDim = 1536;
+  const maxDim = 768;
   if (img.width > maxDim || img.height > maxDim) {
     const scale = Math.min(maxDim / img.width, maxDim / img.height);
     const c = document.createElement('canvas');
@@ -186,6 +186,7 @@ warmupCanvas.height = 16;
 const warmupCtx = warmupCanvas.getContext('2d');
 
 export async function prewarmImages(images) {
+  if (isMobileAssetEnv) return;
 const seen = new Set();
 for (const img of images) {
 if (!img || seen.has(img)) continue;
