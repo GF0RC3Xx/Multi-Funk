@@ -3668,6 +3668,33 @@ export async function init() {
     ];
   }
 
+  function parseHexToRgb(hexInput) {
+    if (typeof hexInput !== 'string') return null;
+    let clean = hexInput.trim().replace(/^#/, '');
+    if (/^[0-9a-fA-F]{3}$/.test(clean)) {
+      clean = clean.split('').map((ch) => ch + ch).join('');
+    }
+    if (!/^[0-9a-fA-F]{6}$/.test(clean)) return null;
+    return [
+      parseInt(clean.slice(0, 2), 16),
+      parseInt(clean.slice(2, 4), 16),
+      parseInt(clean.slice(4, 6), 16),
+    ];
+  }
+
+  function promptAdvHexImport() {
+    const curHex = rgbToHexStr(getAdvCurrentRgb());
+    const entered = window.prompt('Import Hex Color (e.g. #C24B99 or C24B99):', curHex);
+    if (entered === null) return;
+    const rgb = parseHexToRgb(entered);
+    if (!rgb) {
+      showStatusBanner('INVALID HEX CODE', '#FF6B6B', 1.6);
+      return;
+    }
+    setAdvCurrentRgb(rgb);
+    flushNoteColorChanges();
+    showStatusBanner('IMPORTED ' + rgbToHexStr(rgb), '#FFD838', 1.4);
+  }
   function rgbToHexStr(rgb) {
     return '#' + rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('').toUpperCase();
   }
@@ -3932,8 +3959,14 @@ export async function init() {
     ctx.lineWidth = 4;
     ctx.strokeRect(rightCenterX - 245, 102, 54, 54);
 
-    drawFnfOutlinedText(hexCode, rightCenterX - 20, 126, 30, '#FFFFFF', 'center');
-    drawFnfOutlinedText(`R:${curRgb[0]}  G:${curRgb[1]}  B:${curRgb[2]}`, rightCenterX - 20, 158, 22, '#FFF5CC', 'center');
+    // Clickable Hex Import Box
+    ctx.fillStyle = 'rgba(30, 26, 16, 0.62)';
+    ctx.fillRect(rightCenterX - 165, 96, 290, 42);
+    ctx.strokeStyle = '#FFD838';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(rightCenterX - 165, 96, 290, 42);
+    drawFnfOutlinedText(hexCode + '  [HEX (H)]', rightCenterX - 20, 124, 24, '#FFFFFF', 'center');
+    drawFnfOutlinedText(`R:${curRgb[0]}  G:${curRgb[1]}  B:${curRgb[2]}`, rightCenterX - 20, 162, 21, '#FFF5CC', 'center');
 
     // COPY & PASTE Buttons
     const cpLabels = ['COPY (C)', 'PASTE (V)'];
@@ -4111,6 +4144,8 @@ export async function init() {
         const cur = getAdvCurrentRgb();
         const [h, s, v] = rgbToHsv255(cur[0], cur[1], cur[2]);
         setAdvCurrentRgb(hsvToRgb255(h, s, Math.max(0, v - 0.05)));
+      } else if (e.code === 'KeyH') {
+        promptAdvHexImport();
       } else if (e.code === 'KeyC') {
         advCopiedRgb = [...getAdvCurrentRgb()];
         showStatusBanner('COPIED ' + rgbToHexStr(advCopiedRgb), '#FFD838', 1.2);
@@ -4217,6 +4252,11 @@ export async function init() {
           advNoteLane = i;
           return;
         }
+      }
+      // Hex Import Box click
+      if (mx >= 755 && mx <= 1045 && my >= 96 && my <= 138) {
+        promptAdvHexImport();
+        return;
       }
       // Copy / Paste buttons
       for (let c = 0; c < 2; c++) {
