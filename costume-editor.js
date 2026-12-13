@@ -15,7 +15,7 @@ function colorDistSq(a, b) {
  * and extracts up to `maxColors` dominant, visually distinct palette swatches
  * (e.g., hair, hat, shirt, skin, shoes, outline).
  */
-export function scanSpritesheetPalette(sourceImage, maxColors = 7) {
+export function scanSpritesheetPalette(sourceImage, maxColors = 10) {
   if (!sourceImage) return [];
   const srcW = sourceImage.naturalWidth || sourceImage.width || 0;
   const srcH = sourceImage.naturalHeight || sourceImage.height || 0;
@@ -39,9 +39,9 @@ export function scanSpritesheetPalette(sourceImage, maxColors = 7) {
   for (let i = 0; i < data.length; i += 4) {
     if (data[i + 3] < 180) continue;
     const r = data[i], g = data[i + 1], b = data[i + 2];
-    const qr = Math.round(r / 24) * 24;
-    const qg = Math.round(g / 24) * 24;
-    const qb = Math.round(b / 24) * 24;
+    const qr = Math.round(r / 16) * 16;
+    const qg = Math.round(g / 16) * 16;
+    const qb = Math.round(b / 16) * 16;
     const key = `${qr},${qg},${qb}`;
     let entry = buckets.get(key);
     if (!entry) {
@@ -67,7 +67,7 @@ export function scanSpritesheetPalette(sourceImage, maxColors = 7) {
 
   // Pick distinct peaks separated by perceptual distance so similar shading merges cleanly
   const palette = [];
-  const minDistSq = 2400;
+  const minDistSq = 950;
   for (const item of sorted) {
     if (palette.length >= maxColors) break;
     const tooClose = palette.some((existing) => colorDistSq(existing, item.rgb) < minDistSq);
