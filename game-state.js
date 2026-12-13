@@ -64,7 +64,9 @@ const DEFAULT_PREFS = {
   fpsCap: 60,
   showFps: true,
   potatoMode: false,
-    noteColorMode: 'simple',
+    costumeSkin: 'auto',
+  costumePalettes: {},
+  noteColorMode: 'simple',
   noteColors: [
     [0, 0, 0],
     [0, 0, 0],
@@ -115,6 +117,8 @@ export function loadPrefs() {
       fpsCap: VALID_FPS_CAPS.includes(Number(saved.fpsCap)) ? Number(saved.fpsCap) : 60,
       showFps: saved.showFps !== undefined ? Boolean(saved.showFps) : true,
       potatoMode: Boolean(saved.potatoMode),
+      costumeSkin: typeof saved.costumeSkin === 'string' ? saved.costumeSkin : 'auto',
+      costumePalettes: (saved.costumePalettes && typeof saved.costumePalettes === 'object' && !Array.isArray(saved.costumePalettes)) ? saved.costumePalettes : {},
       noteColorMode: saved.noteColorMode === 'advanced' ? 'advanced' : 'simple',
       notePartColors: Array.isArray(saved.notePartColors) && saved.notePartColors.length === 4
         ? saved.notePartColors.map((p, idx) => {

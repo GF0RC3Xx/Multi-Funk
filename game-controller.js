@@ -1,3 +1,4 @@
+import { scanSpritesheetPalette, recolorCharacterSheet } from './costume-editor.js';
 import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
@@ -401,7 +402,39 @@ export async function init() {
   );
 
   const loadedCharCache = new Map();
-  loadedCharCache.set('boyfriend', { json: bfData, atlas: bfAtlas, pixel: false, cfg: CHARACTER_REGISTRY.boyfriend });
+  const originalCharImages = new Map();
+
+  function captureOriginalCharImage(charKey, entry) {
+    if (!entry || originalCharImages.has(charKey)) return;
+    originalCharImages.set(charKey, {
+      atlasImg: entry.atlas?.image || null,
+      animImg: entry.animationRenderer?.spriteImg || null,
+    });
+  }
+
+  function applyCostumePaletteToEntry(charKey, entry) {
+    if (!entry) return;
+    captureOriginalCharImage(charKey, entry);
+    const orig = originalCharImages.get(charKey);
+    if (!orig) return;
+    const savedPal = prefs.costumePalettes?.[charKey];
+    if (savedPal && Array.isArray(savedPal.src) && Array.isArray(savedPal.dst) && savedPal.src.length > 0) {
+      if (orig.atlasImg && entry.atlas) {
+        entry.atlas.image = recolorCharacterSheet(orig.atlasImg, savedPal.src, savedPal.dst);
+      }
+      if (orig.animImg && entry.animationRenderer) {
+        entry.animationRenderer.spriteImg = recolorCharacterSheet(orig.animImg, savedPal.src, savedPal.dst);
+      }
+    } else {
+      if (orig.atlasImg && entry.atlas) entry.atlas.image = orig.atlasImg;
+      if (orig.animImg && entry.animationRenderer) entry.animationRenderer.spriteImg = orig.animImg;
+    }
+  }
+
+  const initBfEntry = { json: bfData, atlas: bfAtlas, pixel: false, cfg: CHARACTER_REGISTRY.boyfriend };
+  loadedCharCache.set('boyfriend', initBfEntry);
+  captureOriginalCharImage('boyfriend', initBfEntry);
+  applyCostumePaletteToEntry('boyfriend', initBfEntry);
 
   async function ensureCharacterLoaded(charKey) {
     if (loadedCharCache.has(charKey)) return loadedCharCache.get(charKey);
@@ -441,6 +474,7 @@ export async function init() {
 
       const entry = { json, atlas, pixel: Boolean(cfg.pixel), cfg, animationRenderer };
       loadedCharCache.set(charKey, entry);
+      applyCostumePaletteToEntry(charKey, entry);
       return entry;
     } catch (err) {
       if (cfg.fallback) {
@@ -898,6 +932,14 @@ export async function init() {
     const boyfriendSkinKeys = ['boyfriend', 'bf26', 'bf-christmas', 'bf-car', 'bf-pixel', 'bfmii', 'boxing_bf', 'sky_classic', 'sky_redux', 'sky_manifest'];
 
   async function setStageCast(bfKey, gfKey, oppKey, hideSeparateOpponent = false, bfPartnerKey = null, oppPartnerKey = null) {
+    if (
+      prefs.costumeSkin &&
+      prefs.costumeSkin !== 'auto' &&
+      boyfriendSkinKeys.includes(prefs.costumeSkin) &&
+      boyfriendSkinKeys.includes(bfKey)
+    ) {
+      bfKey = prefs.costumeSkin;
+    }
     const isBlazinBrawl = Boolean(activeSongMeta?.blazin);
     const stageCharacters = loadedStages.get(activeStageId)?.characters || {};
     const stageBfPos = stageCharacters.bf?.position;
@@ -3812,6 +3854,613 @@ export async function init() {
       : (CHARACTER_REGISTRY[prefs.opponentId]?.label || 'DAD').toUpperCase();
   }
 
+  const COSTUME_SKIN_LIST = [
+    { key: 'auto', label: 'AUTO (SONG DEFAULT)' },
+    { key: 'boyfriend', label: 'BOYFRIEND' },
+    { key: 'bf26', label: 'BF 2026' },
+    { key: 'bf-christmas', label: 'BF CHRISTMAS' },
+    { key: 'bf-car', label: 'BF CAR' },
+    { key: 'bf-pixel', label: 'BF PIXEL' },
+    { key: 'bfmii', label: 'BF MII' },
+    { key: 'boxing_bf', label: 'BOXING BF' },
+    { key: 'sky_classic', label: 'SKY CLASSIC' },
+    { key: 'sky_redux', label: 'SKY REDUX' },
+    { key: 'sky_manifest', label: 'SKY MANIFEST' },
+  ];
+
+  let costumeHubRow = 0; // 0 = Skin Selector, 1 = Open Costume Editor
+  let costumeSkinIdx = 0;
+  let costumePreviewChar = null;
+  let costumePreviewKey = '';
+  let costumeLoadingSkin = false;
+
+  // Costume Editor state
+  let costumeEditSkinKey = 'boyfriend';
+  let costumeSrcPalette = [];
+  let costumeDstPalette = [];
+  let costumeColorIdx = 0;
+  let costumeDraggingWheel = false;
+  let costumeDraggingBri = false;
+  let costumeCopiedRgb = null;
+  let costumeSaveTimer = null;
+
+  function getSelectedCostumeItem() {
+    return COSTUME_SKIN_LIST[costumeSkinIdx] || COSTUME_SKIN_LIST[0];
+  }
+
+  function getEditableSkinKey() {
+    const item = getSelectedCostumeItem();
+    return item.key === 'auto' ? 'boyfriend' : item.key;
+  }
+
+  async function refreshCostumePreview(skinKey) {
+    const targetKey = skinKey === 'auto' ? 'boyfriend' : skinKey;
+    costumeLoadingSkin = true;
+    try {
+      const entry = await ensureCharacterLoaded(targetKey);
+      if (entry) {
+        applyCostumePaletteToEntry(targetKey, entry);
+        costumePreviewChar = new FNFCharacter(entry.json, entry.atlas, [0, 0], {
+          isPlayer: true,
+          swapLeftRight: skySkinKeys.includes(targetKey),
+          pixelArt: entry.pixel,
+          useRawStagePos: true,
+          forceFlipX: null,
+          fallbackAnims: entry.cfg?.defaultJson?.animations || null,
+          animationRenderer: entry.animationRenderer || null,
+        });
+        costumePreviewChar.playAnim('idle', true);
+        costumePreviewKey = targetKey;
+      }
+    } catch (err) {
+      console.warn('Costume preview load warning:', err);
+    } finally {
+      costumeLoadingSkin = false;
+    }
+  }
+
+  async function selectCostumeSkinByIndex(newIdx) {
+    costumeSkinIdx = (newIdx + COSTUME_SKIN_LIST.length) % COSTUME_SKIN_LIST.length;
+    const item = getSelectedCostumeItem();
+    prefs.costumeSkin = item.key;
+    savePrefs(prefs);
+    await refreshCostumePreview(item.key);
+    if (typeof activePlayerId !== 'undefined') {
+      await setStageCast(item.key === 'auto' ? (activeSongMeta?.bf || 'boyfriend') : item.key, 'gf', prefs.opponentId === 'auto' ? 'dad' : prefs.opponentId, false);
+    }
+  }
+
+  async function openCostumesHub() {
+    const savedKey = prefs.costumeSkin || 'auto';
+    const foundIdx = COSTUME_SKIN_LIST.findIndex((s) => s.key === savedKey);
+    costumeSkinIdx = foundIdx >= 0 ? foundIdx : 0;
+    costumeHubRow = 0;
+    gameState = 'costumes_hub';
+    await refreshCostumePreview(getSelectedCostumeItem().key);
+  }
+
+  async function openCostumeColorEditor() {
+    const targetKey = getEditableSkinKey();
+    costumeEditSkinKey = targetKey;
+    costumeLoadingSkin = true;
+    const entry = await ensureCharacterLoaded(targetKey);
+    costumeLoadingSkin = false;
+    if (!entry) {
+      showStatusBanner('UNABLE TO LOAD SKIN SPRITESHEET', '#FF6B6B', 1.8);
+      return;
+    }
+    captureOriginalCharImage(targetKey, entry);
+    const orig = originalCharImages.get(targetKey);
+    const baseImg = orig?.atlasImg || orig?.animImg || entry.atlas?.image;
+
+    // Scan the entire spritesheet for dominant distinct colors!
+    const scanned = scanSpritesheetPalette(baseImg, 7);
+    if (!scanned || scanned.length === 0) {
+      showStatusBanner('NO COLORS FOUND ON SPRITESHEET', '#FF6B6B', 1.8);
+      return;
+    }
+
+    const existing = prefs.costumePalettes?.[targetKey];
+    if (existing && Array.isArray(existing.src) && existing.src.length === scanned.length && Array.isArray(existing.dst)) {
+      costumeSrcPalette = existing.src.map((c) => [...c]);
+      costumeDstPalette = existing.dst.map((c) => [...c]);
+    } else {
+      costumeSrcPalette = scanned.map((c) => [...c]);
+      costumeDstPalette = scanned.map((c) => [...c]);
+    }
+
+    costumeColorIdx = 0;
+    await refreshCostumePreview(targetKey);
+    gameState = 'costume_editor';
+  }
+
+  function applyLiveCostumeRecolor(saveImmediately = false) {
+    const entry = loadedCharCache.get(costumeEditSkinKey);
+    if (!entry) return;
+    if (!prefs.costumePalettes || typeof prefs.costumePalettes !== 'object') {
+      prefs.costumePalettes = {};
+    }
+    prefs.costumePalettes[costumeEditSkinKey] = {
+      src: costumeSrcPalette.map((c) => [...c]),
+      dst: costumeDstPalette.map((c) => [...c]),
+    };
+    applyCostumePaletteToEntry(costumeEditSkinKey, entry);
+
+    if (saveImmediately) {
+      if (costumeSaveTimer) {
+        clearTimeout(costumeSaveTimer);
+        costumeSaveTimer = null;
+      }
+      savePrefs(prefs);
+    } else {
+      if (costumeSaveTimer) clearTimeout(costumeSaveTimer);
+      costumeSaveTimer = setTimeout(() => {
+        costumeSaveTimer = null;
+        savePrefs(prefs);
+      }, 160);
+    }
+  }
+
+  function getCostumeCurRgb() {
+    return costumeDstPalette[costumeColorIdx] || [255, 255, 255];
+  }
+
+  function setCostumeCurRgb(rgb) {
+    if (!costumeDstPalette[costumeColorIdx]) return;
+    costumeDstPalette[costumeColorIdx] = rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))));
+    applyLiveCostumeRecolor(false);
+  }
+
+  function promptCostumeHexImport() {
+    const curHex = rgbToHexStr(getCostumeCurRgb());
+    const entered = window.prompt('Import Costume Hex Color (e.g. #31B0D1 or 31B0D1):', curHex);
+    if (entered === null) return;
+    const rgb = parseHexToRgb(entered);
+    if (!rgb) {
+      showStatusBanner('INVALID HEX CODE', '#FF6B6B', 1.6);
+      return;
+    }
+    setCostumeCurRgb(rgb);
+    applyLiveCostumeRecolor(true);
+    showStatusBanner('IMPORTED ' + rgbToHexStr(rgb), '#FFD838', 1.4);
+  }
+
+  function drawCostumeCharacterPreview(cx, bottomY, maxH) {
+    if (costumeLoadingSkin) {
+      drawFnfOutlinedText('SCANNING / LOADING...', cx, bottomY - maxH * 0.45, 26, '#FFD838', 'center');
+      return;
+    }
+    if (!costumePreviewChar) return;
+    costumePreviewChar.update(1 / 60);
+    if (costumePreviewChar.isAnimFinished?.()) {
+      costumePreviewChar.playAnim('idle', true);
+    }
+
+    const frame = costumePreviewChar.currentAnim?.frames?.[costumePreviewChar.frameIndex] || costumePreviewChar.currentAnim?.frames?.[0];
+    const rawH = (frame?.frameHeight || 412) * (costumePreviewChar.scale || 1);
+    const fitScale = Math.min(1.05, maxH / Math.max(120, rawH));
+
+    ctx.save();
+    ctx.translate(cx, bottomY);
+    ctx.scale(fitScale, fitScale);
+    costumePreviewChar.x = 0;
+    costumePreviewChar.y = costumePreviewChar.anchorBottomCenter ? 0 : -rawH;
+    costumePreviewChar.draw(ctx);
+    ctx.restore();
+  }
+
+  function renderCostumesHubMenu() {
+    drawCustomizeNotesBg();
+    const item = getSelectedCostumeItem();
+    const editableKey = getEditableSkinKey();
+    const hasCustomPal = Boolean(prefs.costumePalettes?.[editableKey]);
+
+    ctx.save();
+    drawFnfOutlinedText('COSTUMES', CANVAS_WIDTH / 2, 74, 52, '#FFFFFF', 'center');
+    drawFnfOutlinedText('SELECT AN ONLINE SKIN & CUSTOMIZE ITS COLORS', CANVAS_WIDTH / 2, 118, 21, '#FFF5CC', 'center');
+
+    // Left Character Preview Stage Box
+    ctx.fillStyle = 'rgba(30, 26, 16, 0.42)';
+    ctx.fillRect(110, 165, 420, 445);
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(110, 165, 420, 445);
+
+    drawCostumeCharacterPreview(320, 565, 360);
+    drawFnfOutlinedText(item.label, 320, 594, 24, '#FFD838', 'center');
+
+    // Right Column: 1. Skin Selector Card, 2. Costume Editor Card
+    const cardX = 585;
+    const cardW = 585;
+
+    // Card 0: Skin Selector
+    const sel0 = costumeHubRow === 0;
+    ctx.fillStyle = sel0 ? 'rgba(30, 26, 16, 0.72)' : 'rgba(30, 26, 16, 0.36)';
+    ctx.fillRect(cardX, 200, cardW, 165);
+    ctx.strokeStyle = sel0 ? '#FFD838' : 'rgba(30, 26, 16, 0.75)';
+    ctx.lineWidth = sel0 ? 4 : 2;
+    ctx.strokeRect(cardX, 200, cardW, 165);
+
+    drawFnfOutlinedText('EQUIPPED SKIN', cardX + cardW / 2, 242, 24, '#FFF5CC', 'center');
+    drawFnfOutlinedText('<  ' + item.label + '  >', cardX + cardW / 2, 298, 34, sel0 ? '#FFFFFF' : '#E8DCA8', 'center');
+    drawFnfOutlinedText(`SKIN ${costumeSkinIdx + 1} OF ${COSTUME_SKIN_LIST.length}  (LEFT / RIGHT)`, cardX + cardW / 2, 342, 18, '#FFD838', 'center');
+
+    // Card 1: Costume Editor
+    const sel1 = costumeHubRow === 1;
+    ctx.fillStyle = sel1 ? 'rgba(30, 26, 16, 0.72)' : 'rgba(30, 26, 16, 0.36)';
+    ctx.fillRect(cardX, 405, cardW, 165);
+    ctx.strokeStyle = sel1 ? '#FFD838' : 'rgba(30, 26, 16, 0.75)';
+    ctx.lineWidth = sel1 ? 4 : 2;
+    ctx.strokeRect(cardX, 405, cardW, 165);
+
+    drawFnfOutlinedText('COSTUME EDITOR', cardX + cardW / 2, 452, 34, sel1 ? '#FFFFFF' : '#E8DCA8', 'center');
+    drawFnfOutlinedText('AUTO-SCAN SPRITESHEET & RECOLOR HAIR, SHIRT, ETC.', cardX + cardW / 2, 496, 18, '#FFF5CC', 'center');
+    drawFnfOutlinedText(
+      hasCustomPal ? 'CUSTOM PALETTE ACTIVE  |  PRESS ENTER' : 'SCAN & EDIT PALETTE  |  PRESS ENTER',
+      cardX + cardW / 2,
+      536,
+      19,
+      hasCustomPal ? '#6BFF95' : '#FFD838',
+      'center'
+    );
+
+    drawFnfOutlinedText('< BACK TO OPTIONS (ESC)', 42, CANVAS_HEIGHT - 30, 24, '#FFFFFF', 'left');
+    drawFnfOutlinedText('LEFT/RIGHT: SKIN  |  ENTER: EDIT COSTUME', CANVAS_WIDTH - 42, CANVAS_HEIGHT - 30, 21, '#FFF5CC', 'right');
+    ctx.restore();
+  }
+
+  function renderCostumeEditorMenu() {
+    drawCustomizeNotesBg();
+
+    const curRgb = getCostumeCurRgb();
+    const [curH, curS, curV] = rgbToHsv255(curRgb[0], curRgb[1], curRgb[2]);
+    const hexCode = rgbToHexStr(curRgb);
+    const skinTitle = (COSTUME_SKIN_LIST.find((s) => s.key === costumeEditSkinKey)?.label || costumeEditSkinKey).toUpperCase();
+
+    ctx.save();
+    drawFnfOutlinedText('COSTUME EDITOR - ' + skinTitle, CANVAS_WIDTH / 2, 54, 38, '#FFFFFF', 'center');
+
+    // --- LEFT PANEL: Live Character Preview + Scanned Color Swatches ---
+    ctx.fillStyle = 'rgba(30, 26, 16, 0.42)';
+    ctx.fillRect(85, 95, 470, 390);
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(85, 95, 470, 390);
+
+    drawCostumeCharacterPreview(320, 465, 340);
+
+    // Detected Palette Swatch Strip below character
+    drawFnfOutlinedText(`DETECTED COLORS (${costumeDstPalette.length}) - CLICK OR Q/E`, 320, 514, 19, '#FFF5CC', 'center');
+    const count = costumeDstPalette.length;
+    const swW = 54;
+    const swGap = 10;
+    const totalW = count * swW + Math.max(0, count - 1) * swGap;
+    const startX = 320 - totalW / 2;
+    for (let i = 0; i < count; i++) {
+      const sx = startX + i * (swW + swGap);
+      const sy = 532;
+      const c = costumeDstPalette[i];
+      const isSel = i === costumeColorIdx;
+      ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
+      ctx.fillRect(sx, sy, swW, 54);
+      ctx.strokeStyle = isSel ? '#FFD838' : '#1E1A10';
+      ctx.lineWidth = isSel ? 4 : 3;
+      ctx.strokeRect(sx, sy, swW, 54);
+      drawFnfOutlinedText(String(i + 1), sx + swW / 2, sy + 72, 18, isSel ? '#FFD838' : '#FFFFFF', 'center');
+    }
+
+    // --- RIGHT PANEL: Hex Import, Copy/Paste, Brightness Slider, Color Wheel, Quick Swatches ---
+    const rightCenterX = 920;
+
+    // Active color box
+    ctx.fillStyle = hexCode;
+    ctx.fillRect(rightCenterX - 245, 102, 54, 54);
+    ctx.strokeStyle = '#1E1A10';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(rightCenterX - 245, 102, 54, 54);
+
+    // Clickable Hex Import Box
+    ctx.fillStyle = 'rgba(30, 26, 16, 0.62)';
+    ctx.fillRect(rightCenterX - 165, 96, 290, 42);
+    ctx.strokeStyle = '#FFD838';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(rightCenterX - 165, 96, 290, 42);
+    drawFnfOutlinedText(hexCode + '  [HEX (H)]', rightCenterX - 20, 124, 24, '#FFFFFF', 'center');
+    drawFnfOutlinedText(`R:${curRgb[0]}  G:${curRgb[1]}  B:${curRgb[2]}`, rightCenterX - 20, 162, 21, '#FFF5CC', 'center');
+
+    // COPY & PASTE Buttons
+    const cpLabels = ['COPY (C)', 'PASTE (V)'];
+    for (let c = 0; c < 2; c++) {
+      const by = 114 + c * 46;
+      ctx.fillStyle = 'rgba(30, 26, 16, 0.55)';
+      ctx.fillRect(1135 - 75, by - 18, 150, 36);
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(1135 - 75, by - 18, 150, 36);
+      drawFnfOutlinedText(cpLabels[c], 1135, by + 6, 18, c === 1 && !costumeCopiedRgb ? '#999999' : '#FFFFFF', 'center');
+    }
+
+    // Brightness Bar
+    const briX = 720;
+    const briY = 205;
+    const briW = 38;
+    const briH = 260;
+    const [pureR, pureG, pureB] = hsvToRgb255(curH, curS, 1);
+    const briGrad = ctx.createLinearGradient(0, briY, 0, briY + briH);
+    briGrad.addColorStop(0, `rgb(${pureR},${pureG},${pureB})`);
+    briGrad.addColorStop(1, '#000000');
+    ctx.fillStyle = briGrad;
+    ctx.fillRect(briX, briY, briW, briH);
+    ctx.strokeStyle = '#1E1A10';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(briX, briY, briW, briH);
+
+    const handleY = briY + (1 - curV) * briH;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(briX - 6, handleY - 5, briW + 12, 10);
+    ctx.strokeStyle = '#1E1A10';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(briX - 6, handleY - 5, briW + 12, 10);
+
+    // Color Wheel
+    const wheelR = 130;
+    const wheelCX = 935;
+    const wheelCY = 335;
+    const wheelCanvas = getColorWheelCanvas(wheelR);
+    ctx.drawImage(wheelCanvas, wheelCX - wheelR, wheelCY - wheelR);
+    ctx.beginPath();
+    ctx.arc(wheelCX, wheelCY, wheelR, 0, Math.PI * 2);
+    ctx.strokeStyle = '#1E1A10';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    const rad = (curH * Math.PI) / 180;
+    const dotX = wheelCX + Math.cos(rad) * curS * wheelR;
+    const dotY = wheelCY + Math.sin(rad) * curS * wheelR;
+    ctx.beginPath();
+    ctx.arc(dotX, dotY, 8, 0, Math.PI * 2);
+    ctx.fillStyle = hexCode;
+    ctx.fill();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Quick Swatches
+    for (let s = 0; s < ADV_SWATCHES.length; s++) {
+      const col = s % 6;
+      const row = Math.floor(s / 6);
+      const sx = 740 + col * 44;
+      const sy = 500 + row * 44;
+      const sw = ADV_SWATCHES[s];
+      ctx.fillStyle = `rgb(${sw[0]},${sw[1]},${sw[2]})`;
+      ctx.fillRect(sx, sy, 36, 36);
+      ctx.strokeStyle = '#1E1A10';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(sx, sy, 36, 36);
+    }
+
+    drawFnfOutlinedText('< BACK (ESC)', 42, CANVAS_HEIGHT - 30, 24, '#FFFFFF', 'left');
+    drawFnfOutlinedText('Q/E: COLOR ZONE  |  R: RESET COLOR  |  SHIFT+R: RESET SKIN', CANVAS_WIDTH / 2 + 20, CANVAS_HEIGHT - 30, 18, '#FFF5CC', 'center');
+    drawFnfOutlinedText('RESET COLOR (R)', CANVAS_WIDTH - 42, CANVAS_HEIGHT - 30, 22, '#FF9E9E', 'right');
+    ctx.restore();
+  }
+
+  function applyCostumeWheelPointer(mx, my) {
+    const wheelR = 130;
+    const wheelCX = 935;
+    const wheelCY = 335;
+    const dx = mx - wheelCX;
+    const dy = my - wheelCY;
+    const dist = Math.min(wheelR, Math.sqrt(dx * dx + dy * dy));
+    const deg = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+    const sat = dist / wheelR;
+    const cur = getCostumeCurRgb();
+    const [, , curV] = rgbToHsv255(cur[0], cur[1], cur[2]);
+    const val = curV < 0.08 ? 1 : curV;
+    setCostumeCurRgb(hsvToRgb255(deg, sat, val));
+  }
+
+  function applyCostumeBriPointer(my) {
+    const briY = 205;
+    const briH = 260;
+    const v = Math.max(0, Math.min(1, 1 - (my - briY) / briH));
+    const cur = getCostumeCurRgb();
+    const [curH, curS] = rgbToHsv255(cur[0], cur[1], cur[2]);
+    setCostumeCurRgb(hsvToRgb255(curH, curS, v));
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (gameState === 'costumes_hub') {
+      if (/^F([1-9]|1[0-2])$/.test(e.code)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.code === 'Escape' || e.code === 'Backspace') {
+        gameState = 'options';
+      } else if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'ArrowDown' || e.code === 'KeyS') {
+        costumeHubRow = (costumeHubRow + 1) % 2;
+      } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+        selectCostumeSkinByIndex(costumeSkinIdx - 1);
+      } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+        selectCostumeSkinByIndex(costumeSkinIdx + 1);
+      } else if (e.code === 'Enter' || e.code === 'Space') {
+        if (costumeHubRow === 0) {
+          selectCostumeSkinByIndex(costumeSkinIdx + 1);
+        } else {
+          openCostumeColorEditor();
+        }
+      }
+    } else if (gameState === 'costume_editor') {
+      if (/^F([1-9]|1[0-2])$/.test(e.code)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.code === 'Escape' || e.code === 'Backspace') {
+        applyLiveCostumeRecolor(true);
+        gameState = 'costumes_hub';
+      } else if (e.code === 'KeyQ' || e.code === 'Tab') {
+        costumeColorIdx = (costumeColorIdx + costumeDstPalette.length - 1) % Math.max(1, costumeDstPalette.length);
+      } else if (e.code === 'KeyE') {
+        costumeColorIdx = (costumeColorIdx + 1) % Math.max(1, costumeDstPalette.length);
+      } else if (e.code === 'KeyH') {
+        promptCostumeHexImport();
+      } else if (e.code === 'KeyC') {
+        costumeCopiedRgb = [...getCostumeCurRgb()];
+        showStatusBanner('COPIED ' + rgbToHexStr(costumeCopiedRgb), '#FFD838', 1.2);
+      } else if (e.code === 'KeyV' && costumeCopiedRgb) {
+        setCostumeCurRgb([...costumeCopiedRgb]);
+        applyLiveCostumeRecolor(true);
+      } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+        const cur = getCostumeCurRgb();
+        const [h, s, v] = rgbToHsv255(cur[0], cur[1], cur[2]);
+        setCostumeCurRgb(hsvToRgb255((h + 350) % 360, s || 0.85, v || 0.9));
+      } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+        const cur = getCostumeCurRgb();
+        const [h, s, v] = rgbToHsv255(cur[0], cur[1], cur[2]);
+        setCostumeCurRgb(hsvToRgb255((h + 10) % 360, s || 0.85, v || 0.9));
+      } else if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+        const cur = getCostumeCurRgb();
+        const [h, s, v] = rgbToHsv255(cur[0], cur[1], cur[2]);
+        setCostumeCurRgb(hsvToRgb255(h, s, Math.min(1, v + 0.05)));
+      } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+        const cur = getCostumeCurRgb();
+        const [h, s, v] = rgbToHsv255(cur[0], cur[1], cur[2]);
+        setCostumeCurRgb(hsvToRgb255(h, s, Math.max(0, v - 0.05)));
+      } else if (e.code === 'KeyR') {
+        if (e.shiftKey) {
+          costumeDstPalette = costumeSrcPalette.map((c) => [...c]);
+          if (prefs.costumePalettes) delete prefs.costumePalettes[costumeEditSkinKey];
+          const entry = loadedCharCache.get(costumeEditSkinKey);
+          if (entry) applyCostumePaletteToEntry(costumeEditSkinKey, entry);
+          savePrefs(prefs);
+          showStatusBanner('RESET ENTIRE COSTUME', '#FFD838', 1.3);
+        } else if (costumeSrcPalette[costumeColorIdx]) {
+          setCostumeCurRgb([...costumeSrcPalette[costumeColorIdx]]);
+          applyLiveCostumeRecolor(true);
+        }
+      }
+    }
+  }, true);
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (gameState === 'costumes_hub') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const { mx, my } = getCanvasLogicalPos(e);
+      if (mx <= 380 && my >= CANVAS_HEIGHT - 80) {
+        gameState = 'options';
+        return;
+      }
+      // Card 0: Skin Selector
+      if (mx >= 585 && mx <= 1170 && my >= 200 && my <= 365) {
+        costumeHubRow = 0;
+        if (mx < 877) selectCostumeSkinByIndex(costumeSkinIdx - 1);
+        else selectCostumeSkinByIndex(costumeSkinIdx + 1);
+        return;
+      }
+      // Card 1: Costume Editor
+      if (mx >= 585 && mx <= 1170 && my >= 405 && my <= 570) {
+        costumeHubRow = 1;
+        openCostumeColorEditor();
+        return;
+      }
+    } else if (gameState === 'costume_editor') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const { mx, my } = getCanvasLogicalPos(e);
+
+      if (mx <= 280 && my >= CANVAS_HEIGHT - 70) {
+        applyLiveCostumeRecolor(true);
+        gameState = 'costumes_hub';
+        return;
+      }
+      if (mx >= CANVAS_WIDTH - 280 && my >= CANVAS_HEIGHT - 70) {
+        if (costumeSrcPalette[costumeColorIdx]) {
+          setCostumeCurRgb([...costumeSrcPalette[costumeColorIdx]]);
+          applyLiveCostumeRecolor(true);
+        }
+        return;
+      }
+
+      // Detected Palette Swatches under character
+      const count = costumeDstPalette.length;
+      const swW = 54;
+      const swGap = 10;
+      const totalW = count * swW + Math.max(0, count - 1) * swGap;
+      const startX = 320 - totalW / 2;
+      for (let i = 0; i < count; i++) {
+        const sx = startX + i * (swW + swGap);
+        if (mx >= sx && mx <= sx + swW && my >= 532 && my <= 586) {
+          costumeColorIdx = i;
+          return;
+        }
+      }
+
+      // Hex Import Box
+      if (mx >= 755 && mx <= 1045 && my >= 96 && my <= 138) {
+        promptCostumeHexImport();
+        return;
+      }
+
+      // Copy / Paste
+      for (let c = 0; c < 2; c++) {
+        const by = 114 + c * 46;
+        if (Math.abs(mx - 1135) <= 75 && Math.abs(my - by) <= 18) {
+          if (c === 0) {
+            costumeCopiedRgb = [...getCostumeCurRgb()];
+            showStatusBanner('COPIED ' + rgbToHexStr(costumeCopiedRgb), '#FFD838', 1.2);
+          } else if (costumeCopiedRgb) {
+            setCostumeCurRgb([...costumeCopiedRgb]);
+            applyLiveCostumeRecolor(true);
+          }
+          return;
+        }
+      }
+
+      // Color Wheel
+      const dx = mx - 935;
+      const dy = my - 335;
+      if (Math.sqrt(dx * dx + dy * dy) <= 136) {
+        costumeDraggingWheel = true;
+        applyCostumeWheelPointer(mx, my);
+        return;
+      }
+
+      // Brightness Bar
+      if (mx >= 712 && mx <= 766 && my >= 200 && my <= 470) {
+        costumeDraggingBri = true;
+        applyCostumeBriPointer(my);
+        return;
+      }
+
+      // Quick Swatches
+      for (let s = 0; s < ADV_SWATCHES.length; s++) {
+        const col = s % 6;
+        const row = Math.floor(s / 6);
+        const sx = 740 + col * 44;
+        const sy = 500 + row * 44;
+        if (mx >= sx && mx <= sx + 36 && my >= sy && my <= sy + 36) {
+          setCostumeCurRgb([...ADV_SWATCHES[s]]);
+          applyLiveCostumeRecolor(true);
+          return;
+        }
+      }
+    }
+  }, true);
+
+  window.addEventListener('pointermove', (e) => {
+    if (gameState !== 'costume_editor') return;
+    if (!costumeDraggingWheel && !costumeDraggingBri) return;
+    const { mx, my } = getCanvasLogicalPos(e);
+    if (costumeDraggingWheel) applyCostumeWheelPointer(mx, my);
+    if (costumeDraggingBri) applyCostumeBriPointer(my);
+  }, { passive: true });
+
+  window.addEventListener('pointerup', () => {
+    if (costumeDraggingWheel || costumeDraggingBri) {
+      applyLiveCostumeRecolor(true);
+    }
+    costumeDraggingWheel = false;
+    costumeDraggingBri = false;
+  }, { passive: true });
   function renderNoteColorsHubMenu() {
     drawCustomizeNotesBg();
 
@@ -4532,6 +5181,8 @@ function renderNoteColorsMenu() {
       noteColorHubSelection = 0;
       gameState = 'note_colors_hub';
     } else if (idx === 16 && dir === 0) {
+      openCostumesHub();
+    } else if (idx === 17 && dir === 0) {
       rebindingBotplayKey = false;
       exitOptionsMenu();
     }
@@ -6133,6 +6784,7 @@ function renderNoteColorsMenu() {
       { type: 'toggle', key: 'showFps', name: 'FPS COUNTER', checked: Boolean(prefs.showFps) },
       { type: 'toggle', key: 'potatoMode', name: 'POTATO MODE', checked: Boolean(prefs.potatoMode) },
       { type: 'choice', name: 'CUSTOMIZE NOTES', value: '>' },
+      { type: 'choice', name: 'COSTUMES', value: '>' },
       { type: 'choice', name: optionsReturnState === 'paused' ? 'BACK TO SONG' : 'BACK TO MENU', value: 'ESC' },
     ];
 
@@ -6642,7 +7294,11 @@ function renderNoteColorsMenu() {
       renderOnlineMenu(dt, now);
     } else if (gameState === 'story') {
       renderStoryMenu(now);
-        } else if (gameState === 'note_colors_hub') {
+        } else if (gameState === 'costumes_hub') {
+      renderCostumesHubMenu();
+    } else if (gameState === 'costume_editor') {
+      renderCostumeEditorMenu();
+    } else if (gameState === 'note_colors_hub') {
       renderNoteColorsHubMenu();
     } else if (gameState === 'note_colors_advanced') {
       renderNoteColorsAdvancedMenu();
