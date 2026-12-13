@@ -13,15 +13,56 @@ return false;
 }
 }
 
-const isMobileAssetEnv =
-/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
-(navigator.maxTouchPoints > 1 && window.innerWidth <= 1024);
+export function detectDeviceTier() {
+  const ua = navigator.userAgent || '';
+  const minScreen = Math.min(window.screen?.width || window.innerWidth, window.screen?.height || window.innerHeight);
+  const isMobile =
+    /Android|iPhone|iPad|iPod|Mobile/i.test(ua) ||
+    (navigator.maxTouchPoints > 1 && minScreen <= 1024);
+
+  if (!isMobile) {
+    return { tier: 'desktop', isMobile: false, maxAtlasDim: 4096, stageScale: 1.0, skipGf: false, prebake: true };
+  }
+
+  const mem = Number(navigator.deviceMemory || 0);
+  const cores = Number(navigator.hardwareConcurrency || 0);
+  const dpr = Number(window.devicePixelRatio || 1);
+  let maxTex = 4096;
+  try {
+    const glCanvas = document.createElement('canvas');
+    const gl = glCanvas.getContext('webgl') || glCanvas.getContext('experimental-webgl');
+    if (gl) maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096;
+  } catch {}
+
+  const isLow =
+    (mem > 0 && mem <= 3) ||
+    (cores > 0 && cores <= 4) ||
+    maxTex <= 4096 ||
+    (mem === 0 && dpr < 2.25);
+
+  if (isLow) {
+    return { tier: 'low', isMobile: true, maxAtlasDim: 768, stageScale: 0.4, skipGf: true, prebake: false };
+  }
+
+  const isHigh =
+    maxTex >= 8192 &&
+    (mem >= 8 || (mem === 0 && cores >= 6 && dpr >= 3));
+
+  if (isHigh) {
+    return { tier: 'high', isMobile: true, maxAtlasDim: 2048, stageScale: 0.85, skipGf: false, prebake: false };
+  }
+
+  return { tier: 'mid', isMobile: true, maxAtlasDim: 1408, stageScale: 0.65, skipGf: false, prebake: false };
+}
+
+export const DEVICE_PROFILE = detectDeviceTier();
+const isMobileAssetEnv = DEVICE_PROFILE.isMobile;
 
 async function promoteToGpuBitmap(img) {
-try {
-if (typeof img.decode === 'function') await img.decode();
-if (isMobileAssetEnv) {
-  const maxDim = 768;
+  try {
+    if (typeof img.decode === 'function') await img.decode();
+    if (isMobileAssetEnv) {
+      const maxDim = DEVICE_PROFILE.maxAtlasDim;
   if (img.width > maxDim || img.height > maxDim) {
     const scale = Math.min(maxDim / img.width, maxDim / img.height);
     const c = document.createElement('canvas');

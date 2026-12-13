@@ -21,6 +21,7 @@ import {
   resetActiveChartEvents,
 } from './game-state.js';
 import {
+  DEVICE_PROFILE,
   clearAudioBufferCache,
   drawSparrowFrame,
   getAtlasAnimFrames,
@@ -58,10 +59,7 @@ import {
 
 export async function init() {
   const prefs = loadPrefs();
-  const isMobileDevice =
-    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
-    (navigator.maxTouchPoints > 1 && window.innerWidth <= 1024) ||
-    (navigator.deviceMemory && navigator.deviceMemory <= 4);
+  const isMobileDevice = DEVICE_PROFILE.isMobile;
   const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 
   const [
@@ -465,7 +463,7 @@ export async function init() {
 
   const loadedStages = new Map();
   let activeStageId = 'stage';
-  const stageBakeScale = isMobileDevice ? 0.4 : 1.0;
+  const stageBakeScale = DEVICE_PROFILE.stageScale;
 
   function bakeStageComposite(layers, width = 2600, height = 1400) {
     const off = document.createElement('canvas');
@@ -1907,16 +1905,78 @@ export async function init() {
     }
   }
 
-  function getFullscreenButtonRect() {
-    if (gameState === 'playing' || gameState === 'countdown') {
-      if (!isMobileDevice && !('ontouchstart' in window && navigator.maxTouchPoints > 0)) return null;
-      return { x: CANVAS_WIDTH - 156, y: 16, w: 62, h: 52 };
+  const mobileFsModal = document.getElementById('mobile-fs-modal');
+  const mobileFsYes = document.getElementById('mobile-fs-yes');
+  const mobileFsNo = document.getElementById('mobile-fs-no');
+  let fsPromptDismissed = false;
+
+  function syncMobileFullscreenPrompt() {
+    if (!mobileFsModal) return;
+    const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    if (!isMobileDevice || isFs || fsPromptDismissed) {
+      mobileFsModal.hidden = true;
+    } else {
+      mobileFsModal.hidden = false;
     }
+  }
+
+  if (mobileFsYes) {
+    mobileFsYes.addEventListener('click', async () => {
+      fsPromptDismissed = true;
+      if (mobileFsModal) mobileFsModal.hidden = true;
+      await toggleFullscreenMode();
+    });
+  }
+  if (mobileFsNo) {
+    mobileFsNo.addEventListener('click', () => {
+      fsPromptDismissed = true;
+      if (mobileFsModal) mobileFsModal.hidden = true;
+    });
+  }
+  document.addEventListener('fullscreenchange', syncMobileFullscreenPrompt);
+  document.addEventListener('webkitfullscreenchange', syncMobileFullscreenPrompt);
+  syncMobileFullscreenPrompt();
+
+  function getFullscreenButtonRect() {
     if (gameState === 'online' && !onlinePanel.hidden) return null;
+    if (gameState === 'playing' || gameState === 'countdown') {
+      return { x: CANVAS_WIDTH - 168, y: 14, w: 64, h: 52 };
+    }
     if (gameState === 'story' || gameState === 'freeplay') {
-      return { x: CANVAS_WIDTH - 246, y: 10, w: 72, h: 42 };
+      return { x: CANVAS_WIDTH - 248, y: 10, w: 72, h: 42 };
     }
     return { x: CANVAS_WIDTH - 88, y: 14, w: 72, h: 44 };
+  }
+
+  function getDirectTouchLane(mx) {
+    const localStrums = getStrumsForSide(getLocalSide());
+    if (localStrums && Array.isArray(localStrums.receptors) && localStrums.receptors.length === 4) {
+      let bestLane = 0;
+      let bestDist = Infinity;
+      for (let i = 0; i < 4; i++) {
+        const rx = localStrums.receptors[i]?.x ?? 0;
+        const d = Math.abs(mx - rx);
+        if (d < bestDist) {
+          bestDist = d;
+          bestLane = i;
+        }
+      }
+      return bestLane;
+    }
+    if (localStrums && typeof localStrums.x === 'number') {
+      const step = localStrums.spacing || 112;
+      const startX = localStrums.x - step * 0.5;
+      return Math.min(3, Math.max(0, Math.floor((mx - startX) / step)));
+    }
+    return Math.min(3, Math.max(0, Math.floor((mx / CANVAS_WIDTH) * 4)));
+  }
+
+  function releaseTouchLaneIfUnused(lane, ignorePointerId = null) {
+    for (const [pid, activeLane] of activeTouches.entries()) {
+      if (pid !== ignorePointerId && activeLane === lane) return;
+    }
+    heldDirs[lane] = false;
+    getStrumsForSide(getLocalSide()).setState(lane, 'static');
   }
 
   function drawFullscreenButton() {
@@ -2646,8 +2706,7 @@ export async function init() {
       loadState.progress = 0.35;
       loadState.stepText = 'LOADING CHARACTERS...';
 
-      const lowRamMobile = isMobileDevice && (!navigator.deviceMemory || navigator.deviceMemory <= 3);
-      await setStageCast(targetBf, lowRamMobile ? null : targetGf, targetOpp, hideOpp, onlineSkins?.playerPartner || null, onlineSkins?.opponentPartner || null);
+      await setStageCast(targetBf, DEVICE_PROFILE.skipGf ? null : targetGf, targetOpp, hideOpp, onlineSkins?.playerPartner || null, onlineSkins?.opponentPartner || null);
       if (token !== loadState.token) return;
       loadState.progress = 0.62;
       loadState.stepText = 'LOADING CHART & AUDIO...';
@@ -3427,7 +3486,7 @@ export async function init() {
         pauseGameplay();
         return;
       }
-      const lane = Math.min(3, Math.max(0, Math.floor((mx / CANVAS_WIDTH) * 4)));
+      const lane = getDirectTouchLane(mx);
       activeTouches.set(e.pointerId, lane);
       heldDirs[lane] = true;
       if (gameState === 'playing') triggerNoteHit(lane);
@@ -3498,6 +3557,19 @@ export async function init() {
       }
     }
 
+    if ((gameState === 'playing' || gameState === 'countdown') && activeTouches.has(e.pointerId)) {
+      const prevLane = activeTouches.get(e.pointerId);
+      const nextLane = getDirectTouchLane(mx);
+      if (nextLane !== prevLane) {
+        activeTouches.set(e.pointerId, nextLane);
+        releaseTouchLaneIfUnused(prevLane, e.pointerId);
+        heldDirs[nextLane] = true;
+        if (gameState === 'playing') triggerNoteHit(nextLane);
+        else getStrumsForSide(getLocalSide()).setState(nextLane, 'press');
+      }
+      return;
+    }
+
     if (gameState === 'offsets' && draggingComboTarget) {
       const dx = Math.round(mx - dragStartMouse.x);
       const dy = Math.round(my - dragStartMouse.y);
@@ -3530,8 +3602,7 @@ export async function init() {
     if (activeTouches.has(e.pointerId)) {
       const lane = activeTouches.get(e.pointerId);
       activeTouches.delete(e.pointerId);
-      heldDirs[lane] = false;
-      getStrumsForSide(getLocalSide()).setState(lane, 'static');
+      releaseTouchLaneIfUnused(lane, e.pointerId);
     }
   };
   window.addEventListener('pointerup', clearPointerState);
