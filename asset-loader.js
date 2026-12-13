@@ -17,9 +17,6 @@ const isMobileAssetEnv =
   /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
   (navigator.maxTouchPoints > 1 && window.innerWidth <= 1024);
 
-const isMobileAssetEnv =
-  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
-  (navigator.maxTouchPoints > 1 && window.innerWidth <= 1024);
 
 async function promoteToGpuBitmap(img) {
   try {
