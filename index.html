@@ -111,16 +111,36 @@
     #online-panel {
       position: absolute;
       inset: 0;
-      z-index: 2;
+      z-index: 50;
       display: flex;
       align-items: center;
       justify-content: center;
       padding: 24px;
       color: #fff;
       background: rgba(10, 12, 24, 0.22);
+      pointer-events: auto;
       user-select: text;
       -webkit-user-select: text;
-      touch-action: auto;
+      touch-action: manipulation;
+    }
+
+    #online-panel * {
+      pointer-events: auto;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: rgba(56, 189, 248, 0.35);
+    }
+
+    #online-panel[hidden] {
+      display: none !important;
+    }
+
+    #online-panel.in-lobby {
+      pointer-events: none;
+    }
+
+    #online-panel.in-lobby .online-card,
+    #online-panel.in-lobby .online-card * {
+      pointer-events: auto;
     }
 
     .online-card {
@@ -199,6 +219,9 @@
     }
 
     .online-card button {
+      position: relative;
+      z-index: 2;
+      min-height: 40px;
       padding: 9px 14px;
       border: 1px solid #7dd3fc;
       border-radius: 7px;
@@ -206,7 +229,13 @@
       background: #0c4a6e;
       font: 600 14px 'Segoe UI', Tahoma, sans-serif;
       cursor: pointer;
+      pointer-events: auto;
       touch-action: manipulation;
+    }
+
+    .online-card button:active:not(:disabled) {
+      background: #0284c7;
+      transform: scale(0.98);
     }
 
     .online-card button:disabled {

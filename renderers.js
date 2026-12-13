@@ -183,8 +183,10 @@ export class AnimateAtlasRenderer {
     let entry = this.timelineCache.get(cacheKey);
     if (!entry) {
       const pad = 40;
-      const cw = Math.min(1024, Math.max(256, Math.ceil((this.width || 512) + pad * 2)));
-      const ch = Math.min(1024, Math.max(256, Math.ceil((this.height || 512) + pad * 2)));
+      const isMobileRender = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+      const maxCacheDim = isMobileRender ? 512 : 1024;
+      const cw = Math.min(maxCacheDim, Math.max(256, Math.ceil((this.width || 512) + pad * 2)));
+      const ch = Math.min(maxCacheDim, Math.max(256, Math.ceil((this.height || 512) + pad * 2)));
       const anchorX = cw / 2;
       const anchorY = ch - pad;
       const off = document.createElement('canvas');
@@ -194,7 +196,7 @@ export class AnimateAtlasRenderer {
       octx.translate(anchorX - this.centerOffsetX, anchorY - this.bottomOffsetY);
       this._renderTimeline(octx, this.mainTimeline, label.start + localFrame, 0);
       entry = { canvas: off, anchorX, anchorY };
-      if (this.timelineCache.size >= 96) {
+      if (this.timelineCache.size >= (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ? 16 : 64)) {
         const oldestKey = this.timelineCache.keys().next().value;
         const oldest = this.timelineCache.get(oldestKey);
         if (oldest?.canvas) { oldest.canvas.width = 0; oldest.canvas.height = 0; }

@@ -17,11 +17,15 @@ const isMobileAssetEnv =
   /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
   (navigator.maxTouchPoints > 1 && window.innerWidth <= 1024);
 
+const isMobileAssetEnv =
+  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
+  (navigator.maxTouchPoints > 1 && window.innerWidth <= 1024);
+
 async function promoteToGpuBitmap(img) {
   try {
     if (typeof img.decode === 'function') await img.decode();
     if (isMobileAssetEnv) {
-      const maxDim = 2048;
+      const maxDim = 1536;
       if (img.width > maxDim || img.height > maxDim) {
         const scale = Math.min(maxDim / img.width, maxDim / img.height);
         const c = document.createElement('canvas');
@@ -218,6 +222,7 @@ export async function loadSparrowAtlas(xmlUrl, imageUrl, fallbackXmlUrl = null, 
     xmlRes.text(),
     loadImage(targetImgUrl, fallbackImageUrl),
   ]);
+  const uvScale = image && image._mobileScale ? image._mobileScale : 1;
 
   const uvScale = image && image._mobileScale ? image._mobileScale : 1;
   const parser = new DOMParser();
@@ -288,11 +293,12 @@ export async function loadPackerAtlas(txtUrl, imageUrl) {
       const frameWidth = nums.length >= 8 ? nums[6] : width;
       const frameHeight = nums.length >= 8 ? nums[7] : height;
       frames.push({
-        name,
-        x,
-        y,
-        width,
-        height,
+      name,
+      x: Math.round(x * uvScale),
+      y: Math.round(y * uvScale),
+      width: Math.max(1, Math.round(width * uvScale)),
+      height: Math.max(1, Math.round(height * uvScale)),
+      uvScale,
         frameX,
         frameY,
         frameWidth,
@@ -389,6 +395,8 @@ export function drawSparrowFrame(ctx, atlas, frame, x, y, options = {}) {
     }
   }
 
+  const invUv = frame.uvScale ? (1 / frame.uvScale) : 1;
+  const drawScale = scale * invUv;
   const invUv = frame.uvScale ? (1 / frame.uvScale) : 1;
   const drawScale = scale * invUv;
   const fullW = frame.frameWidth * scale;

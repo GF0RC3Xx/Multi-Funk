@@ -3402,6 +3402,7 @@ export async function init() {
   }
 
   canvas.addEventListener('pointerdown', (e) => {
+    if (e.target && typeof e.target.closest === 'function' && e.target.closest('#online-panel')) return;
     const { x: mx, y: my } = getCanvasCoords(e.clientX, e.clientY);
 
     const fsRect = getFullscreenButtonRect();
