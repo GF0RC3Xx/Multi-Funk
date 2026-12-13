@@ -88,7 +88,17 @@ export async function loadOptionalChartJSON(src) {
 }
 
 const audioBufferCache = new Map();
-const MAX_AUDIO_CACHE_ENTRIES = 3;
+const isMobileLoader = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+const MAX_AUDIO_CACHE_ENTRIES = isMobileLoader ? 2 : 3;
+
+export function clearAudioBufferCache(keepUrls = []) {
+  const keepSet = new Set(keepUrls.filter(Boolean));
+  for (const key of Array.from(audioBufferCache.keys())) {
+    if (!keepSet.has(key)) {
+      audioBufferCache.delete(key);
+    }
+  }
+}
 
 function setBoundedAudioCache(src, value) {
   if (audioBufferCache.has(src)) audioBufferCache.delete(src);

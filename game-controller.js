@@ -21,6 +21,7 @@ import {
   resetActiveChartEvents,
 } from './game-state.js';
 import {
+  clearAudioBufferCache,
   drawSparrowFrame,
   getAtlasAnimFrames,
   getAtlasAnimFramesMulti,
@@ -57,6 +58,10 @@ import {
 
 export async function init() {
   const prefs = loadPrefs();
+  const isMobileDevice =
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
+    (navigator.maxTouchPoints > 1 && window.innerWidth <= 1024) ||
+    (navigator.deviceMemory && navigator.deviceMemory <= 4);
   const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 
   const [
@@ -453,16 +458,20 @@ export async function init() {
     }
   }
 
-  await Promise.all([ensureCharacterLoaded('gf'), ensureCharacterLoaded('dad'), ensureCharacterLoaded('pico')]);
+  if (!isMobileDevice) {
+    await Promise.all([ensureCharacterLoaded('gf'), ensureCharacterLoaded('dad'), ensureCharacterLoaded('pico')]);
+  }
 
   const loadedStages = new Map();
   let activeStageId = 'stage';
+  const stageBakeScale = isMobileDevice ? 0.65 : 1.0;
 
   function bakeStageComposite(layers, width = 2600, height = 1400) {
     const off = document.createElement('canvas');
-    off.width = width;
-    off.height = height;
+    off.width = Math.round(width * stageBakeScale);
+    off.height = Math.round(height * stageBakeScale);
     const octx = off.getContext('2d');
+    octx.scale(stageBakeScale, stageBakeScale);
     for (const l of layers) {
       if (!l || !l.img) continue;
       octx.save();
@@ -1869,6 +1878,78 @@ export async function init() {
   const heldDirs = [false, false, false, false];
   const heldCodes = new Set();
   const activeTouches = new Map();
+  let touchScrollState = {
+    pointerId: null,
+    startY: 0,
+    lastY: 0,
+    accumY: 0,
+    moved: false,
+  };
+  let suppressNextClick = false;
+
+  async function toggleFullscreenMode() {
+    try {
+      const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      if (!fsEl) {
+        const target = document.documentElement;
+        if (target.requestFullscreen) await target.requestFullscreen();
+        else if (target.webkitRequestFullscreen) target.webkitRequestFullscreen();
+        if (screen.orientation?.lock) {
+          screen.orientation.lock('landscape').catch(() => {});
+        }
+      } else {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      }
+    } catch (err) {
+      showStatusBanner('Fullscreen unavailable on this browser', '#FACC15', 2.0);
+    }
+  }
+
+  function getFullscreenButtonRect() {
+    if (gameState === 'playing' || gameState === 'countdown') {
+      if (!isMobileDevice && !('ontouchstart' in window && navigator.maxTouchPoints > 0)) return null;
+      return { x: CANVAS_WIDTH - 156, y: 16, w: 62, h: 52 };
+    }
+    if (gameState === 'online' && !onlinePanel.hidden) return null;
+    if (gameState === 'story' || gameState === 'freeplay') {
+      return { x: CANVAS_WIDTH - 246, y: 10, w: 72, h: 42 };
+    }
+    return { x: CANVAS_WIDTH - 88, y: 14, w: 72, h: 44 };
+  }
+
+  function drawFullscreenButton() {
+    const rect = getFullscreenButtonRect();
+    if (!rect) return;
+    const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    ctx.save();
+    drawRoundedRect(rect.x, rect.y, rect.w, rect.h, 10);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.fill();
+    ctx.strokeStyle = isFs ? '#4ADE80' : 'rgba(255, 255, 255, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    const cx = rect.x + rect.w / 2;
+    const cy = rect.y + rect.h / 2;
+    const b = 9;
+    ctx.strokeStyle = isFs ? '#4ADE80' : '#FFFFFF';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    if (!isFs) {
+      ctx.moveTo(cx - b - 4, cy - b + 2); ctx.lineTo(cx - b - 4, cy - b - 3); ctx.lineTo(cx - b + 1, cy - b - 3);
+      ctx.moveTo(cx + b - 1, cy - b - 3); ctx.lineTo(cx + b + 4, cy - b - 3); ctx.lineTo(cx + b + 4, cy - b + 2);
+      ctx.moveTo(cx - b - 4, cy + b - 2); ctx.lineTo(cx - b - 4, cy + b + 3); ctx.lineTo(cx - b + 1, cy + b + 3);
+      ctx.moveTo(cx + b - 1, cy + b + 3); ctx.lineTo(cx + b + 4, cy + b + 3); ctx.lineTo(cx + b + 4, cy + b - 2);
+    } else {
+      ctx.moveTo(cx - b + 1, cy - b - 3); ctx.lineTo(cx - b + 1, cy - b + 2); ctx.lineTo(cx - b - 4, cy - b + 2);
+      ctx.moveTo(cx + b - 1, cy - b - 3); ctx.lineTo(cx + b - 1, cy - b + 2); ctx.lineTo(cx + b + 4, cy - b + 2);
+      ctx.moveTo(cx - b + 1, cy + b + 3); ctx.lineTo(cx - b + 1, cy + b - 2); ctx.lineTo(cx - b - 4, cy + b - 2);
+      ctx.moveTo(cx + b - 1, cy + b + 3); ctx.lineTo(cx + b - 1, cy + b - 2); ctx.lineTo(cx + b + 4, cy + b - 2);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
   const dirToSingAnim = ['singLEFT', 'singDOWN', 'singUP', 'singRIGHT'];
   const dirToMissAnim = ['singLEFTmiss', 'singDOWNmiss', 'singUPmiss', 'singRIGHTmiss'];
 
@@ -2490,6 +2571,9 @@ export async function init() {
     activeStateAudioPkg = null;
     if (audioCtx.state === 'suspended') await audioCtx.resume();
     stopAllAudio();
+    if (isMobileDevice) {
+      clearAudioBufferCache([PATHS.menuMusic, PATHS.sfxIntro3, PATHS.sfxIntro2, PATHS.sfxIntro1, PATHS.sfxIntroGo]);
+    }
     await new Promise((r) => setTimeout(r, 0));
 
     fpReturnMode = returnMode;
@@ -2637,7 +2721,9 @@ export async function init() {
         }
       }
       if (typeof loadedCharCache !== 'undefined') {
-        const keepChars = new Set(['boyfriend', 'gf', 'dad', 'pico', targetBf, targetGf, targetOpp].filter(Boolean));
+        const keepChars = isMobileDevice
+          ? new Set([targetBf, targetGf, targetOpp].filter(Boolean))
+          : new Set(['boyfriend', 'gf', 'dad', 'pico', targetBf, targetGf, targetOpp].filter(Boolean));
         const activeBitmaps = new Set();
         for (const keepKey of keepChars) {
           const kept = loadedCharCache.get(keepKey);
@@ -2674,11 +2760,7 @@ export async function init() {
         ...numImgs,
       ]);
 
-      const isMobileOrLowMem =
-        /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
-        (navigator.deviceMemory && navigator.deviceMemory <= 4);
-
-      if (!isMobileOrLowMem) {
+      if (!isMobileDevice) {
         if (boyfriend?.atlas) boyfriend.atlas.useTrimmedCache = true;
         if (opponentChar?.atlas) opponentChar.atlas.useTrimmedCache = true;
         if (girlfriend?.atlas) girlfriend.atlas.useTrimmedCache = true;
@@ -3301,6 +3383,13 @@ export async function init() {
   canvas.addEventListener('pointerdown', (e) => {
     const { x: mx, y: my } = getCanvasCoords(e.clientX, e.clientY);
 
+    const fsRect = getFullscreenButtonRect();
+    if (fsRect && mx >= fsRect.x && mx <= fsRect.x + fsRect.w && my >= fsRect.y && my <= fsRect.y + fsRect.h) {
+      suppressNextClick = true;
+      toggleFullscreenMode();
+      return;
+    }
+
     if (gameState === 'title') {
       titleEntered = true;
       titleFlashAlpha = 1.0;
@@ -3312,7 +3401,7 @@ export async function init() {
     if ((gameState === 'playing' || gameState === 'countdown') && (prefs.layout === 'vslice' || isTouchInput)) {
       // Top-right mobile pause button hit area
       if (isTouchInput && mx >= CANVAS_WIDTH - 96 && my <= 84) {
-        if (typeof pauseGame === 'function') pauseGame();
+        pauseGameplay();
         return;
       }
       const lane = Math.min(3, Math.max(0, Math.floor((mx / CANVAS_WIDTH) * 4)));
@@ -3321,6 +3410,16 @@ export async function init() {
       if (gameState === 'playing') triggerNoteHit(lane);
       else getStrumsForSide(getLocalSide()).setState(lane, 'press');
       return;
+    }
+
+    if (isTouchInput && ['freeplay', 'story', 'options', 'paused'].includes(gameState)) {
+      touchScrollState = {
+        pointerId: e.pointerId,
+        startY: my,
+        lastY: my,
+        accumY: 0,
+        moved: false,
+      };
     }
 
     if (gameState === 'offsets' && onComboMenu) {
@@ -3345,6 +3444,36 @@ export async function init() {
 
   canvas.addEventListener('pointermove', (e) => {
     const { x: mx, y: my } = getCanvasCoords(e.clientX, e.clientY);
+
+    if (touchScrollState.pointerId === e.pointerId) {
+      const dy = my - touchScrollState.lastY;
+      touchScrollState.lastY = my;
+      if (Math.abs(my - touchScrollState.startY) > 14) {
+        touchScrollState.moved = true;
+        suppressNextClick = true;
+      }
+      if (touchScrollState.moved) {
+        touchScrollState.accumY += dy;
+        const stepPx = 58;
+        while (Math.abs(touchScrollState.accumY) >= stepPx) {
+          const dir = touchScrollState.accumY > 0 ? -1 : 1;
+          touchScrollState.accumY -= (touchScrollState.accumY > 0 ? stepPx : -stepPx);
+          if (gameState === 'freeplay') {
+            const list = getFilteredFreeplayItems();
+            fpSelected = (fpSelected + dir + list.length) % list.length;
+            updateFreeplayPreview();
+          } else if (gameState === 'story') {
+            storyWeekIdx = (storyWeekIdx + dir + STORY_WEEKS.length) % STORY_WEEKS.length;
+          } else if (gameState === 'options' && rebindingDir === -1 && !rebindingBotplayKey) {
+            optionSelection = (optionSelection + dir + 15) % 15;
+          } else if (gameState === 'paused') {
+            const count = fpReturnMode === 'online' ? 3 : 5;
+            pauseSelection = (pauseSelection + dir + count) % count;
+          }
+        }
+        return;
+      }
+    }
 
     if (gameState === 'offsets' && draggingComboTarget) {
       const dx = Math.round(mx - dragStartMouse.x);
@@ -3371,6 +3500,9 @@ export async function init() {
 
   window.addEventListener('pointerup', (e) => {
     draggingComboTarget = null;
+    if (touchScrollState.pointerId === e.pointerId) {
+      touchScrollState.pointerId = null;
+    }
     if (activeTouches.has(e.pointerId)) {
       const lane = activeTouches.get(e.pointerId);
       activeTouches.delete(e.pointerId);
@@ -3380,6 +3512,10 @@ export async function init() {
   });
 
   canvas.addEventListener('click', (e) => {
+    if (suppressNextClick) {
+      suppressNextClick = false;
+      return;
+    }
     const { x: mx, y: my } = getCanvasCoords(e.clientX, e.clientY);
 
     for (const box of hoverBoxes) {
@@ -3779,7 +3915,13 @@ export async function init() {
     if (usingPhillyStage) {
       stg.stageRenderer.draw(ctx, camera.scrollX, camera.scrollY, performance.now() / 1000);
     } else {
-      ctx.drawImage(activeComposite, -600 - camera.scrollX * 0.9, -350 - camera.scrollY * 0.9);
+      ctx.drawImage(
+        activeComposite,
+        -600 - camera.scrollX * 0.9,
+        -350 - camera.scrollY * 0.9,
+        activeComposite.width / stageBakeScale,
+        activeComposite.height / stageBakeScale
+      );
     }
 
     ctx.save();
@@ -5660,6 +5802,7 @@ export async function init() {
       cachedFpsWidth = cachedFpsLabel.length * 9.5 + 18;
     }
 
+    drawFullscreenButton();
     renderFpsCounter();
     requestAnimationFrame(loop);
   }
