@@ -221,7 +221,6 @@ export async function loadSparrowAtlas(xmlUrl, imageUrl, fallbackXmlUrl = null, 
   ]);
   const uvScale = image && image._mobileScale ? image._mobileScale : 1;
 
-  const uvScale = image && image._mobileScale ? image._mobileScale : 1;
   const parser = new DOMParser();
   const safeXml = xmlText.replace(/name="<(\d*)"/g, 'name="&lt;$1"'); const xmlDoc = parser.parseFromString(safeXml, 'application/xml');
   const subTextures = xmlDoc.querySelectorAll('SubTexture');
