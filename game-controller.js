@@ -3528,6 +3528,26 @@ export async function init() {
       noteRenderer.rebuildColoredSprites(prefs.noteColors, prefs.noteColorMode, prefs.notePartColors, false);
     }
   }
+  function getCanvasLogicalPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    const targetAspect = CANVAS_WIDTH / CANVAS_HEIGHT;
+    const rectAspect = rect.width / Math.max(1, rect.height);
+    let drawW = rect.width;
+    let drawH = rect.height;
+    let offsetX = 0;
+    let offsetY = 0;
+    if (rectAspect > targetAspect) {
+      drawW = rect.height * targetAspect;
+      offsetX = (rect.width - drawW) * 0.5;
+    } else if (rectAspect < targetAspect) {
+      drawH = rect.width / targetAspect;
+      offsetY = (rect.height - drawH) * 0.5;
+    }
+    return {
+      mx: ((e.clientX - rect.left - offsetX) / drawW) * CANVAS_WIDTH,
+      my: ((e.clientY - rect.top - offsetY) / drawH) * CANVAS_HEIGHT,
+    };
+  }
   let noteColorHubSelection = 0; // 0 = Simple Editor, 1 = Advanced Editor
   let noteColorConfirmTarget = null; // null | 'simple' | 'advanced'
   let noteColorConfirmChoice = 1; // 0 = Yes (Delete & Open), 1 = Cancel
@@ -4026,6 +4046,7 @@ export async function init() {
 
   window.addEventListener('keydown', (e) => {
     if (gameState === 'note_colors_hub') {
+      if (/^F([1-9]|1[0-2])$/.test(e.code)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       if (noteColorConfirmTarget) {
@@ -4062,6 +4083,7 @@ export async function init() {
         openNoteEditorWithCheck(noteColorHubSelection === 0 ? 'simple' : 'advanced');
       }
     } else if (gameState === 'note_colors_advanced') {
+      if (/^F([1-9]|1[0-2])$/.test(e.code)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       if (e.code === 'Escape' || e.code === 'Backspace') {
@@ -4116,11 +4138,10 @@ export async function init() {
 
   canvas.addEventListener('pointerdown', (e) => {
     if (gameState === 'note_colors_hub') {
+      if (/^F([1-9]|1[0-2])$/.test(e.code)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      const rect = canvas.getBoundingClientRect();
-      const mx = ((e.clientX - rect.left) / rect.width) * CANVAS_WIDTH;
-      const my = ((e.clientY - rect.top) / rect.height) * CANVAS_HEIGHT;
+      const { mx, my } = getCanvasLogicalPos(e);
 
       if (noteColorConfirmTarget) {
         const by = (CANVAS_HEIGHT - 310) / 2;
@@ -4164,11 +4185,10 @@ export async function init() {
         }
       }
     } else if (gameState === 'note_colors_advanced') {
+      if (/^F([1-9]|1[0-2])$/.test(e.code)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      const rect = canvas.getBoundingClientRect();
-      const mx = ((e.clientX - rect.left) / rect.width) * CANVAS_WIDTH;
-      const my = ((e.clientY - rect.top) / rect.height) * CANVAS_HEIGHT;
+      const { mx, my } = getCanvasLogicalPos(e);
 
       // Back button
       if (mx <= 280 && my >= CANVAS_HEIGHT - 70) {
@@ -4242,9 +4262,7 @@ export async function init() {
   window.addEventListener('pointermove', (e) => {
     if (gameState !== 'note_colors_advanced') return;
     if (!advDraggingWheel && !advDraggingBri) return;
-    const rect = canvas.getBoundingClientRect();
-    const mx = ((e.clientX - rect.left) / rect.width) * CANVAS_WIDTH;
-    const my = ((e.clientY - rect.top) / rect.height) * CANVAS_HEIGHT;
+    const { mx, my } = getCanvasLogicalPos(e);
     if (advDraggingWheel) applyAdvWheelPointer(mx, my);
     if (advDraggingBri) applyAdvBriPointer(my);
   }, { passive: true });
@@ -4343,6 +4361,7 @@ function renderNoteColorsMenu() {
 
   window.addEventListener('keydown', (e) => {
     if (gameState !== 'note_colors') return;
+    if (/^F([1-9]|1[0-2])$/.test(e.code)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     if (e.code === 'Escape' || e.code === 'Backspace') {
@@ -4369,11 +4388,10 @@ function renderNoteColorsMenu() {
 
   canvas.addEventListener('pointerdown', (e) => {
     if (gameState !== 'note_colors') return;
+    if (/^F([1-9]|1[0-2])$/.test(e.code)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    const rect = canvas.getBoundingClientRect();
-    const mx = ((e.clientX - rect.left) / rect.width) * CANVAS_WIDTH;
-    const my = ((e.clientY - rect.top) / rect.height) * CANVAS_HEIGHT;
+    const { mx, my } = getCanvasLogicalPos(e);
 
     // Back button (bottom-left)
     if (mx <= 290 && my >= CANVAS_HEIGHT - 80) {
