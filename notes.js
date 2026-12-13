@@ -1,3 +1,5 @@
+import { loadPrefs } from './game-state.js';
+import { tintCanvasHSB, tintCanvasThreePart } from './note-colorizer.js';
 import { CANVAS_WIDTH } from './game-data.js';
 import {
   drawSparrowFrame,
@@ -20,27 +22,105 @@ const DIR_CONFIG = {
 export class NoteRenderer {
   constructor(noteAtlas) {
     this.atlas = noteAtlas;
+    this.baseNoteFrames = new Map();
+    this.baseReceptorSprites = new Map();
+    this.baseHoldSprites = new Map();
+
     this.noteFrames = new Map();
     this.receptorSprites = new Map();
     this.holdSprites = new Map();
+    this._laneSigs = ['', '', '', ''];
 
-    this._initNoteAndReceptorSprites();
-    this._initHoldSprites();
+    this._cacheBaseSprites();
+    const p = loadPrefs();
+    this.rebuildColoredSprites(p?.noteColors, p?.noteColorMode, p?.notePartColors, false);
   }
 
-  _initNoteAndReceptorSprites() {
+  _cacheBaseSprites() {
     for (const dir of NOTE_DIRS) {
       const cfg = DIR_CONFIG[dir];
       const noteFrame = getAtlasAnimFrames(this.atlas, `${cfg.note} instance`)[0];
       const staticFrame = getAtlasAnimFrames(this.atlas, `arrow static instance ${cfg.static}`)[0];
       const pressFrame = getAtlasAnimFrames(this.atlas, cfg.press)[0];
       const confirmFrame = getAtlasAnimFrames(this.atlas, cfg.confirm)[0];
-      if (noteFrame) this.noteFrames.set(dir, this._frameToTrimmedCanvas(noteFrame));
-      if (staticFrame) this.receptorSprites.set(`${dir}_static`, this._frameToTrimmedCanvas(staticFrame));
-      if (pressFrame) this.receptorSprites.set(`${dir}_press`, this._frameToTrimmedCanvas(pressFrame));
-      if (confirmFrame) this.receptorSprites.set(`${dir}_confirm`, this._frameToTrimmedCanvas(confirmFrame));
+
+      if (noteFrame) this.baseNoteFrames.set(dir, this._frameToTrimmedCanvas(noteFrame));
+      if (staticFrame) this.baseReceptorSprites.set(`${dir}_static`, this._frameToTrimmedCanvas(staticFrame));
+      if (pressFrame) this.baseReceptorSprites.set(`${dir}_press`, this._frameToTrimmedCanvas(pressFrame));
+      if (confirmFrame) this.baseReceptorSprites.set(`${dir}_confirm`, this._frameToTrimmedCanvas(confirmFrame));
+
+      const color = cfg.hold;
+      const piece = getAtlasAnimFrames(this.atlas, `${color} hold piece`)[0];
+      const endPrefix = color === 'purple' ? 'pruple end hold' : `${color} hold end`;
+      const end = getAtlasAnimFrames(this.atlas, endPrefix)[0];
+      if (piece) this.baseHoldSprites.set(`${dir}_piece`, this._frameToTrimmedCanvas(piece));
+      if (end) this.baseHoldSprites.set(`${dir}_end`, this._frameToTrimmedCanvas(end));
     }
   }
+
+  rebuildSingleLane(laneIndex, noteColors, mode, partColors, previewOnly = false) {
+    const i = laneIndex;
+    const dir = NOTE_DIRS[i];
+    if (!dir) return;
+
+    const activeMode = mode || 'simple';
+    const hsb = (noteColors && noteColors[i]) || [0, 0, 0];
+    const partCfg = (partColors && partColors[i]) || null;
+
+    const sig = activeMode === 'advanced'
+      ? `adv:${previewOnly}:${partCfg?.inner}|${partCfg?.highlight}|${partCfg?.outline}`
+      : `smp:${previewOnly}:${hsb[0]}|${hsb[1]}|${hsb[2]}`;
+    if (this._laneSigs[i] === sig && this.noteFrames.has(dir)) return;
+    this._laneSigs[i] = sig;
+
+    const tintFn = (canvas, opts = {}) => {
+      if (!canvas) return null;
+      if (activeMode === 'advanced' && partCfg) {
+        return tintCanvasThreePart(canvas, partCfg, opts);
+      }
+      return tintCanvasHSB(canvas, hsb, opts);
+    };
+
+    const baseNote = this.baseNoteFrames.get(dir);
+    if (baseNote) this.noteFrames.set(dir, tintFn(baseNote));
+
+    const baseStatic = this.baseReceptorSprites.get(`${dir}_static`);
+    if (baseStatic) this.receptorSprites.set(`${dir}_static`, baseStatic);
+
+    // During live slider/wheel dragging, skip secondary gameplay sprites for 60fps smoothness
+    if (previewOnly) return;
+
+    const basePress = this.baseReceptorSprites.get(`${dir}_press`);
+    const baseConfirm = this.baseReceptorSprites.get(`${dir}_confirm`);
+    const basePiece = this.baseHoldSprites.get(`${dir}_piece`);
+    const baseEnd = this.baseHoldSprites.get(`${dir}_end`);
+
+    if (basePress) this.receptorSprites.set(`${dir}_press`, tintFn(basePress, { desaturatePress: true }));
+    if (baseConfirm) this.receptorSprites.set(`${dir}_confirm`, tintFn(baseConfirm, { isConfirm: true }));
+    if (basePiece) this.holdSprites.set(`${dir}_piece`, tintFn(basePiece));
+    if (baseEnd) this.holdSprites.set(`${dir}_end`, tintFn(baseEnd));
+  }
+
+  rebuildColoredSprites(noteColors = null, mode = null, partColors = null, previewOnly = false, onlyLane = -1) {
+    const p = (!mode || !partColors || !noteColors) ? loadPrefs() : null;
+    const activeMode = mode || p?.noteColorMode || 'simple';
+    const colors = Array.isArray(noteColors) && noteColors.length === 4
+      ? noteColors
+      : (p?.noteColors || [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]);
+    const parts = Array.isArray(partColors) && partColors.length === 4
+      ? partColors
+      : (p?.notePartColors || null);
+
+    if (onlyLane >= 0 && onlyLane < 4) {
+      this.rebuildSingleLane(onlyLane, colors, activeMode, parts, previewOnly);
+      return;
+    }
+
+    for (let i = 0; i < 4; i++) {
+      this.rebuildSingleLane(i, colors, activeMode, parts, previewOnly);
+    }
+  }
+
 
   _frameToTrimmedCanvas(frame) {
     const canvas = document.createElement('canvas');
@@ -67,21 +147,6 @@ export class NoteRenderer {
       );
     }
     return canvas;
-  }
-
-  _frameToCanvas(frame) {
-    return this._frameToTrimmedCanvas(frame);
-  }
-
-  _initHoldSprites() {
-    for (const dir of NOTE_DIRS) {
-      const color = DIR_CONFIG[dir].hold;
-      const piece = getAtlasAnimFrames(this.atlas, `${color} hold piece`)[0];
-      const endPrefix = color === 'purple' ? 'pruple end hold' : `${color} hold end`;
-      const end = getAtlasAnimFrames(this.atlas, endPrefix)[0];
-      if (piece) this.holdSprites.set(`${dir}_piece`, this._frameToCanvas(piece));
-      if (end) this.holdSprites.set(`${dir}_end`, this._frameToCanvas(end));
-    }
   }
 
   drawReceptor(ctx, dir, state, x, y, baseScale, animScaleMult = 1.0) {
@@ -142,7 +207,6 @@ export class NoteRenderer {
     ctx.restore();
   }
 }
-
 class StrumNote {
   constructor(dir, index) {
     this.dir = dir;

@@ -464,6 +464,42 @@ export async function init() {
   const loadedStages = new Map();
   let activeStageId = 'stage';
   const getEffectiveStageScale = () => (prefs.potatoMode ? 0.22 : DEVICE_PROFILE.stageScale);
+
+  // --- Mobile-only CSS controls & Unfullscreen Auto-Pause ---
+  let pendingMobileRefullscreen = false;
+  function syncMobileCssButtons() {
+    const selectors = '.mobile-controls, .mobile-btn, .touch-controls, #mobile-controls, #fullscreen-btn, #pause-btn';
+    document.querySelectorAll(selectors).forEach((el) => {
+      el.style.display = isMobileDevice ? '' : 'none';
+    });
+  }
+  syncMobileCssButtons();
+
+  function handleMobileFullscreenChange() {
+    syncMobileCssButtons();
+    if (!isMobileDevice) return;
+    const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    if (!isFs && (gameState === 'playing' || gameState === 'countdown')) {
+      pendingMobileRefullscreen = true;
+      if (typeof pauseGame === 'function') {
+        pauseGame();
+      } else {
+        gameState = 'paused';
+      }
+      showStatusBanner('PAUSED - TAP TO RE-ENTER FULLSCREEN', '#FFD838', 3.0);
+    }
+  }
+  document.addEventListener('fullscreenchange', handleMobileFullscreenChange);
+  document.addEventListener('webkitfullscreenchange', handleMobileFullscreenChange);
+
+  window.addEventListener('pointerdown', () => {
+    if (isMobileDevice && pendingMobileRefullscreen) {
+      pendingMobileRefullscreen = false;
+      const el = document.documentElement;
+      const req = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (req) req.call(el).catch(() => {});
+    }
+  }, { passive: true });
   let stageBakeScale = getEffectiveStageScale();
 
   function bakeStageComposite(layers, width = 2600, height = 1400) {
@@ -1953,11 +1989,11 @@ export async function init() {
     return { x: CANVAS_WIDTH - 88, y: 14, w: 72, h: 44 };
   }
 
-  function getDirectTouchLane(mx, my) {
+    function getDirectTouchLane(mx, my) {
     const localStrums = getStrumsForSide(getLocalSide());
     if (localStrums && Array.isArray(localStrums.receptors) && localStrums.receptors.length === 4) {
-      const halfColW = Math.max(58, (localStrums.spacing || 112) * 0.52);
-      const hitPadY = 145;
+      const halfW = 54;
+      const halfH = 58;
       let bestLane = -1;
       let bestDist = Infinity;
       for (let i = 0; i < 4; i++) {
@@ -1965,7 +2001,7 @@ export async function init() {
         if (!rec) continue;
         const dx = Math.abs(mx - rec.x);
         const dy = Math.abs(my - rec.y);
-        if (dx <= halfColW && dy <= hitPadY && dx < bestDist) {
+        if (dx <= halfW && dy <= halfH && dx < bestDist) {
           bestDist = dx;
           bestLane = i;
         }
@@ -3169,9 +3205,11 @@ export async function init() {
       return;
     }
 
-    if (gameState === 'options') {
+    if (gameState === 'note_colors') {
+      renderNoteColorsMenu();
+    } else if (gameState === 'options') {
       e.preventDefault();
-      const totalOptions = 15;
+      const totalOptions = 17;
       if (e.code === 'Escape') {
         exitOptionsMenu();
       } else if (e.code === 'ArrowUp' || e.code === 'KeyW') {
@@ -3405,6 +3443,973 @@ export async function init() {
       returnMode: 'freeplay',
     });
   }
+  let noteColorLane = 0;   // 0=Left, 1=Down, 2=Up, 3=Right
+  let noteColorProp = 0;   // 0=Hue, 1=Saturation, 2=Brightness
+  const NOTE_LANE_NAMES = ['LEFT', 'DOWN', 'UP', 'RIGHT'];
+  const NOTE_COLOR_NAMES = ['purple', 'blue', 'green', 'red'];
+  const NOTE_PROP_NAMES = ['HUE', 'SATURATION', 'BRIGHTNESS'];
+
+  function adjustNoteColorValue(delta) {
+    if (!Array.isArray(prefs.noteColors)) {
+      prefs.noteColors = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    }
+    const cur = prefs.noteColors[noteColorLane] || [0, 0, 0];
+    if (noteColorProp === 0) {
+      cur[0] = Math.max(-180, Math.min(180, cur[0] + delta * 5));
+    } else if (noteColorProp === 1) {
+      cur[1] = Math.max(-100, Math.min(100, cur[1] + delta * 5));
+    } else {
+      cur[2] = Math.max(-100, Math.min(100, cur[2] + delta * 5));
+    }
+    prefs.noteColors[noteColorLane] = cur;
+    prefs.noteColorMode = 'simple';
+    scheduleNotePreviewSync(false);
+  }
+
+            function findNoteAtlasFrame(atlas, prefix) {
+    if (!atlas) return null;
+    if (typeof atlas.getFrame === 'function') {
+      return atlas.getFrame(prefix) || atlas.getFrame(prefix + '0000');
+    }
+    const frames = atlas.frames || atlas.subTextures || atlas;
+    if (!frames) return null;
+    if (frames instanceof Map) {
+      if (frames.has(prefix)) return frames.get(prefix);
+      for (const [k, v] of frames.entries()) {
+        if (k.startsWith(prefix)) return v;
+      }
+    } else if (typeof frames === 'object') {
+      if (frames[prefix]) return frames[prefix];
+      const key = Object.keys(frames).find((k) => k.startsWith(prefix));
+      if (key) return frames[key];
+    }
+    return null;
+  }
+
+  function resolveNoteAtlas() {
+    if (typeof noteRenderer !== 'undefined' && noteRenderer?.atlas?.image) return noteRenderer.atlas;
+    if (typeof noteAtlas !== 'undefined' && noteAtlas?.image) return noteAtlas;
+    if (typeof playerStrums !== 'undefined' && playerStrums?.renderer?.atlas?.image) return playerStrums.renderer.atlas;
+    return null;
+  }
+
+  function drawFnfOutlinedText(text, x, y, size = 34, fill = '#FFFFFF', align = 'center') {
+    ctx.save();
+    ctx.textAlign = align;
+    ctx.font = `900 ${size}px "PhantomMuff", "VCR OSD Mono", "Arial Black", sans-serif`;
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(4, Math.round(size * 0.16));
+    ctx.strokeStyle = '#1E1A10';
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = fill;
+    ctx.fillText(text, x, y);
+    ctx.restore();
+  }
+
+        let notePrefsSaveTimer = null;
+  function scheduleNotePrefsSave(fullBake = false) {
+    if (notePrefsSaveTimer) clearTimeout(notePrefsSaveTimer);
+    notePrefsSaveTimer = setTimeout(() => {
+      notePrefsSaveTimer = null;
+      savePrefs(prefs);
+      if (fullBake && typeof noteRenderer !== 'undefined' && noteRenderer?.rebuildColoredSprites) {
+        noteRenderer.rebuildColoredSprites(prefs.noteColors, prefs.noteColorMode, prefs.notePartColors, false);
+      }
+    }, 140);
+  }
+
+  function flushNoteColorChanges() {
+    if (notePrefsSaveTimer) {
+      clearTimeout(notePrefsSaveTimer);
+      notePrefsSaveTimer = null;
+    }
+    savePrefs(prefs);
+    if (typeof noteRenderer !== 'undefined' && noteRenderer?.rebuildColoredSprites) {
+      noteRenderer.rebuildColoredSprites(prefs.noteColors, prefs.noteColorMode, prefs.notePartColors, false);
+    }
+  }
+  let noteColorHubSelection = 0; // 0 = Simple Editor, 1 = Advanced Editor
+  let noteColorConfirmTarget = null; // null | 'simple' | 'advanced'
+  let noteColorConfirmChoice = 1; // 0 = Yes (Delete & Open), 1 = Cancel
+
+  // Advanced Editor state (Psych Engine 0.7+ style)
+  let advNoteLane = 0; // 0=LEFT, 1=DOWN, 2=UP, 3=RIGHT
+  let advNotePart = 0; // 0=INNER, 1=HIGHLIGHT, 2=OUTLINE
+  let advDraggingWheel = false;
+  let advDraggingBri = false;
+  let advCopiedRgb = null;
+
+  const ADV_PART_KEYS = ['inner', 'highlight', 'outline'];
+  const ADV_PART_LABELS = ['INNER', 'HIGHLIGHT', 'OUTLINE'];
+  const ADV_DEFAULT_PARTS = [
+    { inner: [194, 75, 153], highlight: [255, 224, 248], outline: [60, 31, 86] },
+    { inner: [0, 255, 255], highlight: [224, 255, 255], outline: [21, 66, 183] },
+    { inner: [18, 250, 5], highlight: [228, 255, 224], outline: [10, 68, 71] },
+    { inner: [249, 57, 63], highlight: [255, 224, 228], outline: [101, 16, 56] },
+  ];
+  const ADV_SWATCHES = [
+    [255, 255, 255], [180, 180, 180], [95, 95, 95], [24, 24, 28],
+    [255, 45, 75], [255, 130, 30], [255, 225, 40], [60, 245, 70],
+    [0, 235, 255], [55, 120, 255], [175, 75, 255], [255, 85, 200],
+  ];
+
+  function hasCustomSimpleColors() {
+    return Array.isArray(prefs.noteColors) && prefs.noteColors.some((c) => c[0] !== 0 || c[1] !== 0 || c[2] !== 0);
+  }
+
+  function hasCustomAdvancedColors() {
+    if (!Array.isArray(prefs.notePartColors)) return false;
+    for (let i = 0; i < 4; i++) {
+      const p = prefs.notePartColors[i];
+      const d = ADV_DEFAULT_PARTS[i];
+      if (!p) continue;
+      for (const k of ADV_PART_KEYS) {
+        if (p[k][0] !== d[k][0] || p[k][1] !== d[k][1] || p[k][2] !== d[k][2]) return true;
+      }
+    }
+    return false;
+  }
+
+  function resetAllNoteColorsToDefault() {
+    prefs.noteColors = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    prefs.notePartColors = ADV_DEFAULT_PARTS.map((d) => ({
+      inner: [...d.inner],
+      highlight: [...d.highlight],
+      outline: [...d.outline],
+    }));
+    savePrefs(prefs);
+    if (typeof noteRenderer !== 'undefined' && noteRenderer?.rebuildColoredSprites) {
+      noteRenderer.rebuildColoredSprites(prefs.noteColors, prefs.noteColorMode, prefs.notePartColors);
+    }
+  }
+
+  function openNoteEditorWithCheck(targetMode) {
+    const curMode = prefs.noteColorMode || 'simple';
+    const hasExistingInOther = targetMode === 'advanced'
+      ? (curMode === 'simple' && hasCustomSimpleColors())
+      : (curMode === 'advanced' && hasCustomAdvancedColors());
+
+    if (hasExistingInOther) {
+      noteColorConfirmTarget = targetMode;
+      noteColorConfirmChoice = 1; // Default to Cancel for safety
+      return;
+    }
+
+    prefs.noteColorMode = targetMode;
+    savePrefs(prefs);
+    if (typeof noteRenderer !== 'undefined' && noteRenderer?.rebuildColoredSprites) {
+      noteRenderer.rebuildColoredSprites(prefs.noteColors, prefs.noteColorMode, prefs.notePartColors);
+    }
+    if (targetMode === 'simple') {
+      noteColorLane = 0;
+      noteColorProp = 0;
+      gameState = 'note_colors';
+    } else {
+      advNoteLane = 0;
+      advNotePart = 0;
+      gameState = 'note_colors_advanced';
+    }
+  }
+
+  function rgbToHsv255(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    const d = max - min;
+    let h = 0;
+    const s = max === 0 ? 0 : d / max;
+    const v = max;
+    if (max !== min) {
+      switch (max) {
+        case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+        case g: h = (b - r) / d + 2; break;
+        case b: h = (r - g) / d + 4; break;
+      }
+      h *= 60;
+    }
+    return [h, s, v];
+  }
+
+  function hsvToRgb255(h, s, v) {
+    h = ((h % 360) + 360) % 360;
+    const c = v * s;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = v - c;
+    let r1 = 0, g1 = 0, b1 = 0;
+    if (h < 60) { r1 = c; g1 = x; }
+    else if (h < 120) { r1 = x; g1 = c; }
+    else if (h < 180) { g1 = c; b1 = x; }
+    else if (h < 240) { g1 = x; b1 = c; }
+    else if (h < 300) { r1 = x; b1 = c; }
+    else { r1 = c; b1 = x; }
+    return [
+      Math.round((r1 + m) * 255),
+      Math.round((g1 + m) * 255),
+      Math.round((b1 + m) * 255),
+    ];
+  }
+
+  function rgbToHexStr(rgb) {
+    return '#' + rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('').toUpperCase();
+  }
+
+  function getAdvCurrentRgb() {
+    if (!Array.isArray(prefs.notePartColors)) {
+      prefs.notePartColors = ADV_DEFAULT_PARTS.map((d) => ({ inner: [...d.inner], highlight: [...d.highlight], outline: [...d.outline] }));
+    }
+    const key = ADV_PART_KEYS[advNotePart];
+    return prefs.notePartColors[advNoteLane][key];
+  }
+
+    let _advPendingRaf = false;
+  let _advDirtySave = false;
+
+  function scheduleNotePreviewSync(isDragging = false) {
+    _advDirtySave = true;
+    if (!isDragging) {
+      savePrefs(prefs);
+      _advDirtySave = false;
+      if (typeof noteRenderer !== 'undefined' && noteRenderer?.rebuildColoredSprites) {
+        noteRenderer.rebuildColoredSprites(prefs.noteColors, prefs.noteColorMode, prefs.notePartColors, false);
+      }
+      return;
+    }
+    if (_advPendingRaf) return;
+    _advPendingRaf = true;
+    requestAnimationFrame(() => {
+      _advPendingRaf = false;
+      if (typeof noteRenderer !== 'undefined' && noteRenderer?.rebuildColoredSprites) {
+        noteRenderer.rebuildColoredSprites(prefs.noteColors, prefs.noteColorMode, prefs.notePartColors, true);
+      }
+    });
+  }
+
+  function flushNoteColorSave() {
+    if (!_advDirtySave) return;
+    _advDirtySave = false;
+    savePrefs(prefs);
+    if (typeof noteRenderer !== 'undefined' && noteRenderer?.rebuildColoredSprites) {
+      noteRenderer.rebuildColoredSprites(prefs.noteColors, prefs.noteColorMode, prefs.notePartColors, false);
+    }
+  }
+
+  function setAdvCurrentRgb(rgb, isDragging = false) {
+    if (!Array.isArray(prefs.notePartColors)) {
+      prefs.notePartColors = ADV_DEFAULT_PARTS.map((d) => ({ inner: [...d.inner], highlight: [...d.highlight], outline: [...d.outline] }));
+    }
+    const key = ADV_PART_KEYS[advNotePart];
+    prefs.notePartColors[advNoteLane][key] = rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))));
+    prefs.noteColorMode = 'advanced';
+    scheduleNotePreviewSync(isDragging);
+  }
+
+  let cachedWheelCanvas = null;
+  function getColorWheelCanvas(radius) {
+    const size = radius * 2;
+    if (cachedWheelCanvas && cachedWheelCanvas.width === size) return cachedWheelCanvas;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const wctx = c.getContext('2d');
+    const img = wctx.createImageData(size, size);
+    const data = img.data;
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const dx = x - radius;
+        const dy = y - radius;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist <= radius) {
+          const sat = dist / radius;
+          const deg = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+          const [r, g, b] = hsvToRgb255(deg, sat, 1);
+          const idx = (y * size + x) * 4;
+          data[idx] = r;
+          data[idx + 1] = g;
+          data[idx + 2] = b;
+          data[idx + 3] = dist > radius - 1.5 ? Math.round((radius - dist) / 1.5 * 255) : 255;
+        }
+      }
+    }
+    wctx.putImageData(img, 0, 0);
+    cachedWheelCanvas = c;
+    return c;
+  }
+
+  function drawCustomizeNotesBg() {
+    const now = performance.now();
+
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastOptionsRenderTime) / 1000));
+    lastOptionsRenderTime = now;
+    hoverBoxes = [];
+
+    if (menuBgImg || menuDesatImg) {
+      ctx.drawImage(menuBgImg || menuDesatImg, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+      ctx.fillStyle = 'rgba(12, 10, 24, 0.36)';
+      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    } else {
+      ctx.fillStyle = '#1E1B38';
+      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    }
+
+    const layoutLabels = {
+      vslice: 'V-SLICE',
+      middlescroll: 'MIDDLESCROLL',
+      classic: 'CLASSIC',
+    };
+
+    const scrollLabel = prefs.layout === 'vslice'
+      ? 'DOWNSCROLL LOCKED'
+      : (prefs.downscroll ? 'DOWNSCROLL' : 'UPSCROLL');
+
+    const oppLabel = prefs.opponentId === 'auto'
+      ? 'AUTO'
+      : (CHARACTER_REGISTRY[prefs.opponentId]?.label || 'DAD').toUpperCase();
+  }
+
+  function renderNoteColorsHubMenu() {
+    drawCustomizeNotesBg();
+
+    ctx.save();
+    drawFnfOutlinedText('CUSTOMIZE NOTES', CANVAS_WIDTH / 2, 92, 52, '#FFFFFF', 'center');
+    const activeBadge = (prefs.noteColorMode || 'simple').toUpperCase();
+    drawFnfOutlinedText('ACTIVE MODE: ' + activeBadge + '  |  CHOOSE AN EDITOR', CANVAS_WIDTH / 2, 138, 22, '#FFF5CC', 'center');
+
+    const items = [
+      {
+        title: 'SIMPLE EDITOR',
+        desc: 'QUICK HUE, SATURATION & BRIGHTNESS PER ARROW',
+      },
+      {
+        title: 'ADVANCED EDITOR',
+        desc: 'COLOR INNER, HIGHLIGHT & OUTLINE WITH RGB WHEEL',
+      },
+    ];
+
+    for (let i = 0; i < items.length; i++) {
+      const cardY = 270 + i * 165;
+      const selected = i === noteColorHubSelection && !noteColorConfirmTarget;
+
+      ctx.fillStyle = selected ? 'rgba(30, 26, 16, 0.65)' : 'rgba(30, 26, 16, 0.32)';
+      ctx.fillRect(CANVAS_WIDTH / 2 - 370, cardY - 58, 740, 126);
+      ctx.strokeStyle = selected ? '#FFFFFF' : 'rgba(30, 26, 16, 0.70)';
+      ctx.lineWidth = selected ? 4 : 2;
+      ctx.strokeRect(CANVAS_WIDTH / 2 - 370, cardY - 58, 740, 126);
+
+      const label = (selected ? '> ' : '  ') + items[i].title;
+      drawFnfOutlinedText(label, CANVAS_WIDTH / 2, cardY - 4, 40, selected ? '#FFFFFF' : '#E8DCA8', 'center');
+      drawFnfOutlinedText(items[i].desc, CANVAS_WIDTH / 2, cardY + 38, 20, selected ? '#FFD838' : '#D5C794', 'center');
+    }
+
+    drawFnfOutlinedText('< BACK TO OPTIONS (ESC)', 42, CANVAS_HEIGHT - 34, 26, '#FFFFFF', 'left');
+    drawFnfOutlinedText('ENTER / TAP TO OPEN', CANVAS_WIDTH - 42, CANVAS_HEIGHT - 34, 24, '#FFF5CC', 'right');
+
+    // Confirmation prompt when switching editors with saved colors in the other mode
+    if (noteColorConfirmTarget) {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+      const boxW = 780;
+      const boxH = 310;
+      const bx = (CANVAS_WIDTH - boxW) / 2;
+      const by = (CANVAS_HEIGHT - boxH) / 2;
+
+      ctx.fillStyle = '#241E12';
+      ctx.fillRect(bx, by, boxW, boxH);
+      ctx.strokeStyle = '#FFD838';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(bx, by, boxW, boxH);
+
+      drawFnfOutlinedText('OVERWRITE SAVED COLORS?', CANVAS_WIDTH / 2, by + 62, 36, '#FFD838', 'center');
+      drawFnfOutlinedText('YOU HAVE CUSTOM COLORS IN THE OTHER EDITOR.', CANVAS_WIDTH / 2, by + 114, 22, '#FFFFFF', 'center');
+      drawFnfOutlinedText('DELETE CURRENT SAVED COLORS AND SWITCH?', CANVAS_WIDTH / 2, by + 148, 22, '#FFF5CC', 'center');
+
+      const btnLabels = ['YES, DELETE & OPEN', 'CANCEL'];
+      for (let b = 0; b < 2; b++) {
+        const btnX = CANVAS_WIDTH / 2 + (b === 0 ? -185 : 185);
+        const btnY = by + 235;
+        const isSel = noteColorConfirmChoice === b;
+        ctx.fillStyle = isSel ? (b === 0 ? '#B83232' : '#4A422B') : 'rgba(255,255,255,0.12)';
+        ctx.fillRect(btnX - 155, btnY - 32, 310, 56);
+        ctx.strokeStyle = isSel ? '#FFFFFF' : '#887A55';
+        ctx.lineWidth = isSel ? 3 : 2;
+        ctx.strokeRect(btnX - 155, btnY - 32, 310, 56);
+        drawFnfOutlinedText(btnLabels[b], btnX, btnY + 6, 22, isSel ? '#FFFFFF' : '#D5C794', 'center');
+      }
+    }
+
+    ctx.restore();
+  }
+
+  function renderNoteColorsAdvancedMenu() {
+    drawCustomizeNotesBg();
+
+    const previewDirs = ['left', 'down', 'up', 'right'];
+    const curRgb = getAdvCurrentRgb();
+    const [curH, curS, curV] = rgbToHsv255(curRgb[0], curRgb[1], curRgb[2]);
+    const hexCode = rgbToHexStr(curRgb);
+
+    ctx.save();
+    drawFnfOutlinedText('ADVANCED NOTE EDITOR', CANVAS_WIDTH / 2, 58, 42, '#FFFFFF', 'center');
+
+    // --- LEFT PANEL: Part Tabs (INNER / HIGHLIGHT / OUTLINE), 4 Lane Selectors, Large Live Note ---
+    const leftCenterX = 330;
+
+    // 3 Part Selector Tabs
+    for (let p = 0; p < 3; p++) {
+      const tabX = 110 + p * 150;
+      const tabY = 128;
+      const isPartSel = advNotePart === p;
+      ctx.fillStyle = isPartSel ? 'rgba(30, 26, 16, 0.78)' : 'rgba(30, 26, 16, 0.34)';
+      ctx.fillRect(tabX - 68, tabY - 26, 136, 48);
+      ctx.strokeStyle = isPartSel ? '#FFD838' : 'rgba(30, 26, 16, 0.75)';
+      ctx.lineWidth = isPartSel ? 3 : 2;
+      ctx.strokeRect(tabX - 68, tabY - 26, 136, 48);
+      drawFnfOutlinedText(ADV_PART_LABELS[p], tabX, tabY + 6, 19, isPartSel ? '#FFD838' : '#E8DCA8', 'center');
+    }
+
+    // 4 Arrow Lane Buttons
+    for (let i = 0; i < 4; i++) {
+      const lx = 115 + i * 142;
+      const ly = 240;
+      const isLaneSel = advNoteLane === i;
+      ctx.fillStyle = isLaneSel ? 'rgba(30, 26, 16, 0.65)' : 'rgba(30, 26, 16, 0.28)';
+      ctx.fillRect(lx - 56, ly - 56, 112, 112);
+      ctx.strokeStyle = isLaneSel ? '#FFFFFF' : 'rgba(30, 26, 16, 0.65)';
+      ctx.lineWidth = isLaneSel ? 4 : 2;
+      ctx.strokeRect(lx - 56, ly - 56, 112, 112);
+
+      if (typeof noteRenderer !== 'undefined' && noteRenderer?.drawNote) {
+        noteRenderer.drawNote(ctx, previewDirs[i], lx, ly, isLaneSel ? 0.56 : 0.48, 1);
+      }
+    }
+
+    // Large Central Preview Card for Selected Arrow
+    const bigY = 465;
+    ctx.fillStyle = 'rgba(30, 26, 16, 0.42)';
+    ctx.fillRect(leftCenterX - 150, bigY - 135, 300, 270);
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(leftCenterX - 150, bigY - 135, 300, 270);
+
+    if (typeof noteRenderer !== 'undefined' && noteRenderer?.drawNote) {
+      noteRenderer.drawNote(ctx, previewDirs[advNoteLane], leftCenterX, bigY - 12, 1.25, 1);
+    }
+    drawFnfOutlinedText(
+      NOTE_LANE_NAMES[advNoteLane] + ' - ' + ADV_PART_LABELS[advNotePart],
+      leftCenterX,
+      bigY + 115,
+      22,
+      '#FFD838',
+      'center'
+    );
+
+    // --- RIGHT PANEL: Hex + RGB Readout, Brightness Bar, Color Wheel, Swatches, Copy/Paste ---
+    const rightCenterX = 920;
+
+    // Color swatch preview + HEX & RGB values
+    ctx.fillStyle = hexCode;
+    ctx.fillRect(rightCenterX - 245, 102, 54, 54);
+    ctx.strokeStyle = '#1E1A10';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(rightCenterX - 245, 102, 54, 54);
+
+    drawFnfOutlinedText(hexCode, rightCenterX - 20, 126, 30, '#FFFFFF', 'center');
+    drawFnfOutlinedText(`R:${curRgb[0]}  G:${curRgb[1]}  B:${curRgb[2]}`, rightCenterX - 20, 158, 22, '#FFF5CC', 'center');
+
+    // COPY & PASTE Buttons
+    const cpLabels = ['COPY (C)', 'PASTE (V)'];
+    for (let c = 0; c < 2; c++) {
+      const bx = 1135 + c * 0;
+      const by = 114 + c * 46;
+      ctx.fillStyle = 'rgba(30, 26, 16, 0.55)';
+      ctx.fillRect(bx - 75, by - 18, 150, 36);
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(bx - 75, by - 18, 150, 36);
+      drawFnfOutlinedText(cpLabels[c], bx, by + 6, 18, c === 1 && !advCopiedRgb ? '#999999' : '#FFFFFF', 'center');
+    }
+
+    // Brightness / Value Vertical Bar (Left of Wheel)
+    const briX = 720;
+    const briY = 205;
+    const briW = 38;
+    const briH = 260;
+    const [pureR, pureG, pureB] = hsvToRgb255(curH, curS, 1);
+    const briGrad = ctx.createLinearGradient(0, briY, 0, briY + briH);
+    briGrad.addColorStop(0, `rgb(${pureR},${pureG},${pureB})`);
+    briGrad.addColorStop(1, '#000000');
+    ctx.fillStyle = briGrad;
+    ctx.fillRect(briX, briY, briW, briH);
+    ctx.strokeStyle = '#1E1A10';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(briX, briY, briW, briH);
+
+    // Brightness indicator handle
+    const handleY = briY + (1 - curV) * briH;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(briX - 6, handleY - 5, briW + 12, 10);
+    ctx.strokeStyle = '#1E1A10';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(briX - 6, handleY - 5, briW + 12, 10);
+
+    // Color Wheel (Hue / Saturation)
+    const wheelR = 130;
+    const wheelCX = 935;
+    const wheelCY = 335;
+    const wheelCanvas = getColorWheelCanvas(wheelR);
+    ctx.drawImage(wheelCanvas, wheelCX - wheelR, wheelCY - wheelR);
+    ctx.beginPath();
+    ctx.arc(wheelCX, wheelCY, wheelR, 0, Math.PI * 2);
+    ctx.strokeStyle = '#1E1A10';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    // Wheel cursor dot
+    const rad = (curH * Math.PI) / 180;
+    const dotX = wheelCX + Math.cos(rad) * curS * wheelR;
+    const dotY = wheelCY + Math.sin(rad) * curS * wheelR;
+    ctx.beginPath();
+    ctx.arc(dotX, dotY, 8, 0, Math.PI * 2);
+    ctx.fillStyle = hexCode;
+    ctx.fill();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Quick Swatches Palette (2 rows x 6 cols below wheel)
+    const swStartX = 740;
+    const swStartY = 500;
+    const swSize = 36;
+    const swGap = 8;
+    for (let s = 0; s < ADV_SWATCHES.length; s++) {
+      const col = s % 6;
+      const row = Math.floor(s / 6);
+      const sx = swStartX + col * (swSize + swGap);
+      const sy = swStartY + row * (swSize + swGap);
+      const sw = ADV_SWATCHES[s];
+      ctx.fillStyle = `rgb(${sw[0]},${sw[1]},${sw[2]})`;
+      ctx.fillRect(sx, sy, swSize, swSize);
+      ctx.strokeStyle = '#1E1A10';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(sx, sy, swSize, swSize);
+    }
+
+    // Bottom Navigation & Reset Controls
+    drawFnfOutlinedText('< BACK (ESC)', 42, CANVAS_HEIGHT - 30, 24, '#FFFFFF', 'left');
+    drawFnfOutlinedText('TAB: PART  |  Q/E: ARROW  |  R: RESET PART  |  SHIFT+R: RESET ARROW', CANVAS_WIDTH / 2 + 20, CANVAS_HEIGHT - 30, 18, '#FFF5CC', 'center');
+    drawFnfOutlinedText('RESET PART (R)', CANVAS_WIDTH - 42, CANVAS_HEIGHT - 30, 22, '#FF9E9E', 'right');
+    ctx.restore();
+  }
+
+  function applyAdvWheelPointer(mx, my) {
+    const wheelR = 130;
+    const wheelCX = 935;
+    const wheelCY = 335;
+    const dx = mx - wheelCX;
+    const dy = my - wheelCY;
+    const dist = Math.min(wheelR, Math.sqrt(dx * dx + dy * dy));
+    const deg = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+    const sat = dist / wheelR;
+    const cur = getAdvCurrentRgb();
+    const [, , curV] = rgbToHsv255(cur[0], cur[1], cur[2]);
+    const val = curV < 0.08 ? 1 : curV;
+    setAdvCurrentRgb(hsvToRgb255(deg, sat, val), advDraggingWheel);
+  }
+
+  function applyAdvBriPointer(my) {
+    const briY = 205;
+    const briH = 260;
+    const v = Math.max(0, Math.min(1, 1 - (my - briY) / briH));
+    const cur = getAdvCurrentRgb();
+    const [curH, curS] = rgbToHsv255(cur[0], cur[1], cur[2]);
+    setAdvCurrentRgb(hsvToRgb255(curH, curS, v), advDraggingBri);
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (gameState === 'note_colors_hub') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (noteColorConfirmTarget) {
+        if (e.code === 'Escape' || e.code === 'Backspace') {
+          noteColorConfirmTarget = null;
+        } else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight' || e.code === 'KeyA' || e.code === 'KeyD') {
+          noteColorConfirmChoice = (noteColorConfirmChoice + 1) % 2;
+        } else if (e.code === 'Enter' || e.code === 'Space') {
+          const target = noteColorConfirmTarget;
+          noteColorConfirmTarget = null;
+          if (noteColorConfirmChoice === 0) {
+            resetAllNoteColorsToDefault();
+            prefs.noteColorMode = target;
+            savePrefs(prefs);
+            if (target === 'simple') {
+              noteColorLane = 0;
+              noteColorProp = 0;
+              gameState = 'note_colors';
+            } else {
+              advNoteLane = 0;
+              advNotePart = 0;
+              gameState = 'note_colors_advanced';
+            }
+          }
+        }
+        return;
+      }
+
+      if (e.code === 'Escape' || e.code === 'Backspace') {
+        gameState = 'options';
+      } else if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'ArrowDown' || e.code === 'KeyS') {
+        noteColorHubSelection = (noteColorHubSelection + 1) % 2;
+      } else if (e.code === 'Enter' || e.code === 'Space') {
+        openNoteEditorWithCheck(noteColorHubSelection === 0 ? 'simple' : 'advanced');
+      }
+    } else if (gameState === 'note_colors_advanced') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.code === 'Escape' || e.code === 'Backspace') {
+        flushNoteColorChanges();
+        gameState = 'note_colors_hub';
+      } else if (e.code === 'Tab' || e.code === 'ControlLeft' || e.code === 'ControlRight') {
+        advNotePart = (advNotePart + 1) % 3;
+      } else if (e.code === 'KeyQ') {
+        advNoteLane = (advNoteLane + 3) % 4;
+      } else if (e.code === 'KeyE') {
+        advNoteLane = (advNoteLane + 1) % 4;
+      } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+        const cur = getAdvCurrentRgb();
+        const [h, s, v] = rgbToHsv255(cur[0], cur[1], cur[2]);
+        setAdvCurrentRgb(hsvToRgb255((h + 350) % 360, s || 0.85, v || 0.9));
+      } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+        const cur = getAdvCurrentRgb();
+        const [h, s, v] = rgbToHsv255(cur[0], cur[1], cur[2]);
+        setAdvCurrentRgb(hsvToRgb255((h + 10) % 360, s || 0.85, v || 0.9));
+      } else if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+        const cur = getAdvCurrentRgb();
+        const [h, s, v] = rgbToHsv255(cur[0], cur[1], cur[2]);
+        setAdvCurrentRgb(hsvToRgb255(h, s, Math.min(1, v + 0.05)));
+      } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+        const cur = getAdvCurrentRgb();
+        const [h, s, v] = rgbToHsv255(cur[0], cur[1], cur[2]);
+        setAdvCurrentRgb(hsvToRgb255(h, s, Math.max(0, v - 0.05)));
+      } else if (e.code === 'KeyC') {
+        advCopiedRgb = [...getAdvCurrentRgb()];
+        showStatusBanner('COPIED ' + rgbToHexStr(advCopiedRgb), '#FFD838', 1.2);
+      } else if (e.code === 'KeyV' && advCopiedRgb) {
+        setAdvCurrentRgb([...advCopiedRgb]);
+      } else if (e.code === 'KeyR') {
+        const def = ADV_DEFAULT_PARTS[advNoteLane];
+        if (e.shiftKey) {
+          prefs.notePartColors[advNoteLane] = {
+            inner: [...def.inner],
+            highlight: [...def.highlight],
+            outline: [...def.outline],
+          };
+          savePrefs(prefs);
+          if (typeof noteRenderer !== 'undefined' && noteRenderer?.rebuildColoredSprites) {
+            noteRenderer.rebuildColoredSprites(prefs.noteColors, 'advanced', prefs.notePartColors);
+          }
+        } else {
+          const key = ADV_PART_KEYS[advNotePart];
+          setAdvCurrentRgb([...def[key]]);
+        }
+      }
+    }
+  }, true);
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (gameState === 'note_colors_hub') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const rect = canvas.getBoundingClientRect();
+      const mx = ((e.clientX - rect.left) / rect.width) * CANVAS_WIDTH;
+      const my = ((e.clientY - rect.top) / rect.height) * CANVAS_HEIGHT;
+
+      if (noteColorConfirmTarget) {
+        const by = (CANVAS_HEIGHT - 310) / 2;
+        const btnY = by + 235;
+        for (let b = 0; b < 2; b++) {
+          const btnX = CANVAS_WIDTH / 2 + (b === 0 ? -185 : 185);
+          if (Math.abs(mx - btnX) <= 155 && Math.abs(my - (btnY - 4)) <= 30) {
+            noteColorConfirmChoice = b;
+            const target = noteColorConfirmTarget;
+            noteColorConfirmTarget = null;
+            if (b === 0) {
+              resetAllNoteColorsToDefault();
+              prefs.noteColorMode = target;
+              savePrefs(prefs);
+              if (target === 'simple') {
+                noteColorLane = 0;
+                noteColorProp = 0;
+                gameState = 'note_colors';
+              } else {
+                advNoteLane = 0;
+                advNotePart = 0;
+                gameState = 'note_colors_advanced';
+              }
+            }
+            return;
+          }
+        }
+        return;
+      }
+
+      if (mx <= 380 && my >= CANVAS_HEIGHT - 80) {
+        gameState = 'options';
+        return;
+      }
+      for (let i = 0; i < 2; i++) {
+        const cardY = 270 + i * 165;
+        if (Math.abs(mx - CANVAS_WIDTH / 2) <= 370 && Math.abs(my - (cardY + 5)) <= 64) {
+          noteColorHubSelection = i;
+          openNoteEditorWithCheck(i === 0 ? 'simple' : 'advanced');
+          return;
+        }
+      }
+    } else if (gameState === 'note_colors_advanced') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const rect = canvas.getBoundingClientRect();
+      const mx = ((e.clientX - rect.left) / rect.width) * CANVAS_WIDTH;
+      const my = ((e.clientY - rect.top) / rect.height) * CANVAS_HEIGHT;
+
+      // Back button
+      if (mx <= 280 && my >= CANVAS_HEIGHT - 70) {
+        gameState = 'note_colors_hub';
+        return;
+      }
+      // Reset Part button
+      if (mx >= CANVAS_WIDTH - 280 && my >= CANVAS_HEIGHT - 70) {
+        const def = ADV_DEFAULT_PARTS[advNoteLane];
+        const key = ADV_PART_KEYS[advNotePart];
+        setAdvCurrentRgb([...def[key]]);
+        return;
+      }
+      // 3 Part Tabs
+      for (let p = 0; p < 3; p++) {
+        const tabX = 110 + p * 150;
+        if (Math.abs(mx - tabX) <= 68 && Math.abs(my - 126) <= 26) {
+          advNotePart = p;
+          return;
+        }
+      }
+      // 4 Arrow Lane Boxes
+      for (let i = 0; i < 4; i++) {
+        const lx = 115 + i * 142;
+        if (Math.abs(mx - lx) <= 58 && Math.abs(my - 240) <= 58) {
+          advNoteLane = i;
+          return;
+        }
+      }
+      // Copy / Paste buttons
+      for (let c = 0; c < 2; c++) {
+        const by = 114 + c * 46;
+        if (Math.abs(mx - 1135) <= 75 && Math.abs(my - by) <= 18) {
+          if (c === 0) {
+            advCopiedRgb = [...getAdvCurrentRgb()];
+            showStatusBanner('COPIED ' + rgbToHexStr(advCopiedRgb), '#FFD838', 1.2);
+          } else if (advCopiedRgb) {
+            setAdvCurrentRgb([...advCopiedRgb]);
+          }
+          return;
+        }
+      }
+      // Color Wheel
+      const dx = mx - 935;
+      const dy = my - 335;
+      if (Math.sqrt(dx * dx + dy * dy) <= 136) {
+        advDraggingWheel = true;
+        applyAdvWheelPointer(mx, my);
+        return;
+      }
+      // Brightness Bar
+      if (mx >= 712 && mx <= 766 && my >= 200 && my <= 470) {
+        advDraggingBri = true;
+        applyAdvBriPointer(my);
+        return;
+      }
+      // Swatches
+      for (let s = 0; s < ADV_SWATCHES.length; s++) {
+        const col = s % 6;
+        const row = Math.floor(s / 6);
+        const sx = 740 + col * 44;
+        const sy = 500 + row * 44;
+        if (mx >= sx && mx <= sx + 36 && my >= sy && my <= sy + 36) {
+          setAdvCurrentRgb([...ADV_SWATCHES[s]]);
+          return;
+        }
+      }
+    }
+  }, true);
+
+  window.addEventListener('pointermove', (e) => {
+    if (gameState !== 'note_colors_advanced') return;
+    if (!advDraggingWheel && !advDraggingBri) return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = ((e.clientX - rect.left) / rect.width) * CANVAS_WIDTH;
+    const my = ((e.clientY - rect.top) / rect.height) * CANVAS_HEIGHT;
+    if (advDraggingWheel) applyAdvWheelPointer(mx, my);
+    if (advDraggingBri) applyAdvBriPointer(my);
+  }, { passive: true });
+
+  window.addEventListener('pointerup', () => {
+    if (advDraggingWheel || advDraggingBri) flushNoteColorSave();
+    if (advDraggingWheel || advDraggingBri) flushNoteColorChanges();
+    advDraggingWheel = false;
+    advDraggingBri = false;
+  }, { passive: true });
+
+function renderNoteColorsMenu() {
+    const now = performance.now();
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastOptionsRenderTime) / 1000));
+    lastOptionsRenderTime = now;
+    hoverBoxes = [];
+
+    if (menuBgImg || menuDesatImg) {
+      ctx.drawImage(menuBgImg || menuDesatImg, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+      ctx.fillStyle = 'rgba(12, 10, 24, 0.36)';
+      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    } else {
+      ctx.fillStyle = '#1E1B38';
+      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    }
+
+    const layoutLabels = {
+      vslice: 'V-SLICE',
+      middlescroll: 'MIDDLESCROLL',
+      classic: 'CLASSIC',
+    };
+
+    const scrollLabel = prefs.layout === 'vslice'
+      ? 'DOWNSCROLL LOCKED'
+      : (prefs.downscroll ? 'DOWNSCROLL' : 'UPSCROLL');
+
+    const oppLabel = prefs.opponentId === 'auto'
+      ? 'AUTO'
+      : (CHARACTER_REGISTRY[prefs.opponentId]?.label || 'DAD').toUpperCase();
+
+    ctx.save();
+    drawFnfOutlinedText('CUSTOMIZE NOTES', CANVAS_WIDTH / 2, 76, 48, '#FFFFFF', 'center');
+    drawFnfOutlinedText('UP/DOWN: PROPERTY  |  LEFT/RIGHT: ADJUST  |  Q/E OR TAP: LANE  |  R: RESET  |  ESC: BACK', CANVAS_WIDTH / 2, 114, 19, '#FFF5CC', 'center');
+
+    const startX = CANVAS_WIDTH / 2 - 255;
+    const previewY = 235;
+    const previewDirs = ['left', 'down', 'up', 'right'];
+    for (let i = 0; i < 4; i++) {
+      const px = startX + i * 170;
+      const selected = i === noteColorLane;
+
+      ctx.fillStyle = selected ? 'rgba(30, 26, 16, 0.48)' : 'rgba(30, 26, 16, 0.24)';
+      ctx.fillRect(px - 68, previewY - 68, 136, 136);
+      ctx.strokeStyle = selected ? '#FFFFFF' : 'rgba(30, 26, 16, 0.65)';
+      ctx.lineWidth = selected ? 4 : 2;
+      ctx.strokeRect(px - 68, previewY - 68, 136, 136);
+
+      if (typeof noteRenderer !== 'undefined' && noteRenderer?.drawNote) {
+        noteRenderer.drawNote(ctx, previewDirs[i], px, previewY, selected ? 0.72 : 0.62, 1);
+      }
+
+      drawFnfOutlinedText(NOTE_LANE_NAMES[i], px, previewY + 98, 24, selected ? '#FFFFFF' : '#E8DCA8', 'center');
+    }
+
+    const curVals = prefs.noteColors[noteColorLane] || [0, 0, 0];
+    const limits = [180, 100, 100];
+    for (let p = 0; p < 3; p++) {
+      const rowY = 412 + p * 78;
+      const isRowSel = p === noteColorProp;
+      const color = isRowSel ? '#FFFFFF' : '#E8DCA8';
+      const prefix = isRowSel ? '> ' : '  ';
+      const propName = NOTE_PROP_NAMES[p] || ['HUE', 'SATURATION', 'BRIGHTNESS'][p];
+
+      drawFnfOutlinedText(prefix + propName, CANVAS_WIDTH / 2 - 420, rowY, 34, color, 'left');
+
+      const barW = 230;
+      const barX = CANVAS_WIDTH / 2 - 55;
+      ctx.fillStyle = '#1E1A10';
+      ctx.fillRect(barX - 3, rowY - 19, barW + 6, 16);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.fillRect(barX, rowY - 16, barW, 10);
+      const norm = (curVals[p] + limits[p]) / (limits[p] * 2);
+      ctx.fillStyle = isRowSel ? '#FFFFFF' : '#FFD838';
+      ctx.fillRect(barX + norm * barW - 7, rowY - 23, 14, 24);
+
+      const val = Number(curVals[p]) || 0;
+      const valNum = val > 0 ? '+' + val : String(val);
+      drawFnfOutlinedText('< ' + valNum + ' >', CANVAS_WIDTH / 2 + 420, rowY, 34, color, 'right');
+    }
+
+    drawFnfOutlinedText('< BACK (ESC)', 42, CANVAS_HEIGHT - 34, 26, '#FFFFFF', 'left');
+    drawFnfOutlinedText('RESET LANE (R)', CANVAS_WIDTH - 42, CANVAS_HEIGHT - 34, 26, '#FF9E9E', 'right');
+    ctx.restore();
+  }
+
+
+  window.addEventListener('keydown', (e) => {
+    if (gameState !== 'note_colors') return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.code === 'Escape' || e.code === 'Backspace') {
+      flushNoteColorChanges();
+      gameState = 'note_colors_hub';
+    } else if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+      noteColorProp = (noteColorProp + 2) % 3;
+    } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+      noteColorProp = (noteColorProp + 1) % 3;
+    } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+      adjustNoteColorValue(-1);
+    } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+      adjustNoteColorValue(1);
+    } else if (e.code === 'KeyQ') {
+      noteColorLane = (noteColorLane + 3) % 4;
+    } else if (e.code === 'KeyE') {
+      noteColorLane = (noteColorLane + 1) % 4;
+    } else if (e.code === 'KeyR') {
+      prefs.noteColors[noteColorLane] = [0, 0, 0];
+      savePrefs(prefs);
+      if (typeof noteRenderer !== 'undefined' && noteRenderer?.rebuildColoredSprites) noteRenderer.rebuildColoredSprites(prefs.noteColors, prefs.noteColorMode, prefs.notePartColors);
+    }
+  }, true);
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (gameState !== 'note_colors') return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const rect = canvas.getBoundingClientRect();
+    const mx = ((e.clientX - rect.left) / rect.width) * CANVAS_WIDTH;
+    const my = ((e.clientY - rect.top) / rect.height) * CANVAS_HEIGHT;
+
+    // Back button (bottom-left)
+    if (mx <= 290 && my >= CANVAS_HEIGHT - 80) {
+      gameState = 'note_colors_hub';
+      return;
+    }
+    // Reset button (bottom-right)
+    if (mx >= CANVAS_WIDTH - 310 && my >= CANVAS_HEIGHT - 80) {
+      prefs.noteColors[noteColorLane] = [0, 0, 0];
+      savePrefs(prefs);
+      if (typeof noteRenderer !== 'undefined' && noteRenderer?.rebuildColoredSprites) noteRenderer.rebuildColoredSprites(prefs.noteColors, prefs.noteColorMode, prefs.notePartColors);
+      return;
+    }
+    // 4 Note lane boxes
+    const startX = CANVAS_WIDTH / 2 - 240;
+    const previewY = 235;
+    if (Math.abs(my - previewY) <= 85) {
+      for (let i = 0; i < 4; i++) {
+        if (Math.abs(mx - (startX + i * 160)) <= 72) {
+          noteColorLane = i;
+          return;
+        }
+      }
+    }
+    // 3 Property rows & < / > adjustment
+    for (let p = 0; p < 3; p++) {
+      const rowY = 405 + p * 78;
+      if (Math.abs(my - (rowY - 12)) <= 32) {
+        noteColorProp = p;
+        if (mx > CANVAS_WIDTH / 2 + 120) {
+          adjustNoteColorValue(mx > CANVAS_WIDTH / 2 + 250 ? 1 : -1);
+        }
+        return;
+      }
+    }
+  }, true);
 
   async function activateOptionRow(idx, dir = 0) {
     const step = dir === -1 ? -1 : 1;
@@ -3466,6 +4471,9 @@ export async function init() {
       }
       showStatusBanner(prefs.potatoMode ? 'POTATO MODE: ON (CRUNCHY)' : 'POTATO MODE: OFF', '#FFD838', 2.0);
     } else if (idx === 15 && dir === 0) {
+      noteColorHubSelection = 0;
+      gameState = 'note_colors_hub';
+    } else if (idx === 16 && dir === 0) {
       rebindingBotplayKey = false;
       exitOptionsMenu();
     }
@@ -3566,7 +4574,7 @@ export async function init() {
           } else if (gameState === 'story') {
             storyWeekIdx = (storyWeekIdx + dir + STORY_WEEKS.length) % STORY_WEEKS.length;
           } else if (gameState === 'options' && rebindingDir === -1 && !rebindingBotplayKey) {
-            optionSelection = (optionSelection + dir + 16) % 16;
+            optionSelection = (optionSelection + dir + 17) % 17;
           } else if (gameState === 'paused') {
             const count = fpReturnMode === 'online' ? 3 : 5;
             pauseSelection = (pauseSelection + dir + count) % count;
@@ -5066,6 +6074,7 @@ export async function init() {
       { type: 'choice', name: 'FPS CAP', value: Number(prefs.fpsCap) > 0 ? `${prefs.fpsCap} FPS` : 'UNLIMITED' },
       { type: 'toggle', key: 'showFps', name: 'FPS COUNTER', checked: Boolean(prefs.showFps) },
       { type: 'toggle', key: 'potatoMode', name: 'POTATO MODE', checked: Boolean(prefs.potatoMode) },
+      { type: 'choice', name: 'CUSTOMIZE NOTES', value: '>' },
       { type: 'choice', name: optionsReturnState === 'paused' ? 'BACK TO SONG' : 'BACK TO MENU', value: 'ESC' },
     ];
 
@@ -5575,7 +6584,12 @@ export async function init() {
       renderOnlineMenu(dt, now);
     } else if (gameState === 'story') {
       renderStoryMenu(now);
-    } else if (gameState === 'options') {
+        } else if (gameState === 'note_colors_hub') {
+      renderNoteColorsHubMenu();
+    } else if (gameState === 'note_colors_advanced') {
+      renderNoteColorsAdvancedMenu();
+    } else if (gameState === 'note_colors') {
+      renderNoteColorsMenu();} else if (gameState === 'options') {
       renderOptionsMenu(now);
     } else if (gameState === 'freeplay') {
       renderFreeplayScreen(dt, now);

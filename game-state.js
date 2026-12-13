@@ -64,6 +64,19 @@ const DEFAULT_PREFS = {
   fpsCap: 60,
   showFps: true,
   potatoMode: false,
+    noteColorMode: 'simple',
+  noteColors: [
+    [0, 0, 0],
+    [0, 0, 0],
+    [0, 0, 0],
+    [0, 0, 0],
+  ],
+  notePartColors: [
+    { inner: [194, 75, 153], highlight: [255, 224, 248], outline: [60, 31, 86] },
+    { inner: [0, 255, 255], highlight: [224, 255, 255], outline: [21, 66, 183] },
+    { inner: [18, 250, 5], highlight: [228, 255, 224], outline: [10, 68, 71] },
+    { inner: [249, 57, 63], highlight: [255, 224, 228], outline: [101, 16, 56] },
+  ],
 };
 
 export function isPlayerDownscroll(prefs) {
@@ -102,6 +115,39 @@ export function loadPrefs() {
       fpsCap: VALID_FPS_CAPS.includes(Number(saved.fpsCap)) ? Number(saved.fpsCap) : 60,
       showFps: saved.showFps !== undefined ? Boolean(saved.showFps) : true,
       potatoMode: Boolean(saved.potatoMode),
+      noteColorMode: saved.noteColorMode === 'advanced' ? 'advanced' : 'simple',
+      notePartColors: Array.isArray(saved.notePartColors) && saved.notePartColors.length === 4
+        ? saved.notePartColors.map((p, idx) => {
+            const def = [
+              { inner: [194, 75, 153], highlight: [255, 224, 248], outline: [60, 31, 86] },
+              { inner: [0, 255, 255], highlight: [224, 255, 255], outline: [21, 66, 183] },
+              { inner: [18, 250, 5], highlight: [228, 255, 224], outline: [10, 68, 71] },
+              { inner: [249, 57, 63], highlight: [255, 224, 228], outline: [101, 16, 56] },
+            ][idx];
+            const cleanRgb = (arr, fb) => Array.isArray(arr) && arr.length === 3
+              ? arr.map((v) => Math.max(0, Math.min(255, Math.round(Number(v) || 0))))
+              : [...fb];
+            return {
+              inner: cleanRgb(p?.inner, def.inner),
+              highlight: cleanRgb(p?.highlight, def.highlight),
+              outline: cleanRgb(p?.outline, def.outline),
+            };
+          })
+        : [
+            { inner: [194, 75, 153], highlight: [255, 224, 248], outline: [60, 31, 86] },
+            { inner: [0, 255, 255], highlight: [224, 255, 255], outline: [21, 66, 183] },
+            { inner: [18, 250, 5], highlight: [228, 255, 224], outline: [10, 68, 71] },
+            { inner: [249, 57, 63], highlight: [255, 224, 228], outline: [101, 16, 56] },
+          ],
+      noteColors: Array.isArray(saved.noteColors) && saved.noteColors.length === 4
+        ? saved.noteColors.map((c) => Array.isArray(c) && c.length === 3
+            ? [
+                Math.max(-180, Math.min(180, Number(c[0]) || 0)),
+                Math.max(-100, Math.min(100, Number(c[1]) || 0)),
+                Math.max(-100, Math.min(100, Number(c[2]) || 0)),
+              ]
+            : [0, 0, 0])
+        : [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]],
     };
   } catch {
     return {
