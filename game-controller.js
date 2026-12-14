@@ -477,7 +477,17 @@ export async function init() {
   applyCostumePaletteToEntry('boyfriend', initBfEntry);
 
   async function ensureCharacterLoaded(charKey) {
-    if (loadedCharCache.has(charKey)) return loadedCharCache.get(charKey);
+    if (loadedCharCache.has(charKey)) {
+      const cached = loadedCharCache.get(charKey);
+      const img = cached?.atlas?.image;
+      const isDetached = img && typeof img.width === 'number' && img.width === 0;
+      if (!isDetached) {
+        await applyCostumePaletteToEntry(charKey, cached);
+        return cached;
+      }
+      loadedCharCache.delete(charKey);
+      originalCharImages.delete(charKey);
+    }
     const cfg = CHARACTER_REGISTRY[charKey];
     if (!cfg) return null;
     try {
@@ -514,7 +524,7 @@ export async function init() {
 
       const entry = { json, atlas, pixel: Boolean(cfg.pixel), cfg, animationRenderer };
       loadedCharCache.set(charKey, entry);
-      applyCostumePaletteToEntry(charKey, entry);
+      await applyCostumePaletteToEntry(charKey, entry);
       return entry;
     } catch (err) {
       if (cfg.fallback) {
@@ -2936,8 +2946,13 @@ export async function init() {
         for (const [k, entry] of Array.from(loadedCharCache.entries())) {
           if (!keepChars.has(k)) {
             const imgs = [entry?.atlas?.image, entry?.animationRenderer?.spriteImg];
+            const preservedOrigBmps = new Set();
+            for (const origRec of originalCharImages.values()) {
+              if (origRec?.atlasImg) preservedOrigBmps.add(origRec.atlasImg);
+              if (origRec?.animImg) preservedOrigBmps.add(origRec.animImg);
+            }
             for (const bmp of imgs) {
-              if (bmp && !activeBitmaps.has(bmp) && typeof ImageBitmap !== 'undefined' && bmp instanceof ImageBitmap) {
+              if (bmp && !activeBitmaps.has(bmp) && !preservedOrigBmps.has(bmp) && typeof ImageBitmap !== 'undefined' && bmp instanceof ImageBitmap) {
                 try { bmp.close(); } catch {}
               }
             }
@@ -4006,7 +4021,7 @@ export async function init() {
     }
 
     const existing = prefs.costumePalettes?.[targetKey];
-    if (existing && existing.v === 9 && Array.isArray(existing.src) && existing.src.length === scanned.length && Array.isArray(existing.dst)) {
+    if (existing && existing.v === 9 && Array.isArray(existing.src) && existing.src.length > 0 && Array.isArray(existing.dst) && existing.src.length === existing.dst.length) {
       costumeSrcPalette = existing.src.map((c) => [...c]);
       costumeDstPalette = existing.dst.map((c) => [...c]);
     } else {
