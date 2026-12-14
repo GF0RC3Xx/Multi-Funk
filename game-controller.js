@@ -1,4 +1,4 @@
-import { scanSpritesheetPalette, recolorCharacterSheet } from './costume-editor.js';
+import { scanSpritesheetPalette, recolorCharacterSheet, getOrBuildColorLut64, recolorImageDataWithLut } from './costume-editor.js';
 import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
@@ -3911,6 +3911,9 @@ export async function init() {
         });
         costumePreviewChar.playAnim('idle', true);
         costumePreviewKey = targetKey;
+        costumeRawFrameCache.clear();
+        costumeLastRenderedFrameKey = '';
+        costumePreviewDirty = true;
       }
     } catch (err) {
       console.warn('Costume preview load warning:', err);
@@ -3961,7 +3964,7 @@ export async function init() {
     }
 
     const existing = prefs.costumePalettes?.[targetKey];
-    if (existing && Array.isArray(existing.src) && existing.src.length === scanned.length && Array.isArray(existing.dst)) {
+    if (existing && existing.v === 3 && Array.isArray(existing.src) && existing.src.length === scanned.length && Array.isArray(existing.dst)) {
       costumeSrcPalette = existing.src.map((c) => [...c]);
       costumeDstPalette = existing.dst.map((c) => [...c]);
     } else {
@@ -3979,7 +3982,13 @@ export async function init() {
   costumePreviewBuf.width = 260;
   costumePreviewBuf.height = 260;
   const costumePreviewBufCtx = costumePreviewBuf.getContext('2d', { willReadFrequently: true });
-  const costumeFrameCache = new Map();
+  const costumePreviewOutCanvas = document.createElement('canvas');
+  costumePreviewOutCanvas.width = 260;
+  costumePreviewOutCanvas.height = 260;
+  const costumePreviewOutCtx = costumePreviewOutCanvas.getContext('2d');
+  const costumePreviewOutImgData = costumePreviewOutCtx.createImageData(260, 260);
+  const costumeRawFrameCache = new Map();
+  let costumeLastRenderedFrameKey = '';
 
   function applyLiveCostumeRecolor(bakeFullSheet = false) {
     costumePreviewDirty = true;
@@ -3989,6 +3998,7 @@ export async function init() {
       prefs.costumePalettes = {};
     }
     prefs.costumePalettes[costumeEditSkinKey] = {
+      v: 3,
       src: costumeSrcPalette.map((c) => [...c]),
       dst: costumeDstPalette.map((c) => [...c]),
     };
@@ -4042,12 +4052,8 @@ export async function init() {
     const bufKey = `${costumePreviewKey}_${animName}_${frameIdx}_${gameState}`;
 
     if (gameState === 'costume_editor') {
-      if (costumePreviewDirty) {
-        costumeFrameCache.clear();
-        costumePreviewDirty = false;
-      }
-      let cachedFrameCanvas = costumeFrameCache.get(bufKey);
-      if (!cachedFrameCanvas) {
+      let rawImgData = costumeRawFrameCache.get(bufKey);
+      if (!rawImgData) {
         const entry = loadedCharCache.get(costumePreviewKey);
         const orig = originalCharImages.get(costumePreviewKey);
         const prevAtlasImg = entry?.atlas?.image;
@@ -4061,8 +4067,16 @@ export async function init() {
         if (entry?.atlas && prevAtlasImg) entry.atlas.image = prevAtlasImg;
         if (entry?.animationRenderer && prevAnimImg) entry.animationRenderer.spriteImg = prevAnimImg;
 
-        cachedFrameCanvas = recolorCharacterSheet(costumePreviewBuf, costumeSrcPalette, costumeDstPalette);
-        costumeFrameCache.set(bufKey, cachedFrameCanvas);
+        rawImgData = costumePreviewBufCtx.getImageData(0, 0, bufW, bufH);
+        costumeRawFrameCache.set(bufKey, rawImgData);
+      }
+
+      if (costumePreviewDirty || bufKey !== costumeLastRenderedFrameKey) {
+        costumePreviewDirty = false;
+        costumeLastRenderedFrameKey = bufKey;
+        const lut = getOrBuildColorLut64(costumeSrcPalette, costumeDstPalette);
+        recolorImageDataWithLut(rawImgData, costumePreviewOutImgData, lut);
+        costumePreviewOutCtx.putImageData(costumePreviewOutImgData, 0, 0);
       }
 
       ctx.save();
@@ -4074,7 +4088,7 @@ export async function init() {
       const drawScale = maxH / (bufH - 50);
       const dw = bufW * drawScale;
       const dh = bufH * drawScale;
-      ctx.drawImage(cachedFrameCanvas, cx - dw / 2, bottomY - dh + 20 * drawScale, dw, dh);
+      ctx.drawImage(costumePreviewOutCanvas, cx - dw / 2, bottomY - dh + 20 * drawScale, dw, dh);
       ctx.restore();
     } else {
       ctx.save();
@@ -4398,6 +4412,8 @@ export async function init() {
       } else if (e.code === 'KeyR') {
         if (e.shiftKey) {
           costumeDstPalette = costumeSrcPalette.map((c) => [...c]);
+          costumePreviewDirty = true;
+          costumeLastRenderedFrameKey = '';
           if (prefs.costumePalettes) delete prefs.costumePalettes[costumeEditSkinKey];
           const entry = loadedCharCache.get(costumeEditSkinKey);
           if (entry) applyCostumePaletteToEntry(costumeEditSkinKey, entry);

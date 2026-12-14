@@ -40,25 +40,37 @@ function hueDiff(h1, h2) {
   return d > 180 ? 360 - d : d;
 }
 
-function hsvClusterDist(hsvA, hsvB) {
+/**
+ * Combined perceptual RGB + Hue/Value distance:
+ * Keeps highlights and shadows of the same body part together while strictly
+ * separating different hues (e.g., cyan hair vs royal blue cap vs dark blue jeans).
+ */
+function colorZoneDist(rgbA, hsvA, rgbB, hsvB) {
+  const dr = (rgbA[0] - rgbB[0]) / 255;
+  const dg = (rgbA[1] - rgbB[1]) / 255;
+  const db = (rgbA[2] - rgbB[2]) / 255;
+  const rgbDist = Math.sqrt(dr * dr * 0.30 + dg * dg * 0.59 + db * db * 0.11);
+
   const [h1, s1, v1] = hsvA;
   const [h2, s2, v2] = hsvB;
-  const bothChromatic = s1 >= 0.22 && s2 >= 0.22 && v1 >= 0.14 && v2 >= 0.14;
-  if (bothChromatic) {
-    const hd = hueDiff(h1, h2) / 180;
-    const sd = Math.abs(s1 - s2);
+  const c1 = s1 >= 0.20 && v1 >= 0.15;
+  const c2 = s2 >= 0.20 && v2 >= 0.15;
+
+  if (c1 && c2) {
+    const hd = hueDiff(h1, h2) / 180; // 0..1
     const vd = Math.abs(v1 - v2);
-    return hd * 3.2 + sd * 0.45 + vd * 0.25;
+    return hd * 1.45 + rgbDist * 0.55 + vd * 0.35;
   }
-  if ((s1 >= 0.22 && v1 >= 0.18) !== (s2 >= 0.22 && v2 >= 0.18)) {
-    return 1.2 + Math.abs(s1 - s2) + Math.abs(v1 - v2);
+  if (c1 !== c2) {
+    return 0.65 + rgbDist * 0.8 + Math.abs(s1 - s2) * 0.5;
   }
-  return Math.abs(v1 - v2) * 2.2 + Math.abs(s1 - s2) * 0.6;
+  return rgbDist * 1.35 + Math.abs(v1 - v2) * 0.45;
 }
 
 /**
- * Scans a character spritesheet and extracts up to `maxColors` distinct
- * color zones grouped by Hue & Value.
+ * Scans a character spritesheet and extracts up to `maxColors` pure fill colors.
+ * Skips anti-aliased edge pixels adjacent to transparent or black outline pixels
+ * so extracted swatches match the character's actual flat colors.
  */
 export function scanSpritesheetPalette(sourceImage, maxColors = 10) {
   if (!sourceImage) return [];
@@ -66,7 +78,7 @@ export function scanSpritesheetPalette(sourceImage, maxColors = 10) {
   const srcH = sourceImage.naturalHeight || sourceImage.height || 0;
   if (!srcW || !srcH) return [];
 
-  const scale = Math.min(1, 280 / Math.max(srcW, srcH));
+  const scale = Math.min(1, 360 / Math.max(srcW, srcH));
   const w = Math.max(1, Math.round(srcW * scale));
   const h = Math.max(1, Math.round(srcH * scale));
 
@@ -79,53 +91,68 @@ export function scanSpritesheetPalette(sourceImage, maxColors = 10) {
   const data = ctx.getImageData(0, 0, w, h).data;
   const buckets = new Map();
 
-  for (let i = 0; i < data.length; i += 4) {
-    if (data[i + 3] < 200) continue;
-    const r = data[i], g = data[i + 1], b = data[i + 2];
-    const [hv, sv, vv] = rgbToHsv(r, g, b);
+  const isOutlineOrTrans = (px, py) => {
+    if (px < 0 || py < 0 || px >= w || py >= h) return true;
+    const idx = (py * w + px) * 4;
+    if (data[idx + 3] < 235) return true;
+    return data[idx] < 38 && data[idx + 1] < 38 && data[idx + 2] < 38;
+  };
 
-    let key;
-    if (vv < 0.15) {
-      key = 'dark';
-    } else if (sv < 0.20) {
-      const vBin = Math.round(vv * 5);
-      key = `gray_${vBin}`;
-    } else {
-      const hBin = Math.floor(((hv + 9) % 360) / 18);
-      const sBin = sv > 0.55 ? 1 : 0;
-      key = `hue_${hBin}_${sBin}`;
-    }
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = (y * w + x) * 4;
+      if (data[i + 3] < 245) continue;
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      const [hv, sv, vv] = rgbToHsv(r, g, b);
 
-    let entry = buckets.get(key);
-    if (!entry) {
-      entry = { rSum: 0, gSum: 0, bSum: 0, count: 0, bestSatVal: -1, repRgb: [r, g, b] };
-      buckets.set(key, entry);
-    }
-    entry.rSum += r;
-    entry.gSum += g;
-    entry.bSum += b;
-    entry.count++;
+      // Skip anti-aliased border pixels next to outlines/transparency (except pure outlines)
+      const isDarkOutline = vv < 0.14;
+      if (!isDarkOutline) {
+        if (
+          isOutlineOrTrans(x - 1, y) ||
+          isOutlineOrTrans(x + 1, y) ||
+          isOutlineOrTrans(x, y - 1) ||
+          isOutlineOrTrans(x, y + 1)
+        ) {
+          continue;
+        }
+      }
 
-    const score = sv * 0.6 + vv * 0.4;
-    if (score > entry.bestSatVal && vv > 0.18) {
-      entry.bestSatVal = score;
-      entry.repRgb = [r, g, b];
+      let key;
+      if (isDarkOutline) {
+        key = 'outline_dark';
+      } else if (sv < 0.18) {
+        const vBin = Math.round(vv * 6);
+        key = `neutral_${vBin}`;
+      } else {
+        const hBin = Math.floor(((hv + 7.5) % 360) / 15); // 24 hue bins
+        const vBin = vv > 0.55 ? 1 : 0;
+        key = `chrom_${hBin}_${vBin}`;
+      }
+
+      let entry = buckets.get(key);
+      if (!entry) {
+        entry = { rSum: 0, gSum: 0, bSum: 0, count: 0, bestScore: -1, repRgb: [r, g, b] };
+        buckets.set(key, entry);
+      }
+      entry.rSum += r;
+      entry.gSum += g;
+      entry.bSum += b;
+      entry.count++;
+
+      // Pick the cleanest mid-bright pixel in the cluster as the swatch color
+      const score = sv * 0.55 + vv * 0.45;
+      if (score > entry.bestScore) {
+        entry.bestScore = score;
+        entry.repRgb = [r, g, b];
+      }
     }
   }
 
   const candidates = Array.from(buckets.values())
-    .filter((e) => e.count >= 10)
+    .filter((e) => e.count >= 8)
     .map((e) => {
-      const avg = [
-        Math.round(e.rSum / e.count),
-        Math.round(e.gSum / e.count),
-        Math.round(e.bSum / e.count),
-      ];
-      const rgb = [
-        Math.round(e.repRgb[0] * 0.65 + avg[0] * 0.35),
-        Math.round(e.repRgb[1] * 0.65 + avg[1] * 0.35),
-        Math.round(e.repRgb[2] * 0.65 + avg[2] * 0.35),
-      ];
+      const rgb = [...e.repRgb];
       return { rgb, hsv: rgbToHsv(rgb[0], rgb[1], rgb[2]), count: e.count };
     })
     .sort((a, b) => b.count - a.count);
@@ -133,15 +160,16 @@ export function scanSpritesheetPalette(sourceImage, maxColors = 10) {
   const picked = [];
   for (const cand of candidates) {
     if (picked.length >= maxColors) break;
-    const tooClose = picked.some((p) => hsvClusterDist(p.hsv, cand.hsv) < 0.26);
+    const tooClose = picked.some((p) => colorZoneDist(p.rgb, p.hsv, cand.rgb, cand.hsv) < 0.22);
     if (!tooClose) {
       picked.push(cand);
     }
   }
 
+  // Sort chromatic colors by Hue first, then bright-to-dark neutrals
   picked.sort((a, b) => {
-    const aChrom = a.hsv[1] >= 0.20 && a.hsv[2] >= 0.16;
-    const bChrom = b.hsv[1] >= 0.20 && b.hsv[2] >= 0.16;
+    const aChrom = a.hsv[1] >= 0.18 && a.hsv[2] >= 0.15;
+    const bChrom = b.hsv[1] >= 0.18 && b.hsv[2] >= 0.15;
     if (aChrom !== bChrom) return aChrom ? -1 : 1;
     if (aChrom && bChrom) return a.hsv[0] - b.hsv[0];
     return b.hsv[2] - a.hsv[2];
@@ -150,28 +178,51 @@ export function scanSpritesheetPalette(sourceImage, maxColors = 10) {
   return picked.map((p) => p.rgb);
 }
 
-/**
- * Builds a 32x32x32 3D RGB Lookup Table in <0.5ms so any spritesheet
- * (even 4096x4096) recolors in a single array lookup per pixel!
- */
-function buildColorLut3D(sourcePalette, targetPalette, len, changedSet) {
-  const lut = new Uint8Array(32 * 32 * 32 * 3);
-  const srcHsvList = sourcePalette.slice(0, len).map((c) => rgbToHsv(c[0], c[1], c[2]));
-  const dstHsvList = targetPalette.slice(0, len).map((c) => rgbToHsv(c[0], c[1], c[2]));
+let cachedLutKey = '';
+let cachedLut64 = null;
 
-  for (let r5 = 0; r5 < 32; r5++) {
-    const r = (r5 << 3) | (r5 >> 2);
-    for (let g5 = 0; g5 < 32; g5++) {
-      const g = (g5 << 3) | (g5 >> 2);
-      for (let b5 = 0; b5 < 32; b5++) {
-        const b = (b5 << 3) | (b5 >> 2);
-        const idx = ((r5 << 10) | (g5 << 5) | b5) * 3;
+/**
+ * Builds (and caches) a 64x64x64 3D RGB Lookup Table (~1.5ms) with 4-bit precision.
+ */
+export function getOrBuildColorLut64(sourcePalette, targetPalette) {
+  const len = Math.min(sourcePalette?.length || 0, targetPalette?.length || 0);
+  if (len === 0) return null;
+
+  const changedIndices = [];
+  for (let i = 0; i < len; i++) {
+    if (
+      sourcePalette[i][0] !== targetPalette[i][0] ||
+      sourcePalette[i][1] !== targetPalette[i][1] ||
+      sourcePalette[i][2] !== targetPalette[i][2]
+    ) {
+      changedIndices.push(i);
+    }
+  }
+  if (changedIndices.length === 0) return null;
+
+  const key = JSON.stringify([sourcePalette.slice(0, len), targetPalette.slice(0, len)]);
+  if (key === cachedLutKey && cachedLut64) return cachedLut64;
+
+  const lut = new Uint8Array(64 * 64 * 64 * 3);
+  const srcRgbList = sourcePalette.slice(0, len);
+  const srcHsvList = srcRgbList.map((c) => rgbToHsv(c[0], c[1], c[2]));
+  const dstHsvList = targetPalette.slice(0, len).map((c) => rgbToHsv(c[0], c[1], c[2]));
+  const changedSet = new Set(changedIndices);
+
+  for (let r6 = 0; r6 < 64; r6++) {
+    const r = (r6 << 2) | (r6 >> 4);
+    for (let g6 = 0; g6 < 64; g6++) {
+      const g = (g6 << 2) | (g6 >> 4);
+      for (let b6 = 0; b6 < 64; b6++) {
+        const b = (b6 << 2) | (b6 >> 4);
+        const idx = ((r6 << 12) | (g6 << 6) | b6) * 3;
+        const pxRgb = [r, g, b];
         const pxHsv = rgbToHsv(r, g, b);
 
         let bestIdx = 0;
         let bestDist = Infinity;
         for (let p = 0; p < len; p++) {
-          const d = hsvClusterDist(pxHsv, srcHsvList[p]);
+          const d = colorZoneDist(pxRgb, pxHsv, srcRgbList[p], srcHsvList[p]);
           if (d < bestDist) {
             bestDist = d;
             bestIdx = p;
@@ -202,37 +253,46 @@ function buildColorLut3D(sourcePalette, targetPalette, len, changedSet) {
       }
     }
   }
+
+  cachedLutKey = key;
+  cachedLut64 = lut;
   return lut;
 }
 
 /**
- * Re-colors a character spritesheet using a precomputed 32x32x32 3D Color LUT
- * and outputs a GPU-backed canvas.
+ * Fast in-memory pixel buffer recolor (<0.15ms on 260x260 preview frames).
+ */
+export function recolorImageDataWithLut(srcImageData, dstImageData, lut) {
+  const src = srcImageData.data;
+  const dst = dstImageData.data;
+  if (!lut) {
+    dst.set(src);
+    return;
+  }
+  for (let i = 0; i < src.length; i += 4) {
+    const a = src[i + 3];
+    dst[i + 3] = a;
+    if (a === 0) continue;
+    const lutIdx = (((src[i] >> 2) << 12) | ((src[i + 1] >> 2) << 6) | (src[i + 2] >> 2)) * 3;
+    dst[i] = lut[lutIdx];
+    dst[i + 1] = lut[lutIdx + 1];
+    dst[i + 2] = lut[lutIdx + 2];
+  }
+}
+
+/**
+ * Bakes a full character spritesheet onto a GPU-backed canvas using the 64^3 LUT.
  */
 export function recolorCharacterSheet(sourceImage, sourcePalette, targetPalette) {
   if (!sourceImage || !Array.isArray(sourcePalette) || !Array.isArray(targetPalette)) {
     return sourceImage;
   }
-  const len = Math.min(sourcePalette.length, targetPalette.length);
-  if (len === 0) return sourceImage;
-
-  const changedIndices = [];
-  for (let i = 0; i < len; i++) {
-    if (
-      sourcePalette[i][0] !== targetPalette[i][0] ||
-      sourcePalette[i][1] !== targetPalette[i][1] ||
-      sourcePalette[i][2] !== targetPalette[i][2]
-    ) {
-      changedIndices.push(i);
-    }
-  }
-  if (changedIndices.length === 0) return sourceImage;
+  const lut = getOrBuildColorLut64(sourcePalette, targetPalette);
+  if (!lut) return sourceImage;
 
   const w = sourceImage.naturalWidth || sourceImage.width;
   const h = sourceImage.naturalHeight || sourceImage.height;
   if (!w || !h) return sourceImage;
-
-  const lut = buildColorLut3D(sourcePalette, targetPalette, len, new Set(changedIndices));
 
   const stage = document.createElement('canvas');
   stage.width = w;
@@ -243,10 +303,9 @@ export function recolorCharacterSheet(sourceImage, sourcePalette, targetPalette)
   const imgData = sCtx.getImageData(0, 0, w, h);
   const data = imgData.data;
 
-  // Pure integer LUT lookup — 0.00ms trig/HSV math per pixel!
   for (let i = 0; i < data.length; i += 4) {
     if (data[i + 3] === 0) continue;
-    const lutIdx = (((data[i] >> 3) << 10) | ((data[i + 1] >> 3) << 5) | (data[i + 2] >> 3)) * 3;
+    const lutIdx = (((data[i] >> 2) << 12) | ((data[i + 1] >> 2) << 6) | (data[i + 2] >> 2)) * 3;
     data[i] = lut[lutIdx];
     data[i + 1] = lut[lutIdx + 1];
     data[i + 2] = lut[lutIdx + 2];
