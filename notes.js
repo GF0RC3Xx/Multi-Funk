@@ -1,4 +1,4 @@
-import { loadPrefs } from './game-state.js';
+﻿import { loadPrefs } from './game-state.js';
 import { tintCanvasHSB, tintCanvasThreePart } from './note-colorizer.js';
 import { CANVAS_WIDTH } from './game-data.js';
 import {
@@ -30,6 +30,7 @@ export class NoteRenderer {
     this.receptorSprites = new Map();
     this.holdSprites = new Map();
     this._laneSigs = ['', '', '', ''];
+    this.atlasScaleComp = 1.0;
 
     this._cacheBaseSprites();
     const p = loadPrefs();
@@ -55,6 +56,11 @@ export class NoteRenderer {
       const end = getAtlasAnimFrames(this.atlas, endPrefix)[0];
       if (piece) this.baseHoldSprites.set(`${dir}_piece`, this._frameToTrimmedCanvas(piece));
       if (end) this.baseHoldSprites.set(`${dir}_end`, this._frameToTrimmedCanvas(end));
+    }
+    const refDown = this.baseNoteFrames.get('down') || this.baseNoteFrames.get('up') || this.baseNoteFrames.get('left');
+    if (refDown && refDown.height > 0) {
+      const ratio = 157 / refDown.height;
+      this.atlasScaleComp = (ratio > 1.08 && ratio < 4.5) ? ratio : 1.0;
     }
   }
 
@@ -154,25 +160,27 @@ export class NoteRenderer {
       || this.receptorSprites.get(`${dir}_static`);
     if (!sprite) return;
 
-    const s = baseScale * animScaleMult;
-    const w = sprite.width * s;
-    const h = sprite.height * s;
-    ctx.drawImage(sprite, x - w / 2, y - h / 2, w, h);
+    const s = baseScale * animScaleMult * this.atlasScaleComp;
+    const w = Math.round(sprite.width * s);
+    const h = Math.round(sprite.height * s);
+    ctx.drawImage(sprite, Math.round(x - w * 0.5), Math.round(y - h * 0.5), w, h);
   }
 
   drawNote(ctx, dir, x, y, scale, alpha = 1) {
     const sprite = this.noteFrames.get(dir);
     if (!sprite) return;
 
-    const w = sprite.width * scale;
-    const h = sprite.height * scale;
+    const effScale = scale * this.atlasScaleComp;
+    const w = Math.round(sprite.width * effScale);
+    const h = Math.round(sprite.height * effScale);
+    const dx = Math.round(x - w * 0.5);
+    const dy = Math.round(y - h * 0.5);
     if (alpha !== 1) {
-      ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.drawImage(sprite, x - w / 2, y - h / 2, w, h);
-      ctx.restore();
+      ctx.drawImage(sprite, dx, dy, w, h);
+      ctx.globalAlpha = 1;
     } else {
-      ctx.drawImage(sprite, x - w / 2, y - h / 2, w, h);
+      ctx.drawImage(sprite, dx, dy, w, h);
     }
   }
 
@@ -184,27 +192,31 @@ export class NoteRenderer {
     const totalDist = Math.abs(tailY - headY);
     if (totalDist <= 4) return;
 
-    const w = pieceCanvas.width * scale;
-    const endH = endCanvas.height * scale;
+    const effScale = scale * this.atlasScaleComp;
+    const w = Math.round(pieceCanvas.width * effScale);
+    const endH = Math.round(endCanvas.height * effScale);
+    const dx = Math.round(x - w * 0.5);
 
-    ctx.save();
     ctx.globalAlpha = alpha;
 
     if (!downscroll) {
-      const bodyEndY = Math.max(headY, tailY - endH * 0.7);
-      const bodyHeight = bodyEndY - headY;
-      if (bodyHeight > 0) ctx.drawImage(pieceCanvas, x - w / 2, headY, w, bodyHeight);
-      ctx.drawImage(endCanvas, x - w / 2, bodyEndY - 1, w, endH);
+      const bodyEndY = Math.round(Math.max(headY, tailY - endH * 0.7));
+      const hy = Math.round(headY);
+      const bodyHeight = bodyEndY - hy;
+      if (bodyHeight > 0) ctx.drawImage(pieceCanvas, dx, hy, w, bodyHeight);
+      ctx.drawImage(endCanvas, dx, bodyEndY - 1, w, endH);
     } else {
-      const bodyStartY = Math.min(headY, tailY + endH * 0.7);
-      const bodyHeight = headY - bodyStartY;
-      if (bodyHeight > 0) ctx.drawImage(pieceCanvas, x - w / 2, bodyStartY, w, bodyHeight);
-      ctx.translate(x, bodyStartY + 1);
+      const bodyStartY = Math.round(Math.min(headY, tailY + endH * 0.7));
+      const bodyHeight = Math.round(headY) - bodyStartY;
+      if (bodyHeight > 0) ctx.drawImage(pieceCanvas, dx, bodyStartY, w, bodyHeight);
+      ctx.save();
+      ctx.translate(Math.round(x), bodyStartY + 1);
       ctx.scale(1, -1);
-      ctx.drawImage(endCanvas, -w / 2, 0, w, endH);
+      ctx.drawImage(endCanvas, Math.round(-w * 0.5), 0, w, endH);
+      ctx.restore();
     }
 
-    ctx.restore();
+    ctx.globalAlpha = 1;
   }
 }
 class StrumNote {

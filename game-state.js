@@ -2,6 +2,7 @@
 
 export const canvas = document.getElementById('gameCanvas');
 export const ctx = canvas.getContext('2d', { alpha: false });
+ctx.imageSmoothingQuality = 'low';
 
 // ============================================================================
 // 0. AUTO-FIT 16:9 VIEWPORT & FAST TEXT HELPER

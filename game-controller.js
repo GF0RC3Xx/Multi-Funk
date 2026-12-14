@@ -414,6 +414,31 @@ export async function init() {
 
   let costumeBakeToken = 0;
 
+  function crunchifyCharacterSheet(img) {
+    if (!img || !img.width || !img.height || !prefs.potatoMode) return img;
+    if (img._crunchedForPotato) return img;
+    const factor = 0.24;
+    const sw = Math.max(1, Math.round(img.width * factor));
+    const sh = Math.max(1, Math.round(img.height * factor));
+    const small = document.createElement('canvas');
+    small.width = sw;
+    small.height = sh;
+    const sctx = small.getContext('2d');
+    sctx.imageSmoothingEnabled = false;
+    sctx.drawImage(img, 0, 0, sw, sh);
+
+    const out = document.createElement('canvas');
+    out.width = img.width;
+    out.height = img.height;
+    const octx = out.getContext('2d');
+    octx.imageSmoothingEnabled = false;
+    octx.drawImage(small, 0, 0, img.width, img.height);
+    small.width = 0;
+    small.height = 0;
+    out._crunchedForPotato = true;
+    return out;
+  }
+
   async function applyCostumePaletteToEntry(charKey, entry) {
     if (!entry) return;
     captureOriginalCharImage(charKey, entry);
@@ -436,25 +461,21 @@ export async function init() {
       if (orig.atlasImg && entry.atlas) {
         const baked = await recolorCharacterSheetAsync(orig.atlasImg, savedPal.src, savedPal.dst);
         if (token === costumeBakeToken) {
-
-          entry.atlas.image = baked;
+          entry.atlas.image = prefs.potatoMode ? crunchifyCharacterSheet(baked) : baked;
         }
       }
       if (orig.animImg && entry.animationRenderer) {
         const bakedAnim = await recolorCharacterSheetAsync(orig.animImg, savedPal.src, savedPal.dst);
         if (token === costumeBakeToken) {
-
-          entry.animationRenderer.spriteImg = bakedAnim;
+          entry.animationRenderer.spriteImg = prefs.potatoMode ? crunchifyCharacterSheet(bakedAnim) : bakedAnim;
         }
       }
     } else {
       if (orig.atlasImg && entry.atlas) {
-
-        entry.atlas.image = orig.atlasImg;
+        entry.atlas.image = prefs.potatoMode ? crunchifyCharacterSheet(orig.atlasImg) : orig.atlasImg;
       }
       if (orig.animImg && entry.animationRenderer) {
-
-        entry.animationRenderer.spriteImg = orig.animImg;
+        entry.animationRenderer.spriteImg = prefs.potatoMode ? crunchifyCharacterSheet(orig.animImg) : orig.animImg;
       }
     }
   }
@@ -1994,6 +2015,7 @@ export async function init() {
 
   let activeChart = null;
   let noteScanStart = 0;
+  let noteRenderStart = 0;
   let secScanStart = 0;
   let activeDiffName = 'hard';
   let activeCharVariation = 'bf';
@@ -2926,6 +2948,7 @@ export async function init() {
       }
       resetActiveChartEvents(activeChart.events);
       noteScanStart = 0;
+      noteRenderStart = 0;
       secScanStart = 0;
       activeDiffName = pkg.effectiveDiff;
       if (effectiveDiffName === 'hell' && activeChart && Array.isArray(activeChart.sections)) {
@@ -5616,6 +5639,9 @@ function renderNoteColorsMenu() {
         }
         loadedStages.delete(k);
       }
+      for (const [cKey, cEntry] of Array.from(loadedCharCache.entries())) {
+        await applyCostumePaletteToEntry(cKey, cEntry);
+      }
       if (activeStageId && activeStageId !== 'stage') {
         await loadStageBundle(activeStageId);
       }
@@ -5879,19 +5905,25 @@ function renderNoteColorsMenu() {
     const img = iconImages[charKey];
     if (!img) return;
     const cols = img.width >= img.height * 3 ? 3 : (img.width >= img.height * 2 ? 2 : 1);
-    const frameW = Math.floor(img.width / cols);
+    const frameW = (img.width / cols) | 0;
     const frameH = img.height;
     const sx = (isLosing && cols >= 2) ? frameW : 0;
 
     const normScale = (150 / Math.max(1, frameH)) * scale;
+    const dw = Math.round(frameW * normScale);
+    const dh = Math.round(frameH * normScale);
+    const pixelArt = frameH <= 64;
+
+    if (!flipX && !pixelArt && !prefs.potatoMode) {
+      ctx.drawImage(img, sx, 0, frameW, frameH, Math.round(x - dw * 0.5), Math.round(y - dh * 0.5), dw, dh);
+      return;
+    }
 
     ctx.save();
-    if (frameH <= 64) ctx.imageSmoothingEnabled = false;
-    ctx.translate(x, y);
+    if (pixelArt) ctx.imageSmoothingEnabled = false;
+    ctx.translate(Math.round(x), Math.round(y));
     if (flipX) ctx.scale(-1, 1);
-    const dw = frameW * normScale;
-    const dh = frameH * normScale;
-    ctx.drawImage(img, sx, 0, frameW, frameH, -dw / 2, -dh / 2, dw, dh);
+    ctx.drawImage(img, sx, 0, frameW, frameH, Math.round(-dw * 0.5), Math.round(-dh * 0.5), dw, dh);
     ctx.restore();
   }
 
@@ -6159,22 +6191,19 @@ function renderNoteColorsMenu() {
   function drawStageLayer(img, x, y, scrollFactor, flipX = false, scaleX = 1, scaleY = null) {
     if (!img) return;
     const sy = scaleY !== null ? scaleY : scaleX;
-    const camOffsetX = camera.scrollX * scrollFactor;
-    const camOffsetY = camera.scrollY * scrollFactor;
+    const w = Math.round(img.width * scaleX);
+    const h = Math.round(img.height * sy);
+    const drawX = Math.round(x - camera.scrollX * scrollFactor);
+    const drawY = Math.round(y - camera.scrollY * scrollFactor);
 
-    ctx.save();
-    const w = img.width * scaleX;
-    const h = img.height * sy;
-    const drawX = x - camOffsetX;
-    const drawY = y - camOffsetY;
-
-    if (flipX) {
-      ctx.translate(drawX + w, drawY);
-      ctx.scale(-1, 1);
-      ctx.drawImage(img, 0, 0, w, h);
-    } else {
+    if (!flipX) {
       ctx.drawImage(img, drawX, drawY, w, h);
+      return;
     }
+    ctx.save();
+    ctx.translate(drawX + w, drawY);
+    ctx.scale(-1, 1);
+    ctx.drawImage(img, 0, 0, w, h);
     ctx.restore();
   }
 
@@ -6201,15 +6230,15 @@ function renderNoteColorsMenu() {
       const compScale = activeComposite._bakeScale || stageBakeScale;
       ctx.drawImage(
         activeComposite,
-        -600 - camera.scrollX * 0.9,
-        -350 - camera.scrollY * 0.9,
-        activeComposite.width / compScale,
-        activeComposite.height / compScale
+        Math.round(-600 - camera.scrollX * 0.9),
+        Math.round(-350 - camera.scrollY * 0.9),
+        Math.round(activeComposite.width / compScale),
+        Math.round(activeComposite.height / compScale)
       );
     }
 
     ctx.save();
-    ctx.translate(-camera.scrollX, -camera.scrollY);
+    ctx.translate(Math.round(-camera.scrollX), Math.round(-camera.scrollY));
     if (girlfriend) girlfriend.draw(ctx);
     if (opponentPartner) opponentPartner.draw(ctx);
     if (opponentChar) opponentChar.draw(ctx);
@@ -7394,27 +7423,22 @@ function renderNoteColorsMenu() {
     const pDownscroll = isPlayerDownscroll(prefs);
     iconBeatScale += (1.0 - iconBeatScale) * Math.min(1, dt * 10);
 
-    const showVsliceTouchLanes = prefs.layout === 'vslice' || ('ontouchstart' in window && navigator.maxTouchPoints > 0);
+    const hasTouchScreen = ('ontouchstart' in window) && navigator.maxTouchPoints > 0;
+    const showVsliceTouchLanes = prefs.layout === 'vslice' || hasTouchScreen;
     if (showVsliceTouchLanes) {
-      const laneColors = ['rgba(194, 75, 153, 0.16)', 'rgba(0, 255, 255, 0.16)', 'rgba(18, 250, 5, 0.16)', 'rgba(249, 57, 63, 0.16)'];
-      const laneW = CANVAS_WIDTH / 4;
-      ctx.save();
-      for (let i = 0; i < 4; i++) {
-        if (heldDirs[i]) {
-          ctx.fillStyle = laneColors[i];
-          ctx.fillRect(i * laneW, 0, laneW, CANVAS_HEIGHT);
-        }
-      }
+      const laneW = CANVAS_WIDTH >> 2;
+      if (heldDirs[0]) { ctx.fillStyle = 'rgba(194, 75, 153, 0.16)'; ctx.fillRect(0, 0, laneW, CANVAS_HEIGHT); }
+      if (heldDirs[1]) { ctx.fillStyle = 'rgba(0, 255, 255, 0.16)'; ctx.fillRect(laneW, 0, laneW, CANVAS_HEIGHT); }
+      if (heldDirs[2]) { ctx.fillStyle = 'rgba(18, 250, 5, 0.16)'; ctx.fillRect(laneW * 2, 0, laneW, CANVAS_HEIGHT); }
+      if (heldDirs[3]) { ctx.fillStyle = 'rgba(249, 57, 63, 0.16)'; ctx.fillRect(laneW * 3, 0, laneW, CANVAS_HEIGHT); }
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
       ctx.lineWidth = 2;
-      for (let i = 1; i < 4; i++) {
-        const lx = laneW * i;
-        ctx.beginPath();
-        ctx.moveTo(lx, 0);
-        ctx.lineTo(lx, CANVAS_HEIGHT);
-        ctx.stroke();
-      }
-      if ('ontouchstart' in window && navigator.maxTouchPoints > 0) {
+      ctx.beginPath();
+      ctx.moveTo(laneW, 0); ctx.lineTo(laneW, CANVAS_HEIGHT);
+      ctx.moveTo(laneW * 2, 0); ctx.lineTo(laneW * 2, CANVAS_HEIGHT);
+      ctx.moveTo(laneW * 3, 0); ctx.lineTo(laneW * 3, CANVAS_HEIGHT);
+      ctx.stroke();
+      if (hasTouchScreen) {
         drawRoundedRect(CANVAS_WIDTH - 82, 16, 64, 52, 12);
         ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
         ctx.fill();
@@ -7425,7 +7449,6 @@ function renderNoteColorsMenu() {
         ctx.fillRect(CANVAS_WIDTH - 60, 29, 7, 26);
         ctx.fillRect(CANVAS_WIDTH - 45, 29, 7, 26);
       }
-      ctx.restore();
     }
 
     const onlineMatch = fpReturnMode === 'online' && onlineSession;
@@ -7515,7 +7538,16 @@ function renderNoteColorsMenu() {
 
     if (activeChart) {
       const notes = activeChart.notes;
-      for (let i = noteScanStart; i < notes.length; i++) {
+      if (typeof noteRenderStart !== 'number' || noteRenderStart < noteScanStart) noteRenderStart = noteScanStart;
+      while (noteRenderStart < notes.length) {
+        const first = notes[noteRenderStart];
+        if ((first.hit && first.sustain <= 0.05) || (first.hit && songTime > first.time + first.sustain) || (first.time + first.sustain < songTime - 0.35)) {
+          noteRenderStart++;
+        } else {
+          break;
+        }
+      }
+      for (let i = noteRenderStart; i < notes.length; i++) {
         const note = notes[i];
         if (note.time > songTime + 2.5) break;
         if (note.side === 'opponent' && !showOpponentNotes) continue;
@@ -7576,7 +7608,7 @@ function renderNoteColorsMenu() {
     const playerRatio = (isOfflineMode && localPlaySide === 'opponent')
       ? Math.max(0, Math.min(1, 1 - health / 2))
       : Math.max(0, Math.min(1, health / 2));
-    const seamX = barX + barW * (1 - playerRatio);
+    const seamX = Math.round(barX + barW * (1 - playerRatio));
 
     const oppBarColor = CHARACTER_REGISTRY[activeOpponentId]?.color || '#AF66CE';
     const playerBarColor = CHARACTER_REGISTRY[activePlayerId]?.color || '#31B0D1';
@@ -7585,10 +7617,10 @@ function renderNoteColorsMenu() {
     ctx.fillRect(barX - 4, barY - 4, barW + 8, barH + 8);
 
     ctx.fillStyle = oppBarColor;
-    ctx.fillRect(barX, barY, barW * (1 - playerRatio), barH);
+    ctx.fillRect(barX, barY, seamX - barX, barH);
 
     ctx.fillStyle = playerBarColor;
-    ctx.fillRect(seamX, barY, barW * playerRatio, barH);
+    ctx.fillRect(seamX, barY, (barX + barW) - seamX, barH);
 
     drawHealthIcon(activeOpponentId, seamX - 42, barY + barH / 2, 0.65 * iconBeatScale, false, playerRatio > 0.8);
     drawHealthIcon(activePlayerId, seamX + 42, barY + barH / 2, 0.65 * iconBeatScale, true, playerRatio < 0.2);
@@ -7799,7 +7831,9 @@ function renderNoteColorsMenu() {
 
   const loopToken = (window.__mfLoopToken = (window.__mfLoopToken || 0) + 1);
   let lastTime = performance.now();
-  const fpsTimestamps = [];
+  const fpsRing = new Float64Array(512);
+  let fpsHead = 0;
+  let fpsTail = 0;
   let currentFps = 60;
   let cachedFpsLabel = 'FPS: 60';
   let cachedFpsWidth = 96;
@@ -7807,7 +7841,6 @@ function renderNoteColorsMenu() {
 
   function renderFpsCounter() {
     if (!prefs.showFps) return;
-    ctx.save();
     ctx.fillStyle = 'rgba(10, 12, 20, 0.72)';
     ctx.fillRect(10, 10, cachedFpsWidth, 26);
     ctx.font = 'bold 15px "VCR OSD Mono", monospace';
@@ -7815,7 +7848,7 @@ function renderNoteColorsMenu() {
     ctx.textBaseline = 'top';
     ctx.fillStyle = currentFps >= 50 ? '#4ADE80' : (currentFps >= 28 ? '#FACC15' : '#F87171');
     ctx.fillText(cachedFpsLabel, 18, 15);
-    ctx.restore();
+    ctx.textBaseline = 'alphabetic';
   }
 
   function loop(now) {
@@ -7835,12 +7868,13 @@ function renderNoteColorsMenu() {
     const dt = Math.min(elapsed / 1000, 0.05);
     lastTime = now;
 
-    fpsTimestamps.push(now);
+    fpsRing[fpsHead & 511] = now;
+    fpsHead++;
     const cutoff = now - 1000;
-    while (fpsTimestamps.length > 0 && fpsTimestamps[0] < cutoff) {
-      fpsTimestamps.shift();
+    while (fpsTail < fpsHead && fpsRing[fpsTail & 511] < cutoff) {
+      fpsTail++;
     }
-    currentFps = fpsTimestamps.length;
+    currentFps = fpsHead - fpsTail;
 
 
 

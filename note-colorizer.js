@@ -1,4 +1,4 @@
-function clamp(v, min, max) {
+﻿function clamp(v, min, max) {
   return v < min ? min : v > max ? max : v;
 }
 
@@ -43,6 +43,7 @@ export function tintCanvasHSB(sourceCanvas, hsb = [0, 0, 0], options = {}) {
   if (!sourceCanvas) return null;
   const [hueShift, satShift, briShift] = hsb;
   const desaturatePress = Boolean(options.desaturatePress);
+  const isConfirm = Boolean(options.isConfirm);
   if (!desaturatePress && hueShift === 0 && satShift === 0 && briShift === 0) {
     return sourceCanvas;
   }
@@ -62,9 +63,14 @@ export function tintCanvasHSB(sourceCanvas, hsb = [0, 0, 0], options = {}) {
 
   for (let i = 0; i < data.length; i += 4) {
     if (data[i + 3] === 0) continue;
-    let [hue, sat, lum] = rgbToHsl(data[i], data[i + 1], data[i + 2]);
+    const r0 = data[i], g0 = data[i + 1], b0 = data[i + 2];
+    let [hue, sat, lum] = rgbToHsl(r0, g0, b0);
     hue = (hue + hueShift + 360) % 360;
     sat = clamp(sat * satMult, 0, 1);
+    if (isConfirm && lum > 0.76 && Math.min(r0, g0, b0) > 105) {
+      const coreFade = clamp((lum - 0.76) / 0.14, 0, 1);
+      sat *= (1 - coreFade * 0.88);
+    }
     lum = clamp(lum + briAdd, 0, 1);
     const [nr, ng, nb] = hslToRgb(hue, sat, lum);
     data[i] = nr;
@@ -113,9 +119,10 @@ export function tintCanvasThreePart(sourceCanvas, partCfg, options = {}) {
     let wInner = 0;
 
     if (isConfirm) {
-      // Confirm hit animation: outer aura uses glowing INNER color, bright core blends HIGHLIGHT + INNER
+      // Confirm hit animation: outer aura uses glowing INNER color, bright core uses HIGHLIGHT (white)
+      const coreBoost = clamp((luma - 0.76) / 0.11, 0, 1) * clamp((minC - 0.35) / 0.22, 0, 1);
       wOutline = clamp((0.20 - luma) / 0.12, 0, 1) * 0.45;
-      wHighlight = clamp((minC - 0.58) / 0.32, 0, 1);
+      wHighlight = clamp(Math.max((minC - 0.52) / 0.28, coreBoost), 0, 1);
       wInner = clamp(1 - wOutline - wHighlight, 0, 1);
     } else {
       // Standard note / hold / press:
