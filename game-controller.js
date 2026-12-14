@@ -436,36 +436,24 @@ export async function init() {
       if (orig.atlasImg && entry.atlas) {
         const baked = await recolorCharacterSheetAsync(orig.atlasImg, savedPal.src, savedPal.dst);
         if (token === costumeBakeToken) {
-          const prev = entry.atlas.image;
-          if (prev && prev !== orig.atlasImg && typeof ImageBitmap !== 'undefined' && prev instanceof ImageBitmap) {
-            try { prev.close(); } catch {}
-          }
+
           entry.atlas.image = baked;
         }
       }
       if (orig.animImg && entry.animationRenderer) {
         const bakedAnim = await recolorCharacterSheetAsync(orig.animImg, savedPal.src, savedPal.dst);
         if (token === costumeBakeToken) {
-          const prevAnim = entry.animationRenderer.spriteImg;
-          if (prevAnim && prevAnim !== orig.animImg && typeof ImageBitmap !== 'undefined' && prevAnim instanceof ImageBitmap) {
-            try { prevAnim.close(); } catch {}
-          }
+
           entry.animationRenderer.spriteImg = bakedAnim;
         }
       }
     } else {
       if (orig.atlasImg && entry.atlas) {
-        const prev = entry.atlas.image;
-        if (prev && prev !== orig.atlasImg && typeof ImageBitmap !== 'undefined' && prev instanceof ImageBitmap) {
-          try { prev.close(); } catch {}
-        }
+
         entry.atlas.image = orig.atlasImg;
       }
       if (orig.animImg && entry.animationRenderer) {
-        const prevAnim = entry.animationRenderer.spriteImg;
-        if (prevAnim && prevAnim !== orig.animImg && typeof ImageBitmap !== 'undefined' && prevAnim instanceof ImageBitmap) {
-          try { prevAnim.close(); } catch {}
-        }
+
         entry.animationRenderer.spriteImg = orig.animImg;
       }
     }
@@ -2934,9 +2922,10 @@ export async function init() {
         }
       }
       if (typeof loadedCharCache !== 'undefined') {
+        const equippedSkin = prefs.costumeSkin && prefs.costumeSkin !== 'auto' ? prefs.costumeSkin : null;
         const keepChars = isMobileDevice
-          ? new Set([targetBf, targetGf, targetOpp].filter(Boolean))
-          : new Set(['boyfriend', 'gf', 'dad', 'pico', targetBf, targetGf, targetOpp].filter(Boolean));
+          ? new Set([targetBf, targetGf, targetOpp, activePlayerId, equippedSkin].filter(Boolean))
+          : new Set(['boyfriend', 'gf', 'dad', 'pico', targetBf, targetGf, targetOpp, activePlayerId, equippedSkin].filter(Boolean));
         const activeBitmaps = new Set();
         for (const keepKey of keepChars) {
           const kept = loadedCharCache.get(keepKey);
