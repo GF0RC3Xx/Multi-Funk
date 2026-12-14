@@ -9,11 +9,16 @@ function rgbDist(a, b) {
   return Math.sqrt(dr * dr + dg * dg + db * db);
 }
 
+function luma(rgb) {
+  return 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+}
+
 /**
- * Scans a character spritesheet for exact flat cel-shaded RGB colors.
- * Skips anti-aliased edge pixels so only true interior fill colors are extracted.
+ * Scans a character spritesheet for clean flat fill colors.
+ * Groups slight lighting variations of the same part (like hat red + jacket red)
+ * into one swatch while keeping distinct colors (like cyan hair vs blue pants) separate.
  */
-export function scanSpritesheetPalette(sourceImage, maxColors = 18) {
+export function scanSpritesheetPalette(sourceImage, maxColors = 16) {
   if (!sourceImage) return [];
   const srcW = sourceImage.naturalWidth || sourceImage.width || 0;
   const srcH = sourceImage.naturalHeight || sourceImage.height || 0;
@@ -32,7 +37,7 @@ export function scanSpritesheetPalette(sourceImage, maxColors = 18) {
   const data = ctx.getImageData(0, 0, w, h).data;
   const buckets = new Map();
 
-  // Only count pixels whose 4 neighbors match within 14 RGB units (pure interior flat fills, zero anti-alias edges!)
+  // Only sample interior flat-fill pixels so anti-aliased edge pixels don't pollute swatches
   const isSameFlatFill = (r, g, b, px, py) => {
     const idx = (py * w + px) * 4;
     if (data[idx + 3] < 250) return false;
@@ -58,10 +63,9 @@ export function scanSpritesheetPalette(sourceImage, maxColors = 18) {
         continue;
       }
 
-      // 12-step exact RGB quantization
-      const qr = Math.round(r / 12) * 12;
-      const qg = Math.round(g / 12) * 12;
-      const qb = Math.round(b / 12) * 12;
+      const qr = Math.round(r / 16) * 16;
+      const qg = Math.round(g / 16) * 16;
+      const qb = Math.round(b / 16) * 16;
       const key = `${qr},${qg},${qb}`;
 
       let entry = buckets.get(key);
@@ -77,7 +81,7 @@ export function scanSpritesheetPalette(sourceImage, maxColors = 18) {
   }
 
   const candidates = Array.from(buckets.values())
-    .filter((e) => e.count >= 4)
+    .filter((e) => e.count >= 6)
     .map((e) => ({
       rgb: [
         Math.round(e.rSum / e.count),
@@ -88,33 +92,28 @@ export function scanSpritesheetPalette(sourceImage, maxColors = 18) {
     }))
     .sort((a, b) => b.count - a.count);
 
-  // Keep distinct flat colors separated by at least 26 RGB units
+  // Merge shades within 42 RGB units (unifies hat red & jacket red, keeps cyan & blue separate)
   const picked = [];
   for (const cand of candidates) {
     if (picked.length >= maxColors) break;
-    const tooClose = picked.some((p) => rgbDist(p.rgb, cand.rgb) < 26);
+    const tooClose = picked.some((p) => rgbDist(p.rgb, cand.rgb) < 42);
     if (!tooClose) {
       picked.push(cand);
     }
   }
 
-  // Sort from brightest/most colorful to darkest so outlines sit at the end
-  picked.sort((a, b) => {
-    const lumA = a.rgb[0] * 0.299 + a.rgb[1] * 0.587 + a.rgb[2] * 0.114;
-    const lumB = b.rgb[0] * 0.299 + b.rgb[1] * 0.587 + b.rgb[2] * 0.114;
-    return lumB - lumA;
-  });
-
+  // Sort from brightest to darkest so outlines stay at the end
+  picked.sort((a, b) => luma(b.rgb) - luma(a.rgb));
   return picked.map((p) => p.rgb);
 }
 
 let cachedLutKey = '';
-let cachedLut16 = null;
+let cachedLut32 = null;
 
 /**
- * Builds a 16x16x16 3D RGB LUT (~0.03ms) using strict RGB Euclidean matching.
- * Only pixels within `MAX_MATCH_DIST = 32` of a modified swatch change color;
- * every other shade on the character stays 100% untouched.
+ * Builds a 32x32x32 3D RGB LUT (~0.5ms) using nearest-palette Voronoi mapping
+ * + luminance-ratio shading so anti-aliased edges fade smoothly into black outlines
+ * with ZERO Scratch-style color halos!
  */
 export function getOrBuildColorLut16(sourcePalette, targetPalette) {
   const len = Math.min(sourcePalette?.length || 0, targetPalette?.length || 0);
@@ -133,21 +132,22 @@ export function getOrBuildColorLut16(sourcePalette, targetPalette) {
   if (changedIndices.length === 0) return null;
 
   const key = JSON.stringify([sourcePalette.slice(0, len), targetPalette.slice(0, len)]);
-  if (key === cachedLutKey && cachedLut16) return cachedLut16;
+  if (key === cachedLutKey && cachedLut32) return cachedLut32;
 
-  const lut = new Uint8Array(16 * 16 * 16 * 3);
+  const lut = new Uint8Array(32 * 32 * 32 * 3);
   const changedSet = new Set(changedIndices);
-  const MAX_MATCH_DIST = 32;
+  const srcLumas = sourcePalette.slice(0, len).map((c) => Math.max(12, luma(c)));
 
-  for (let r4 = 0; r4 < 16; r4++) {
-    const r = (r4 << 4) | r4;
-    for (let g4 = 0; g4 < 16; g4++) {
-      const g = (g4 << 4) | g4;
-      for (let b4 = 0; b4 < 16; b4++) {
-        const b = (b4 << 4) | b4;
-        const idx = ((r4 << 8) | (g4 << 4) | b4) * 3;
+  for (let r5 = 0; r5 < 32; r5++) {
+    const r = (r5 << 3) | (r5 >> 2);
+    for (let g5 = 0; g5 < 32; g5++) {
+      const g = (g5 << 3) | (g5 >> 2);
+      for (let b5 = 0; b5 < 32; b5++) {
+        const b = (b5 << 3) | (b5 >> 2);
+        const idx = ((r5 << 10) | (g5 << 5) | b5) * 3;
         const px = [r, g, b];
 
+        // Nearest palette swatch across the full palette (including dark outlines)
         let bestIdx = 0;
         let bestDist = Infinity;
         for (let p = 0; p < len; p++) {
@@ -158,32 +158,29 @@ export function getOrBuildColorLut16(sourcePalette, targetPalette) {
           }
         }
 
-        // Strict RGB radius: never bleed into other shades or parts!
-        if (!changedSet.has(bestIdx) || bestDist > MAX_MATCH_DIST) {
+        if (!changedSet.has(bestIdx)) {
           lut[idx] = r;
           lut[idx + 1] = g;
           lut[idx + 2] = b;
           continue;
         }
 
-        const src = sourcePalette[bestIdx];
         const dst = targetPalette[bestIdx];
+        const pxLum = luma(px);
+        const srcLum = srcLumas[bestIdx];
 
-        // Preserve subtle anti-aliasing / micro-shading delta around the flat fill
-        const blend = 1 - (bestDist / MAX_MATCH_DIST) * 0.25;
-        const nr = r + (dst[0] - src[0]) * blend;
-        const ng = g + (dst[1] - src[1]) * blend;
-        const nb = b + (dst[2] - src[2]) * blend;
+        // Preserve anti-aliasing & shading falloff into outlines (eliminates red fringes!)
+        const shadeRatio = clamp(pxLum / srcLum, 0.12, 1.35);
 
-        lut[idx] = clamp(Math.round(nr), 0, 255);
-        lut[idx + 1] = clamp(Math.round(ng), 0, 255);
-        lut[idx + 2] = clamp(Math.round(nb), 0, 255);
+        lut[idx] = clamp(Math.round(dst[0] * shadeRatio), 0, 255);
+        lut[idx + 1] = clamp(Math.round(dst[1] * shadeRatio), 0, 255);
+        lut[idx + 2] = clamp(Math.round(dst[2] * shadeRatio), 0, 255);
       }
     }
   }
 
   cachedLutKey = key;
-  cachedLut16 = lut;
+  cachedLut32 = lut;
   return lut;
 }
 
@@ -198,7 +195,7 @@ export function recolorImageDataWithLut(srcImageData, dstImageData, lut) {
     const a = src[i + 3];
     dst[i + 3] = a;
     if (a === 0) continue;
-    const lutIdx = (((src[i] >> 4) << 8) | ((src[i + 1] >> 4) << 4) | (src[i + 2] >> 4)) * 3;
+    const lutIdx = (((src[i] >> 3) << 10) | ((src[i + 1] >> 3) << 5) | (src[i + 2] >> 3)) * 3;
     dst[i] = lut[lutIdx];
     dst[i + 1] = lut[lutIdx + 1];
     dst[i + 2] = lut[lutIdx + 2];
@@ -227,7 +224,7 @@ export async function recolorCharacterSheetAsync(sourceImage, sourcePalette, tar
 
   for (let i = 0; i < data.length; i += 4) {
     if (data[i + 3] === 0) continue;
-    const lutIdx = (((data[i] >> 4) << 8) | ((data[i + 1] >> 4) << 4) | (data[i + 2] >> 4)) * 3;
+    const lutIdx = (((data[i] >> 3) << 10) | ((data[i + 1] >> 3) << 5) | (data[i + 2] >> 3)) * 3;
     data[i] = lut[lutIdx];
     data[i + 1] = lut[lutIdx + 1];
     data[i + 2] = lut[lutIdx + 2];

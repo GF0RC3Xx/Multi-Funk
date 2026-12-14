@@ -4004,7 +4004,7 @@ export async function init() {
     }
 
     const existing = prefs.costumePalettes?.[targetKey];
-    if (existing && existing.v === 5 && Array.isArray(existing.src) && existing.src.length === scanned.length && Array.isArray(existing.dst)) {
+    if (existing && existing.v === 6 && Array.isArray(existing.src) && existing.src.length === scanned.length && Array.isArray(existing.dst)) {
       costumeSrcPalette = existing.src.map((c) => [...c]);
       costumeDstPalette = existing.dst.map((c) => [...c]);
     } else {
@@ -4038,7 +4038,7 @@ export async function init() {
       prefs.costumePalettes = {};
     }
     prefs.costumePalettes[costumeEditSkinKey] = {
-      v: 5,
+      v: 6,
       src: costumeSrcPalette.map((c) => [...c]),
       dst: costumeDstPalette.map((c) => [...c]),
     };
