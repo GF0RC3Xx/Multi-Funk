@@ -1,3 +1,4 @@
+import { scanSpritesheetPalette, recolorCharacterSheetAsync, getOrBuildColorLut16, recolorImageDataWithLut } from './costume-editor.js';
 import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
@@ -21,6 +22,8 @@ import {
   resetActiveChartEvents,
 } from './game-state.js';
 import {
+  DEVICE_PROFILE,
+  clearAudioBufferCache,
   drawSparrowFrame,
   getAtlasAnimFrames,
   getAtlasAnimFramesMulti,
@@ -57,9 +60,15 @@ import {
 
 export async function init() {
   const prefs = loadPrefs();
+  const isMobileDevice = DEVICE_PROFILE.isMobile;
   const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 
   const [
+    ,
+    ,
+    ,
+    ,
+    ,
     ,
     ,
     stageData,
@@ -116,6 +125,7 @@ export async function init() {
     fpCapsulePicoAtlas,
     fpStarsImg,
     fpLetterAtlas,
+    fpRankBadgesAtlas,
     fpDjAnimJson,
     fpDjSpriteJson,
     fpDjSpriteImg,
@@ -123,6 +133,7 @@ export async function init() {
     diffNormalImg,
     diffHardImg,
     diffHellImg,
+    diffHellAtlas,
     storyDiffEasyImg,
     storyDiffNormalImg,
     storyDiffHardImg,
@@ -134,14 +145,20 @@ export async function init() {
     diffFlameAtlas,
     albumVol1Img,
     albumVol2Img,
+    checkboxAtlas,
     ...numImgs
   ] = await Promise.all([
     loadCustomFont('VCR OSD Mono', PATHS.fontVcr),
+    loadCustomFont('VCR OSD Mono Bold', PATHS.fontVcrBold),
     loadCustomFont('5by7', PATHS.font5by7),
+    loadCustomFont('5by7 Bold', PATHS.font5by7Bold),
+    loadCustomFont("You're Gone", PATHS.fontYoureGone),
+    loadCustomFont('DS-Digital', PATHS.fontDsDigital),
+    loadCustomFont('Quantico', PATHS.fontQuantico),
     loadJSON(PATHS.stageJson),
     loadJSON(CHARACTER_REGISTRY.boyfriend.json),
     loadSparrowAtlas(CHARACTER_REGISTRY.boyfriend.xml, CHARACTER_REGISTRY.boyfriend.img),
-    loadSparrowAtlas(PATHS.noteXml, PATHS.noteImg),
+    loadSparrowAtlas(PATHS.noteXml, PATHS.noteImg, null, null, { skipDownscale: true }),
     loadImage(PATHS.stageBack),
     loadImage(PATHS.stageFront),
     loadImage(PATHS.stageCurtains),
@@ -156,7 +173,7 @@ export async function init() {
     loadOptionalImage(PATHS.uiGo),
     loadOptionalSparrowAtlas(PATHS.logoXml, PATHS.logoImg),
     loadOptionalSparrowAtlas(PATHS.gfTitleXml, PATHS.gfTitleImg),
-    loadOptionalSparrowAtlas(PATHS.titleEnterXml, PATHS.titleEnterImg),
+    Promise.resolve(null),
     loadOptionalSparrowAtlas('./assets/mainmenu/storymode.xml', './assets/mainmenu/storymode.png')
       .then((a) => a || loadOptionalSparrowAtlas('./assets/mainmenu/menu_story_mode.xml', './assets/mainmenu/menu_story_mode.png')),
     loadOptionalSparrowAtlas('./assets/mainmenu/freeplay.xml', './assets/mainmenu/freeplay.png')
@@ -168,8 +185,8 @@ export async function init() {
     loadOptionalImage(PATHS.menuBg),
     loadOptionalImage(PATHS.menuBgMagenta),
     loadOptionalImage(PATHS.menuDesat),
-    loadOptionalSparrowAtlas(PATHS.storyUiXml, PATHS.storyUiImg),
-    loadOptionalSparrowAtlas(PATHS.storyCharsXml, PATHS.storyCharsImg),
+    Promise.resolve(null),
+    Promise.resolve(null),
     loadOptionalImage('./assets/storymenu/week1.png'),
     loadOptionalImage('./assets/storymenu/week2.png'),
     loadOptionalImage('./assets/storymenu/week3.png'),
@@ -196,13 +213,15 @@ export async function init() {
     loadOptionalSparrowAtlas(PATHS.fpCapsulePicoXml, PATHS.fpCapsulePicoImg),
     loadOptionalImage(PATHS.fpStarsImg),
     loadOptionalSparrowAtlas(PATHS.fpLetterXml, PATHS.fpLetterImg),
+    loadOptionalSparrowAtlas('./assets/freeplay/rankbadges.xml', './assets/freeplay/rankbadges.png'),
     loadOptionalJSON(PATHS.fpDjAnimJson),
     loadOptionalJSON(PATHS.fpDjSpriteJson),
     loadOptionalImage(PATHS.fpDjSpriteImg),
     loadOptionalImage(PATHS.diffEasy),
     loadOptionalImage(PATHS.diffNormal),
     loadOptionalImage(PATHS.diffHard),
-    loadOptionalImage('./assets/freeplay/difficulties/freeplayhell.png'),
+    loadOptionalImage(PATHS.diffHellImg),
+    loadOptionalSparrowAtlas(PATHS.diffHellXml, PATHS.diffHellImg),
     loadOptionalImage('./assets/menudifficulties/easy.png'),
     loadOptionalImage('./assets/menudifficulties/normal.png'),
     loadOptionalImage('./assets/menudifficulties/hard.png'),
@@ -214,9 +233,11 @@ export async function init() {
     loadOptionalSparrowAtlas(PATHS.diffFlameXml, PATHS.diffFlameImg),
     loadOptionalImage(PATHS.albumVol1),
     loadOptionalImage(PATHS.albumVol2),
+    loadOptionalSparrowAtlas('./assets/options/checkboxanim.xml', './assets/options/checkboxanim.png'),
     ...Array.from({ length: 10 }, (_, d) => loadOptionalImage(`./assets/ui/num${d}.png`)),
   ]);
 
+  const loadGoAudio = (url) => (isMobileDevice ? Promise.resolve(null) : loadAudioBuffer(audioCtx, url));
   const [
     menuMusicBuffer,
     intro3Buf,
@@ -241,18 +262,18 @@ export async function init() {
     loadAudioBuffer(audioCtx, PATHS.sfxIntro2),
     loadAudioBuffer(audioCtx, PATHS.sfxIntro1),
     loadAudioBuffer(audioCtx, PATHS.sfxIntroGo),
-    loadAudioBuffer(audioCtx, PATHS.sfxLoss),
-    loadAudioBuffer(audioCtx, PATHS.sfxLossPico),
-    loadAudioBuffer(audioCtx, PATHS.sfxLossPixel),
-    loadAudioBuffer(audioCtx, PATHS.sfxLossPixelPico),
-    loadAudioBuffer(audioCtx, PATHS.musicGameOver),
-    loadAudioBuffer(audioCtx, PATHS.musicGameOverPico),
-    loadAudioBuffer(audioCtx, PATHS.musicGameOverPixel),
-    loadAudioBuffer(audioCtx, PATHS.musicGameOverPixelPico),
-    loadAudioBuffer(audioCtx, PATHS.musicGameOverEnd),
-    loadAudioBuffer(audioCtx, PATHS.musicGameOverEndPico),
-    loadAudioBuffer(audioCtx, PATHS.musicGameOverEndPixel),
-    loadAudioBuffer(audioCtx, PATHS.musicGameOverEndPixelPico),
+    loadGoAudio(PATHS.sfxLoss),
+    loadGoAudio(PATHS.sfxLossPico),
+    loadGoAudio(PATHS.sfxLossPixel),
+    loadGoAudio(PATHS.sfxLossPixelPico),
+    loadGoAudio(PATHS.musicGameOver),
+    loadGoAudio(PATHS.musicGameOverPico),
+    loadGoAudio(PATHS.musicGameOverPixel),
+    loadGoAudio(PATHS.musicGameOverPixelPico),
+    loadGoAudio(PATHS.musicGameOverEnd),
+    loadGoAudio(PATHS.musicGameOverEndPico),
+    loadGoAudio(PATHS.musicGameOverEndPixel),
+    loadGoAudio(PATHS.musicGameOverEndPixelPico),
   ]);
 
   const gameOverAudio = {
@@ -381,10 +402,80 @@ export async function init() {
   );
 
   const loadedCharCache = new Map();
-  loadedCharCache.set('boyfriend', { json: bfData, atlas: bfAtlas, pixel: false, cfg: CHARACTER_REGISTRY.boyfriend });
+  const originalCharImages = new Map();
+
+  function captureOriginalCharImage(charKey, entry) {
+    if (!entry || originalCharImages.has(charKey)) return;
+    originalCharImages.set(charKey, {
+      atlasImg: entry.atlas?.image || null,
+      animImg: entry.animationRenderer?.spriteImg || null,
+    });
+  }
+
+  let costumeBakeToken = 0;
+
+  async function applyCostumePaletteToEntry(charKey, entry) {
+    if (!entry) return;
+    captureOriginalCharImage(charKey, entry);
+    const orig = originalCharImages.get(charKey);
+    if (!orig) return;
+    const savedPal = prefs.costumePalettes?.[charKey];
+    const hasChanges = Boolean(
+      savedPal &&
+      Array.isArray(savedPal.src) &&
+      Array.isArray(savedPal.dst) &&
+      savedPal.src.length > 0 &&
+      savedPal.src.some((c, idx) =>
+        savedPal.dst[idx] &&
+        (c[0] !== savedPal.dst[idx][0] || c[1] !== savedPal.dst[idx][1] || c[2] !== savedPal.dst[idx][2])
+      )
+    );
+
+    if (hasChanges) {
+      const token = ++costumeBakeToken;
+      if (orig.atlasImg && entry.atlas) {
+        const baked = await recolorCharacterSheetAsync(orig.atlasImg, savedPal.src, savedPal.dst);
+        if (token === costumeBakeToken) {
+
+          entry.atlas.image = baked;
+        }
+      }
+      if (orig.animImg && entry.animationRenderer) {
+        const bakedAnim = await recolorCharacterSheetAsync(orig.animImg, savedPal.src, savedPal.dst);
+        if (token === costumeBakeToken) {
+
+          entry.animationRenderer.spriteImg = bakedAnim;
+        }
+      }
+    } else {
+      if (orig.atlasImg && entry.atlas) {
+
+        entry.atlas.image = orig.atlasImg;
+      }
+      if (orig.animImg && entry.animationRenderer) {
+
+        entry.animationRenderer.spriteImg = orig.animImg;
+      }
+    }
+  }
+
+  const initBfEntry = { json: bfData, atlas: bfAtlas, pixel: false, cfg: CHARACTER_REGISTRY.boyfriend };
+  loadedCharCache.set('boyfriend', initBfEntry);
+  captureOriginalCharImage('boyfriend', initBfEntry);
+  applyCostumePaletteToEntry('boyfriend', initBfEntry);
 
   async function ensureCharacterLoaded(charKey) {
-    if (loadedCharCache.has(charKey)) return loadedCharCache.get(charKey);
+    if (loadedCharCache.has(charKey)) {
+      const cached = loadedCharCache.get(charKey);
+      const img = cached?.atlas?.image;
+      const isDetached = img && typeof img.width === 'number' && img.width === 0;
+      if (!isDetached) {
+        await applyCostumePaletteToEntry(charKey, cached);
+        return cached;
+      }
+      loadedCharCache.delete(charKey);
+      originalCharImages.delete(charKey);
+    }
     const cfg = CHARACTER_REGISTRY[charKey];
     if (!cfg) return null;
     try {
@@ -421,6 +512,7 @@ export async function init() {
 
       const entry = { json, atlas, pixel: Boolean(cfg.pixel), cfg, animationRenderer };
       loadedCharCache.set(charKey, entry);
+      await applyCostumePaletteToEntry(charKey, entry);
       return entry;
     } catch (err) {
       if (cfg.fallback) {
@@ -437,26 +529,71 @@ export async function init() {
     }
   }
 
-  await Promise.all([ensureCharacterLoaded('gf'), ensureCharacterLoaded('dad'), ensureCharacterLoaded('pico')]);
+  if (!isMobileDevice) {
+    await Promise.all([ensureCharacterLoaded('gf'), ensureCharacterLoaded('dad'), ensureCharacterLoaded('pico')]);
+  }
 
   const loadedStages = new Map();
   let activeStageId = 'stage';
+  const getEffectiveStageScale = () => (prefs.potatoMode ? 0.22 : DEVICE_PROFILE.stageScale);
+
+  // --- Mobile-only CSS controls & Unfullscreen Auto-Pause ---
+  let pendingMobileRefullscreen = false;
+  function syncMobileCssButtons() {
+    const selectors = '.mobile-controls, .mobile-btn, .touch-controls, #mobile-controls, #fullscreen-btn, #pause-btn';
+    document.querySelectorAll(selectors).forEach((el) => {
+      el.style.display = isMobileDevice ? '' : 'none';
+    });
+  }
+  syncMobileCssButtons();
+
+  function handleMobileFullscreenChange() {
+    syncMobileCssButtons();
+    if (!isMobileDevice) return;
+    const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    if (!isFs && (gameState === 'playing' || gameState === 'countdown')) {
+      pendingMobileRefullscreen = true;
+      if (typeof pauseGame === 'function') {
+        pauseGame();
+      } else {
+        gameState = 'paused';
+      }
+      showStatusBanner('PAUSED - TAP TO RE-ENTER FULLSCREEN', '#FFD838', 3.0);
+    }
+  }
+  document.addEventListener('fullscreenchange', handleMobileFullscreenChange);
+  document.addEventListener('webkitfullscreenchange', handleMobileFullscreenChange);
+
+  window.addEventListener('pointerdown', () => {
+    if (isMobileDevice && pendingMobileRefullscreen) {
+      pendingMobileRefullscreen = false;
+      const el = document.documentElement;
+      const req = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (req) req.call(el).catch(() => {});
+    }
+  }, { passive: true });
+  let stageBakeScale = getEffectiveStageScale();
 
   function bakeStageComposite(layers, width = 2600, height = 1400) {
+    const scale = getEffectiveStageScale();
+    stageBakeScale = scale;
     const off = document.createElement('canvas');
-    off.width = width;
-    off.height = height;
+    off.width = Math.max(1, Math.round(width * scale));
+    off.height = Math.max(1, Math.round(height * scale));
     const octx = off.getContext('2d');
+    if (prefs.potatoMode) octx.imageSmoothingEnabled = false;
+    octx.scale(scale, scale);
     for (const l of layers) {
       if (!l || !l.img) continue;
       octx.save();
-      if (l.pixel) octx.imageSmoothingEnabled = false;
-      if (l.filter) octx.filter = l.filter;
+      if (l.pixel || prefs.potatoMode) octx.imageSmoothingEnabled = false;
+      if (l.filter && !isMobileDevice && !prefs.potatoMode) octx.filter = l.filter;
       const w = l.img.width * (l.sx || 1);
       const h = l.img.height * (l.sy || l.sx || 1);
       octx.drawImage(l.img, l.x + 600, l.y + 350, w, h);
       octx.restore();
     }
+    off._bakeScale = scale;
     return off;
   }
 
@@ -751,6 +888,7 @@ export async function init() {
 
   const djAnimateRenderer = new AnimateAtlasRenderer(fpDjAnimJson, fpDjSpriteJson, fpDjSpriteImg);
   const alphabetRenderer = new FNFAlphabetRenderer(alphabetAtlas);
+  noteAtlas.useTrimmedCache = true;
   const noteRenderer = new NoteRenderer(noteAtlas);
   const ratingImages = {
     'SICK!!': sickImg,
@@ -832,6 +970,14 @@ export async function init() {
     const boyfriendSkinKeys = ['boyfriend', 'bf26', 'bf-christmas', 'bf-car', 'bf-pixel', 'bfmii', 'boxing_bf', 'sky_classic', 'sky_redux', 'sky_manifest'];
 
   async function setStageCast(bfKey, gfKey, oppKey, hideSeparateOpponent = false, bfPartnerKey = null, oppPartnerKey = null) {
+    if (
+      prefs.costumeSkin &&
+      prefs.costumeSkin !== 'auto' &&
+      boyfriendSkinKeys.includes(prefs.costumeSkin) &&
+      boyfriendSkinKeys.includes(bfKey)
+    ) {
+      bfKey = prefs.costumeSkin;
+    }
     const isBlazinBrawl = Boolean(activeSongMeta?.blazin);
     const stageCharacters = loadedStages.get(activeStageId)?.characters || {};
     const stageBfPos = stageCharacters.bf?.position;
@@ -858,27 +1004,56 @@ export async function init() {
       (!hideSeparateOpponent && oppPartnerKey) ? ensureCharacterLoaded(oppPartnerKey) : Promise.resolve(null),
     ]);
 
-    const isVSliceStage = Boolean(stageCharacters.bf || stageCharacters.dad);
+    const isVSliceStage = activeStageId === 'phillyStreets' || activeStageId === 'phillyStreetsErect';
+    const nativeOppId = activeSongMeta?.opp || 'dad';
+    const nativeOppEntry = (!hideSeparateOpponent && nativeOppId && nativeOppId !== 'boyfriend')
+      ? await ensureCharacterLoaded(nativeOppId)
+      : null;
+
+    const getEntryMetrics = (entry, fallbackW = 350, fallbackH = 412) => {
+      const pos = Array.isArray(entry?.json?.position) ? entry.json.position : [0, 350];
+      const anims = Array.isArray(entry?.json?.animations) ? entry.json.animations : [];
+      const idle = anims.find((a) => a.anim === 'idle' || a.anim === 'danceLeft') || anims[0];
+      const frame = idle && entry?.atlas ? getAtlasAnimFrames(entry.atlas, idle.prefix || idle.name)?.[0] : null;
+      const scale = Number(entry?.json?.scale) || 1;
+      const w = Number(frame?.frameWidth || frame?.w || fallbackW) * scale;
+      const h = Number(frame?.frameHeight || frame?.h || fallbackH) * scale;
+      return { posX: Number(pos[0]) || 0, posY: Number(pos[1]) || 0, w, h };
+    };
+
+    const getCharVisualSize = (charObj, fallbackW = 350, fallbackH = 412) => {
+      const f = charObj?.currentAnim?.frames?.[0];
+      const scale = Number(charObj?.scale) || 1;
+      return {
+        w: Number(f?.frameWidth || f?.w || fallbackW) * scale,
+        h: Number(f?.frameHeight || f?.h || fallbackH) * scale,
+      };
+    };
+
     const alignCharacterToNativeFloor = (charObj, skinId, nativeId, baseStagePos, vSliceFloorY = null) => {
       if (!charObj || !skinId) return;
-      if (charObj.animationRenderer) return;
-      if (typeof vSliceFloorY === 'number') {
-        if (skinId === 'pico-playable' || skinId === 'darnell' || skinId === 'darnell-blazin' || skinId === 'nene') return;
-        const curH = (charObj.currentAnim?.frames?.[0]?.frameHeight || 412) * charObj.scale;
-        charObj.y = charObj.anchorBottomCenter ? vSliceFloorY : (vSliceFloorY - curH);
+      const isBottomCenter = Boolean(charObj.anchorBottomCenter || charObj.animationRenderer);
+
+      // V-Slice stages store exact bottom-center feet coordinates in stageCharacters.*.position
+      if (isVSliceStage && typeof vSliceFloorY === 'number') {
+        const { h: curH } = getCharVisualSize(charObj, 350, 412);
+        charObj.y = isBottomCenter ? vSliceFloorY : (vSliceFloorY - curH);
         return;
       }
-      if (skinId === nativeId && !charObj.anchorBottomCenter) return;
-      const nativeRef = nativeId === 'boyfriend' ? baseBfEntry : (CHARACTER_REGISTRY[nativeId] ? null : baseBfEntry);
-      const refEntry = nativeRef || baseBfEntry;
+
+      // Psych / Base stages: compute native character's feet Y & center X, then align active character to that floor
+      if (skinId === nativeId && !isBottomCenter) return;
+      const refEntry = (nativeId === 'boyfriend' ? baseBfEntry : nativeOppEntry) || baseBfEntry;
       if (!refEntry) return;
-      const refPos = Array.isArray(refEntry.json?.position) ? refEntry.json.position : [0, 350];
-      const refIdle = (refEntry.json?.animations || []).find((a) => a.anim === 'idle') || refEntry.json?.animations?.[0];
-      const refFrame = refIdle ? getAtlasAnimFrames(refEntry.atlas, refIdle.prefix || refIdle.name)?.[0] : null;
-      const refH = (refFrame?.frameHeight || 412) * (refEntry.json?.scale || 1);
-      const targetBottomY = baseStagePos[1] + (refPos[1] || 0) + refH;
-      const curH = (charObj.currentAnim?.frames?.[0]?.frameHeight || refH) * charObj.scale;
-      charObj.y = charObj.anchorBottomCenter ? targetBottomY : (targetBottomY - curH);
+
+      const ref = getEntryMetrics(refEntry, 350, 412);
+      const { h: curH } = getCharVisualSize(charObj, ref.w, ref.h);
+      const targetFloorY = (Number(baseStagePos?.[1]) || 100) + ref.posY + ref.h;
+
+      charObj.y = isBottomCenter ? targetFloorY : (targetFloorY - curH);
+      if (isBottomCenter) {
+        charObj.x = (Number(baseStagePos?.[0]) || 100) + ref.posX + ref.w / 2;
+      }
     };
     const alignBfSkinFloor = (charObj, skinId, baseStagePos) => alignCharacterToNativeFloor(
       charObj,
@@ -893,7 +1068,7 @@ export async function init() {
       const pPos = isBlazinBrawl
         ? [1585, 1260]
         : (Array.isArray(stageBfPos) ? stageBfPos : (cfg.stagePosOverride || bfStagePos));
-      const isPicoFallback = bfKey === 'pico-playable' && Boolean(pEntry.atlas?.usedFallback);
+      const isPicoFallback = bfKey === 'pico-playable' && !pEntry.animationRenderer && Boolean(pEntry.atlas?.usedFallback);
       const needsPicoMirror = (bfKey === 'pico-playable' && isPicoFallback) || bfKey === 'pico';
       const resolvedFlipX = cfg.forceFlipX !== undefined ? cfg.forceFlipX : (needsPicoMirror ? true : null);
       const resolvedSwapLR = bfKey === 'pico-playable'
@@ -974,7 +1149,7 @@ export async function init() {
       const p2Pos = [basePPos[0] + 155, basePPos[1] - 25];
       boyfriendPartner = new FNFCharacter(p2Entry.json, p2Entry.atlas, p2Pos, {
         isPlayer: true,
-        swapLeftRight: bfPartnerKey === 'pico' || bfPartnerKey === 'pico-playable',
+        swapLeftRight: bfPartnerKey === 'pico' || (bfPartnerKey === 'pico-playable' && !p2Entry.animationRenderer),
         pixelArt: p2Entry.pixel,
         useRawStagePos: !Array.isArray(stageBfPos) && Boolean(cfg2.stagePosOverride),
         forceFlipX: cfg2.forceFlipX !== undefined ? cfg2.forceFlipX : null,
@@ -1028,6 +1203,49 @@ export async function init() {
   let optionSelection = 0;
   let optionsReturnState = 'menu';
   let rebindingDir = -1;
+  let rebindingBotplayKey = false;
+  const optionCheckboxStates = new Map();
+
+  function drawOptionCheckbox(key, checked, cx, cy, dt) {
+    if (typeof checkboxAtlas === 'undefined' || !checkboxAtlas || !checkboxAtlas.frames || checkboxAtlas.frames.length === 0) {
+      alphabetRenderer.drawText(ctx, checked ? 'ON' : 'OFF', cx, cy - 22, {
+        scale: 0.56,
+        align: 'right',
+        fallbackColor: checked ? '#12FA05' : '#F9393F',
+      });
+      return;
+    }
+
+    let st = optionCheckboxStates.get(key);
+    if (!st) {
+      st = { checked, timer: 99 };
+      optionCheckboxStates.set(key, st);
+    } else if (st.checked !== checked) {
+      st.checked = checked;
+      st.timer = 0;
+    } else {
+      st.timer += dt;
+    }
+
+    const animFrames = checkboxAtlas.frames.filter((f) => f.name.startsWith('checkbox anim0'));
+    const revFrames = checkboxAtlas.frames.filter((f) => f.name.startsWith('checkbox anim reverse0'));
+    const finishFrame = checkboxAtlas.frames.find((f) => f.name.startsWith('checkbox finish')) || animFrames[animFrames.length - 1];
+    const idleFrame = checkboxAtlas.frames.find((f) => f.name === 'checkbox0000') || checkboxAtlas.frames[0];
+
+    let frame = checked ? finishFrame : idleFrame;
+    const fps = 24;
+    if (st.checked && animFrames.length > 0) {
+      const idx = Math.floor(st.timer * fps);
+      frame = idx < animFrames.length ? animFrames[idx] : finishFrame;
+    } else if (!st.checked && revFrames.length > 0) {
+      const idx = Math.floor(st.timer * fps);
+      frame = idx < revFrames.length ? revFrames[idx] : idleFrame;
+    }
+
+    if (frame) {
+      drawSparrowFrame(ctx, checkboxAtlas, frame, cx, cy, { scale: 0.52, center: true });
+    }
+  }
   let hoverBoxes = [];
   let statusBanner = { text: '', timer: 0, color: '#FFFFFF' };
 
@@ -1075,7 +1293,7 @@ export async function init() {
   }
 
   function getOnlineSongLabel(songId, diffName) {
-    return `${getOnlineSongTitle(songId)} — ${String(diffName || 'hard').toUpperCase()}`;
+    return `${getOnlineSongTitle(songId)} - ${String(diffName || 'hard').toUpperCase()}`;
   }
 
   function updateOnlineSongSelection() {
@@ -1246,6 +1464,7 @@ export async function init() {
 
     stopAllAudio();
     onlineSongPickMode = false;
+    disableBotplayForOnline();
     gameState = 'online';
     onlinePanel.hidden = false;
     if (onlineSession && onlineLobbyData) {
@@ -1271,12 +1490,12 @@ export async function init() {
     }
     const readyCount = players.filter((player) => player.ready === true).length;
     document.getElementById('online-player-count').textContent =
-      `${mode.toUpperCase()}  •  ${players.length}/${expectedTotal} players`;
+      `${mode.toUpperCase()} - ${players.length}/${expectedTotal} players`;
     onlineStartButton.disabled = players.length < expectedTotal || Boolean(lobby.startRequested);
     onlineStartButton.textContent = lobby.startRequested
-      ? 'Preparing songâ€¦'
+      ? 'Preparing song-'
       : players.length < expectedTotal
-        ? `Waiting (${players.length}/${expectedTotal})â€¦`
+        ? `Waiting (${players.length}/${expectedTotal})-`
         : 'Start song';
 
     if (fpReturnMode === 'online' && gameState === 'loading' && lobby.startRequested) {
@@ -1301,8 +1520,8 @@ export async function init() {
         bfmii: 'BF (Mii)',
         boxing_bf: 'BF (Boxing)',
       };
-      const readyText = player.ready ? ' — Ready' : '';
-      item.textContent = `${player.username} — ${skinLabels[player.skin] || 'BF'}${readyText}`;
+      const readyText = player.ready ? ' - Ready' : '';
+      item.textContent = `${player.username} - ${skinLabels[player.skin] || 'BF'}${readyText}`;
       onlinePlayerList.appendChild(item);
     }
   }
@@ -1326,7 +1545,8 @@ export async function init() {
               if (wasInOnlineMatch) {
                 stopAllAudio();
                 countdownState.active = false;
-                gameState = 'online';
+                disableBotplayForOnline();
+    gameState = 'online';
                 onlinePanel.hidden = false;
               }
               showOnlineBrowse();
@@ -1417,7 +1637,7 @@ export async function init() {
                   const message = 'Host could not schedule the song; waiting for both players to be ready.';
                   setOnlineStatus(message);
                   if (gameState === 'loading') {
-                    loadState.stepText = 'START NOT SCHEDULED — CHECK PLAYER READY STATUS';
+                    loadState.stepText = 'START NOT SCHEDULED - CHECK PLAYER READY STATUS';
                     showStatusBanner(message, '#F9393F', 8.0);
                   }
                 })
@@ -1425,7 +1645,7 @@ export async function init() {
                   console.error('Could not schedule the online start:', error);
                   setOnlineStatus(`Could not schedule the start: ${error.message}`);
                   if (gameState === 'loading') {
-                    loadState.stepText = 'START SYNC FAILED — CHECK CONSOLE';
+                    loadState.stepText = 'START SYNC FAILED - CHECK CONSOLE';
                     showStatusBanner('Online start sync failed. Check the console for details.', '#F9393F', 8.0);
                   }
                 })
@@ -1471,7 +1691,7 @@ export async function init() {
   async function startOnlineSong() {
     if (!onlineSession || !onlineSession.isHost) return;
     onlineStartButton.disabled = true;
-    setOnlineStatus('Waiting for both players to load the songâ€¦');
+    setOnlineStatus('Waiting for both players to load the song-');
     try {
       const { requestLobbyStart } = await getOnlineModule();
       await requestLobbyStart(onlineSession);
@@ -1481,9 +1701,36 @@ export async function init() {
     }
   }
 
+  let mfDevUnlocked = false;
+
+  async function forceDeleteLobby(lobbyId) {
+    if (!mfDevUnlocked) return;
+    setOnlineStatus(`Deleting lobby ${lobbyId}...`);
+    try {
+      const { adminDeleteLobby } = await getOnlineModule();
+      await adminDeleteLobby(lobbyId);
+      setOnlineStatus(`Lobby ${lobbyId} deleted.`);
+      await refreshOnlineLobbyList();
+    } catch (error) {
+      setOnlineStatus(`Failed to delete ${lobbyId}: ${error.message}`);
+    }
+  }
+
+  window.dev = function dev(passArg) {
+    const entered = passArg !== undefined ? String(passArg).trim() : window.prompt('Enter MF Engine Dev Password:');
+    if (entered === '955513') {
+      mfDevUnlocked = true;
+      console.log('%c[MF ENGINE] Dev Mode UNLOCKED. Lobby deletion enabled.', 'color: #4ADE80; font-weight: bold;');
+      if (typeof refreshOnlineLobbyList === 'function') refreshOnlineLobbyList();
+      return 'Dev Mode Unlocked';
+    }
+    console.warn('[MF ENGINE] Incorrect dev password.');
+    return 'Access Denied';
+  };
+
   async function refreshOnlineLobbyList() {
     onlineRefreshButton.disabled = true;
-    setOnlineStatus('Loading lobbiesâ€¦');
+    setOnlineStatus('Loading lobbies-');
     try {
       const { listLobbies } = await getOnlineModule();
       const lobbies = await listLobbies();
@@ -1497,16 +1744,33 @@ export async function init() {
           const item = document.createElement('li');
           const label = document.createElement('span');
           label.textContent =
-            `[${(lobby.mode || '1v1').toUpperCase()}] ${getOnlineSongLabel(lobby.songId, lobby.diffName)} — ${lobby.lobbyId} — ${lobby.playerCount}/${lobby.maxPlayers || 2}`;
+            `[${(lobby.mode || '1v1').toUpperCase()}] ${getOnlineSongLabel(lobby.songId, lobby.diffName)} - ${lobby.lobbyId} - ${lobby.playerCount}/${lobby.maxPlayers || 2}`;
+          const btnWrap = document.createElement('div');
+          btnWrap.style.display = 'flex';
+          btnWrap.style.gap = '8px';
+
           const joinButton = document.createElement('button');
           joinButton.type = 'button';
           joinButton.textContent = 'Join';
           joinButton.addEventListener('click', () => joinOnlineLobby(lobby.lobbyId));
-          item.append(label, joinButton);
+          btnWrap.appendChild(joinButton);
+
+          if (mfDevUnlocked) {
+            const delButton = document.createElement('button');
+            delButton.type = 'button';
+            delButton.textContent = 'Delete';
+            delButton.style.background = '#DC2626';
+            delButton.style.borderColor = '#FCA5A5';
+            delButton.style.color = '#FFFFFF';
+            delButton.addEventListener('click', () => forceDeleteLobby(lobby.lobbyId));
+            btnWrap.appendChild(delButton);
+          }
+
+          item.append(label, btnWrap);
           onlineLobbyList.appendChild(item);
         }
       }
-      setOnlineStatus('Lobby list is up to date.');
+      setOnlineStatus(mfDevUnlocked ? 'Lobby list updated [DEV MODE ACTIVE].' : 'Lobby list is up to date.');
     } catch (error) {
       setOnlineStatus(`Could not load lobbies: ${error.message}`);
     } finally {
@@ -1517,7 +1781,7 @@ export async function init() {
   async function createOnlineLobby() {
     onlineCreateButton.disabled = true;
     saveOnlineProfile();
-    setOnlineStatus('Creating lobbyâ€¦');
+    setOnlineStatus('Creating lobby-');
     try {
       if (audioCtx.state === 'suspended') await audioCtx.resume();
       const { createLobby } = await getOnlineModule();
@@ -1539,7 +1803,7 @@ export async function init() {
   async function joinOnlineLobby(lobbyCode = onlineLobbyCodeInput.value) {
     onlineJoinButton.disabled = true;
     saveOnlineProfile();
-    setOnlineStatus('Joining lobbyâ€¦');
+    setOnlineStatus('Joining lobby-');
     try {
       if (audioCtx.state === 'suspended') await audioCtx.resume();
       const { joinLobby } = await getOnlineModule();
@@ -1556,7 +1820,7 @@ export async function init() {
     if (!onlineSession) return;
     onlineLeaveButton.disabled = true;
     leavingOnlineLobby = true;
-    setOnlineStatus('Leaving lobbyâ€¦');
+    setOnlineStatus('Leaving lobby-');
     try {
       const { leaveLobby } = await getOnlineModule();
       await leaveLobby(onlineSession);
@@ -1652,6 +1916,7 @@ export async function init() {
   let fpDifficultyRating = 0;
   let fpReturnMode = 'menu';
   let fpPreviewToken = 0;
+  let fpPreviewDebounceTimer = null;
   const fpMetadataCache = new Map();
   let bgMusicSource = null;
 
@@ -1673,7 +1938,7 @@ export async function init() {
   }
 
   function songSupportsHell(item) {
-    return Boolean(item && (item.id === 'dadbattle' || item.isRandom));
+    return Boolean(item && ((item.id === 'dadbattle' || item.id === 'bopeebo' || item.id === 'fresh' || item.id === 'spookeez') || item.isRandom));
   }
 
   function getAllowedFreeplayDiffs(item, playableChar = fpPlayableChar) {
@@ -1753,10 +2018,147 @@ export async function init() {
   let ratingPopup = null;
   let cachedHudText = '';
   let cachedHudKey = '';
+  const hudTextCanvas = document.createElement('canvas');
+  hudTextCanvas.width = 960;
+  hudTextCanvas.height = 36;
+  const hudTextCtx = hudTextCanvas.getContext('2d');
 
   const heldDirs = [false, false, false, false];
   const heldCodes = new Set();
   const activeTouches = new Map();
+  let touchScrollState = {
+    pointerId: null,
+    startY: 0,
+    lastY: 0,
+    accumY: 0,
+    moved: false,
+  };
+  let suppressNextClick = false;
+
+  async function toggleFullscreenMode() {
+    try {
+      const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      if (!fsEl) {
+        const target = document.documentElement;
+        if (target.requestFullscreen) await target.requestFullscreen();
+        else if (target.webkitRequestFullscreen) target.webkitRequestFullscreen();
+        if (screen.orientation?.lock) {
+          screen.orientation.lock('landscape').catch(() => {});
+        }
+      } else {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      }
+    } catch (err) {
+      showStatusBanner('Fullscreen unavailable on this browser', '#FACC15', 2.0);
+    }
+  }
+
+  const mobileFsModal = document.getElementById('mobile-fs-modal');
+  const mobileFsYes = document.getElementById('mobile-fs-yes');
+  const mobileFsNo = document.getElementById('mobile-fs-no');
+  let fsPromptDismissed = false;
+
+  function syncMobileFullscreenPrompt() {
+    if (!mobileFsModal) return;
+    const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    if (!isMobileDevice || isFs || fsPromptDismissed) {
+      mobileFsModal.hidden = true;
+    } else {
+      mobileFsModal.hidden = false;
+    }
+  }
+
+  if (mobileFsYes) {
+    mobileFsYes.addEventListener('click', async () => {
+      fsPromptDismissed = true;
+      if (mobileFsModal) mobileFsModal.hidden = true;
+      await toggleFullscreenMode();
+    });
+  }
+  if (mobileFsNo) {
+    mobileFsNo.addEventListener('click', () => {
+      fsPromptDismissed = true;
+      if (mobileFsModal) mobileFsModal.hidden = true;
+    });
+  }
+  document.addEventListener('fullscreenchange', syncMobileFullscreenPrompt);
+  document.addEventListener('webkitfullscreenchange', syncMobileFullscreenPrompt);
+  syncMobileFullscreenPrompt();
+
+  function getFullscreenButtonRect() {
+    if (gameState === 'online' && !onlinePanel.hidden) return null;
+    if (gameState === 'playing' || gameState === 'countdown') {
+      return { x: CANVAS_WIDTH - 168, y: 14, w: 64, h: 52 };
+    }
+    if (gameState === 'story' || gameState === 'freeplay') {
+      return { x: CANVAS_WIDTH - 248, y: 10, w: 72, h: 42 };
+    }
+    return { x: CANVAS_WIDTH - 88, y: 14, w: 72, h: 44 };
+  }
+
+    function getDirectTouchLane(mx, my) {
+    const localStrums = getStrumsForSide(getLocalSide());
+    if (localStrums && Array.isArray(localStrums.receptors) && localStrums.receptors.length === 4) {
+      const halfW = 54;
+      const halfH = 58;
+      let bestLane = -1;
+      let bestDist = Infinity;
+      for (let i = 0; i < 4; i++) {
+        const rec = localStrums.receptors[i];
+        if (!rec) continue;
+        const dx = Math.abs(mx - rec.x);
+        const dy = Math.abs(my - rec.y);
+        if (dx <= halfW && dy <= halfH && dx < bestDist) {
+          bestDist = dx;
+          bestLane = i;
+        }
+      }
+      return bestLane;
+    }
+    return -1;
+  }
+
+  function releaseTouchLaneIfUnused(lane, ignorePointerId = null) {
+    for (const [pid, activeLane] of activeTouches.entries()) {
+      if (pid !== ignorePointerId && activeLane === lane) return;
+    }
+    heldDirs[lane] = false;
+    getStrumsForSide(getLocalSide()).setState(lane, 'static');
+  }
+
+  function drawFullscreenButton() {
+    const rect = getFullscreenButtonRect();
+    if (!rect) return;
+    const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    ctx.save();
+    drawRoundedRect(rect.x, rect.y, rect.w, rect.h, 10);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.fill();
+    ctx.strokeStyle = isFs ? '#4ADE80' : 'rgba(255, 255, 255, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    const cx = rect.x + rect.w / 2;
+    const cy = rect.y + rect.h / 2;
+    const b = 9;
+    ctx.strokeStyle = isFs ? '#4ADE80' : '#FFFFFF';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    if (!isFs) {
+      ctx.moveTo(cx - b - 4, cy - b + 2); ctx.lineTo(cx - b - 4, cy - b - 3); ctx.lineTo(cx - b + 1, cy - b - 3);
+      ctx.moveTo(cx + b - 1, cy - b - 3); ctx.lineTo(cx + b + 4, cy - b - 3); ctx.lineTo(cx + b + 4, cy - b + 2);
+      ctx.moveTo(cx - b - 4, cy + b - 2); ctx.lineTo(cx - b - 4, cy + b + 3); ctx.lineTo(cx - b + 1, cy + b + 3);
+      ctx.moveTo(cx + b - 1, cy + b + 3); ctx.lineTo(cx + b + 4, cy + b + 3); ctx.lineTo(cx + b + 4, cy + b - 2);
+    } else {
+      ctx.moveTo(cx - b + 1, cy - b - 3); ctx.lineTo(cx - b + 1, cy - b + 2); ctx.lineTo(cx - b - 4, cy - b + 2);
+      ctx.moveTo(cx + b - 1, cy - b - 3); ctx.lineTo(cx + b - 1, cy - b + 2); ctx.lineTo(cx + b + 4, cy - b + 2);
+      ctx.moveTo(cx - b + 1, cy + b + 3); ctx.lineTo(cx - b + 1, cy + b - 2); ctx.lineTo(cx - b - 4, cy + b - 2);
+      ctx.moveTo(cx + b - 1, cy + b + 3); ctx.lineTo(cx + b - 1, cy + b - 2); ctx.lineTo(cx + b + 4, cy + b - 2);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
   const dirToSingAnim = ['singLEFT', 'singDOWN', 'singUP', 'singRIGHT'];
   const dirToMissAnim = ['singLEFTmiss', 'singDOWNmiss', 'singUPmiss', 'singRIGHTmiss'];
 
@@ -1888,17 +2290,20 @@ export async function init() {
   async function getFreeplayDifficultyRating(item, diff) {
     const effectiveDiff = getEffectiveFreeplayDiff(item, diff);
     const wantsPico = fpPlayableChar === 'pico' && item.hasPico;
+    const wantsHell = effectiveDiff === 'hell';
     const wantsErect = effectiveDiff === 'erect' || effectiveDiff === 'nightmare';
-    const useBfMix = fpPlayableChar === 'bf' && item.bfMix && !wantsErect;
-    const cacheKey = `${item.id}_${useBfMix ? 'bf-mix' : (wantsPico ? 'pico' : (wantsErect ? 'erect' : 'bf'))}`;
+    const useBfMix = fpPlayableChar === 'bf' && item.bfMix && !wantsErect && !wantsHell;
+    const cacheKey = `${item.id}_${wantsHell ? 'hell' : (useBfMix ? 'bf-mix' : (wantsPico ? 'pico' : (wantsErect ? 'erect' : 'bf')))}`;
 
     if (!fpMetadataCache.has(cacheKey)) {
       const chartNames = [...new Set([item.chartName || item.id, item.id])];
-      const suffixes = useBfMix
-        ? ['metadata-bf', 'metadata']
-        : (wantsErect
-          ? ['metadata-erect', 'metadata']
-          : (wantsPico ? ['metadata-pico', 'pico-metadata', 'metadata'] : ['metadata']));
+      const suffixes = wantsHell
+        ? ['metadata-hell', 'metadata-erect', 'metadata']
+        : (useBfMix
+          ? ['metadata-bf', 'metadata']
+          : (wantsErect
+            ? ['metadata-erect', 'metadata']
+            : (wantsPico ? ['metadata-pico', 'pico-metadata', 'metadata'] : ['metadata'])));
       const candidates = suffixes.flatMap((suffix) =>
         chartNames.map((name) => `./charts/${item.id}/${name}-${suffix}.json`)
       );
@@ -1916,9 +2321,14 @@ export async function init() {
     return Number.isFinite(rating) ? Math.max(0, Math.round(rating)) : 0;
   }
 
-  async function updateFreeplayPreview() {
+  function updateFreeplayPreview() {
     const token = ++fpPreviewToken;
     fpDifficultyRating = 0;
+    if (fpPreviewDebounceTimer) {
+      clearTimeout(fpPreviewDebounceTimer);
+      fpPreviewDebounceTimer = null;
+    }
+
     const list = getFilteredFreeplayItems();
     const item = list[fpSelected] || list[0];
     if (!item || item.isRandom) {
@@ -1928,21 +2338,25 @@ export async function init() {
 
     const diff = getEffectiveFreeplayDiff(item, FREEPLAY_DIFFS[fpDiffIdx]);
     const wantsPico = fpPlayableChar === 'pico' && item.hasPico;
-    const wantsErect = diff === 'erect' || diff === 'nightmare';
+    const wantsErect = diff === 'erect' || diff === 'nightmare' || diff === 'hell';
     const useBfMix = fpPlayableChar === 'bf' && item.bfMix && !wantsErect;
 
     getFreeplayDifficultyRating(item, diff).then((rating) => {
       if (token === fpPreviewToken) fpDifficultyRating = rating;
     });
 
-    const stems = useBfMix
-      ? ['Inst-bf', 'Inst']
-      : (wantsErect
-        ? ['Inst-erect', 'Inst']
-        : (wantsPico ? ['Inst-pico', 'Inst-Pico', 'Inst'] : ['Inst']));
-    const buf = await loadSongStem(audioCtx, item.id, stems);
-    if (token !== fpPreviewToken || gameState !== 'freeplay') return;
-    if (buf) playLoopBuffer(buf, 12, 0.65);
+    fpPreviewDebounceTimer = setTimeout(async () => {
+      fpPreviewDebounceTimer = null;
+      if (token !== fpPreviewToken || gameState !== 'freeplay') return;
+      const stems = useBfMix
+        ? ['Inst-bf', 'Inst']
+        : (wantsErect
+          ? ['Inst-erect', 'Inst']
+          : (wantsPico ? ['Inst-pico', 'Inst-Pico', 'Inst'] : ['Inst']));
+      const buf = await loadSongStem(audioCtx, item.id, stems);
+      if (token !== fpPreviewToken || gameState !== 'freeplay') return;
+      if (buf) playLoopBuffer(buf, 12, 0.65);
+    }, 140);
   }
 
   async function pauseGameplay() {
@@ -1985,7 +2399,7 @@ export async function init() {
   async function loadSongPackage(songMeta, diffName, charVar = 'bf') {
     const id = songMeta.id;
     const wantsPico = charVar === 'pico' && songMeta.hasPico;
-    const isHellDiff = diffName === 'hell' && songMeta.id === 'dadbattle'; const isSpecialDiff = diffName === 'erect' || diffName === 'nightmare' || isHellDiff;
+    const isHellDiff = diffName === 'hell' && songSupportsHell(songMeta); const isSpecialDiff = diffName === 'erect' || diffName === 'nightmare' || isHellDiff;
     const wantsErect = isSpecialDiff && songSupportsErectForChar(songMeta, charVar);
     const useBfMix = charVar === 'bf' && songMeta.bfMix && !wantsErect;
     const effectiveDiff = isSpecialDiff && !wantsErect ? 'hard' : diffName;
@@ -2108,6 +2522,10 @@ export async function init() {
       loadSongStem(audioCtx, id, oppVoxStems),
     ]);
 
+    if (isHellDiff && rawChart?.notes && !Array.isArray(rawChart.notes) && !rawChart.notes.hell) {
+      rawChart.notes.hell = rawChart.notes.erect || rawChart.notes.hard || [];
+    }
+
     const chart = parseAnyChart(rawChart, metaJson, effectiveDiff, songMeta.title, wantsPico);
     chart.events = rawChart.events;
 
@@ -2165,7 +2583,7 @@ export async function init() {
       console.error('Could not synchronize the online song start:', error);
       setOnlineStatus(`Could not synchronize the song start: ${error.message}`);
       if (gameState === 'loading') {
-        loadState.stepText = 'START SYNC FAILED — CHECK CONSOLE';
+        loadState.stepText = 'START SYNC FAILED - CHECK CONSOLE';
         showStatusBanner('Online start sync failed. Check the console for details.', '#F9393F', 8.0);
       }
     }
@@ -2289,6 +2707,9 @@ export async function init() {
     strums.setState(note.dir, 'confirm', Math.max(0.11, note.sustain));
     if (singer) singer.playAnim(dirToSingAnim[note.dir], true, false);
 
+    const remoteSign = senderSide === 'opponent' ? -1 : 1;
+    health = Math.max(0.04, Math.min(1.96, health + 0.035 * remoteSign));
+
     // Only mark the note as consumed if it belongs to the opposing team
     if (senderSide !== onlineSession.side && !note.hit) {
       note.hit = true;
@@ -2347,11 +2768,22 @@ export async function init() {
 
     const songMeta = SONG_CATALOG.find((s) => s.id === songId) || SONG_CATALOG[0];
     const isBlazin = Boolean(songMeta.blazin);
-    const effectiveDiffName = getEffectiveFreeplayDiff(songMeta, (diffName === 'hell' && songMeta.id !== 'dadbattle') ? 'hard' : diffName, charVariation);
+    const effectiveDiffName = getEffectiveFreeplayDiff(songMeta, diffName, charVariation);
     const token = ++loadState.token;
 
+    fpPreviewToken++;
+    if (fpPreviewDebounceTimer) {
+      clearTimeout(fpPreviewDebounceTimer);
+      fpPreviewDebounceTimer = null;
+    }
+    activeChart = null;
+    activeStateAudioPkg = null;
     if (audioCtx.state === 'suspended') await audioCtx.resume();
     stopAllAudio();
+    if (isMobileDevice) {
+      clearAudioBufferCache([PATHS.menuMusic, PATHS.sfxIntro3, PATHS.sfxIntro2, PATHS.sfxIntro1, PATHS.sfxIntroGo]);
+    }
+    await new Promise((r) => setTimeout(r, 0));
 
     fpReturnMode = returnMode;
     activeSongMeta = songMeta;
@@ -2396,13 +2828,33 @@ export async function init() {
             ? 'pico-playable'
             : (songMeta.bf || 'boyfriend')));
 
+      // Free previous stage & non-essential characters BEFORE loading new assets to prevent mobile peak-RAM OOM crashes
+      if (isMobileDevice) {
+        opponentChar = null;
+        opponentPartner = null;
+        boyfriendPartner = null;
+        for (const [k, stgBundle] of Array.from(loadedStages.entries())) {
+          if (k !== activeStageId) {
+            if (stgBundle?.composite) {
+              stgBundle.composite.width = 0;
+              stgBundle.composite.height = 0;
+            }
+            loadedStages.delete(k);
+          }
+        }
+        const preKeep = new Set([targetBf, targetGf, targetOpp].filter(Boolean));
+        for (const k of Array.from(loadedCharCache.keys())) {
+          if (!preKeep.has(k)) loadedCharCache.delete(k);
+        }
+      }
+
       await loadStageBundle(activeStageId);
       if (token !== loadState.token) return;
       camera.setVerticalBounds(loadedStages.get(activeStageId)?.cameraBounds || null);
       loadState.progress = 0.35;
       loadState.stepText = 'LOADING CHARACTERS...';
 
-      await setStageCast(targetBf, targetGf, targetOpp, hideOpp, onlineSkins?.playerPartner || null, onlineSkins?.opponentPartner || null);
+      await setStageCast(targetBf, DEVICE_PROFILE.skipGf ? null : targetGf, targetOpp, hideOpp, onlineSkins?.playerPartner || null, onlineSkins?.opponentPartner || null);
       if (token !== loadState.token) return;
       loadState.progress = 0.62;
       loadState.stepText = 'LOADING CHART & AUDIO...';
@@ -2477,6 +2929,57 @@ export async function init() {
       if (opponentChar) opponentChar.dance(true);
       if (girlfriend) girlfriend.dance(true);
 
+      // Evict unused cached stages & extra characters and explicitly release GPU ImageBitmaps
+      if (typeof loadedStages !== 'undefined') {
+        for (const [k, stgBundle] of Array.from(loadedStages.entries())) {
+          if (k !== activeStageId) {
+            if (stgBundle?.composite) {
+              stgBundle.composite.width = 0;
+              stgBundle.composite.height = 0;
+            }
+            if (Array.isArray(stgBundle?.stageRenderer?.props)) {
+              for (const prop of stgBundle.stageRenderer.props) {
+                const bmp = prop?.atlas?.image || prop?.image;
+                if (typeof ImageBitmap !== 'undefined' && bmp instanceof ImageBitmap) {
+                  try { bmp.close(); } catch {}
+                }
+              }
+            }
+            loadedStages.delete(k);
+          }
+        }
+      }
+      if (typeof loadedCharCache !== 'undefined') {
+        const equippedSkin = prefs.costumeSkin && prefs.costumeSkin !== 'auto' ? prefs.costumeSkin : null;
+        const keepChars = isMobileDevice
+          ? new Set([targetBf, targetGf, targetOpp, activePlayerId, equippedSkin].filter(Boolean))
+          : new Set(['boyfriend', 'gf', 'dad', 'pico', targetBf, targetGf, targetOpp, activePlayerId, equippedSkin].filter(Boolean));
+        const activeBitmaps = new Set();
+        for (const keepKey of keepChars) {
+          const kept = loadedCharCache.get(keepKey);
+          if (kept?.atlas?.image) activeBitmaps.add(kept.atlas.image);
+          if (kept?.animationRenderer?.spriteImg) activeBitmaps.add(kept.animationRenderer.spriteImg);
+        }
+        for (const [k, entry] of Array.from(loadedCharCache.entries())) {
+          if (!keepChars.has(k)) {
+            const imgs = [entry?.atlas?.image, entry?.animationRenderer?.spriteImg];
+            const preservedOrigBmps = new Set();
+            for (const origRec of originalCharImages.values()) {
+              if (origRec?.atlasImg) preservedOrigBmps.add(origRec.atlasImg);
+              if (origRec?.animImg) preservedOrigBmps.add(origRec.animImg);
+            }
+            for (const bmp of imgs) {
+              if (bmp && !activeBitmaps.has(bmp) && !preservedOrigBmps.has(bmp) && typeof ImageBitmap !== 'undefined' && bmp instanceof ImageBitmap) {
+                try { bmp.close(); } catch {}
+              }
+            }
+            loadedCharCache.delete(k);
+          }
+        }
+      }
+
+      await new Promise((r) => setTimeout(r, 0));
+
       await prewarmImages([
         boyfriend.atlas.image,
         opponentChar?.atlas?.image,
@@ -2491,9 +2994,15 @@ export async function init() {
         goImg,
         ...numImgs,
       ]);
-      boyfriend.prebakeFrames();
-      if (opponentChar) opponentChar.prebakeFrames();
-      if (girlfriend) girlfriend.prebakeFrames();
+
+      if (!isMobileDevice) {
+        if (boyfriend?.atlas) boyfriend.atlas.useTrimmedCache = true;
+        if (opponentChar?.atlas) opponentChar.atlas.useTrimmedCache = true;
+        if (girlfriend?.atlas) girlfriend.atlas.useTrimmedCache = true;
+        boyfriend.prebakeFrames();
+        if (opponentChar) opponentChar.prebakeFrames();
+        if (girlfriend) girlfriend.prebakeFrames();
+      }
 
       const lastNoteEnd = activeChart.notes.length > 0
         ? activeChart.notes[activeChart.notes.length - 1].time + 3
@@ -2510,7 +3019,7 @@ export async function init() {
         await markLobbyPlayerReady(onlineSession);
         maybeLaunchPreparedOnlineMatch();
       } else {
-        loadState.stepText = 'READY — LOCK IN!';
+        loadState.stepText = 'READY - LOCK IN!';
         loadState.lockInReady = true;
         loadState.lockInTimer = 1.0;
         loadState.pendingStartFn = () => beginSongCountdown(pkg);
@@ -2521,7 +3030,8 @@ export async function init() {
       if (fpReturnMode === 'online') {
         onlinePanel.hidden = false;
         setOnlineStatus(`Could not prepare the online song: ${err.message}`);
-        gameState = 'online';
+        disableBotplayForOnline();
+    gameState = 'online';
       } else if (fpReturnMode === 'freeplay') enterFreeplayState();
       else if (fpReturnMode === 'story') enterStoryMenu();
       else enterMainMenu();
@@ -2530,8 +3040,11 @@ export async function init() {
 
   function returnFromGameplay(disconnectOnline = false, customOnlineMsg = '') {
     stopAllAudio();
+    activeChart = null;
+    activeStateAudioPkg = null;
     storyPlaylist = [];
     rebindingDir = -1;
+    rebindingBotplayKey = false;
     countdownState.active = false;
     activeStageId = 'stage';
     camera.setVerticalBounds(null);
@@ -2546,10 +3059,18 @@ export async function init() {
       onlineBrowse.hidden = !onlineSession;
       onlineActiveLobby.hidden = !onlineSession;
       setOnlineStatus(customOnlineMsg || 'Match ended. The lobby is still open.');
-      gameState = 'online';
+      disableBotplayForOnline();
+    gameState = 'online';
     } else if (fpReturnMode === 'freeplay') enterFreeplayState();
     else if (fpReturnMode === 'story') enterStoryMenu();
     else enterMainMenu();
+  }
+
+  function disableBotplayForOnline() {
+    if (prefs.botplay) {
+      prefs.botplay = false;
+      savePrefs(prefs);
+    }
   }
 
   function getDirFromCode(code) {
@@ -2606,20 +3127,23 @@ export async function init() {
       if (combo > maxCombo) maxCombo = combo;
       totalNotesJudged++;
 
+      const sideSign = localSide === 'opponent' ? -1 : 1;
+      const clampOnlineHealth = (v) => (onlineMatch ? Math.max(0.04, Math.min(1.96, v)) : Math.max(0, Math.min(2, v)));
+
       if (bestAbsDiff <= 0.045) {
         score += 350;
         accuracySum += 1.0;
-        health = Math.min(2, health + 0.045);
+        health = clampOnlineHealth(health + 0.045 * sideSign);
         ratingPopup = { text: 'SICK!!', timer: 0.65 };
       } else if (bestAbsDiff <= 0.095) {
         score += 200;
         accuracySum += 0.8;
-        health = Math.min(2, health + 0.025);
+        health = clampOnlineHealth(health + 0.025 * sideSign);
         ratingPopup = { text: 'GOOD!', timer: 0.65 };
       } else if (bestAbsDiff <= 0.135) {
         score += 100;
         accuracySum += 0.5;
-        health = Math.min(2, health + 0.01);
+        health = clampOnlineHealth(health + 0.01 * sideSign);
         ratingPopup = { text: 'BAD', timer: 0.65 };
       } else {
         score += 50;
@@ -2633,7 +3157,7 @@ export async function init() {
         combo = 0;
         totalNotesJudged++;
         score -= 10;
-        if (fpReturnMode !== 'online') health = Math.max(0, health - 0.07);
+        if (fpReturnMode !== 'online') health = Math.max(0, health - 0.07); else health = Math.max(0.04, Math.min(1.96, health - 0.045 * (localSide === 'opponent' ? -1 : 1)));
         if (localSinger) localSinger.playAnim(dirToMissAnim[dir], true, false);
         if (playerVoiceGain) {
           playerVoiceGain.gain.setValueAtTime(0, audioCtx.currentTime);
@@ -2675,6 +3199,30 @@ export async function init() {
       return;
     }
 
+    if (gameState === 'options' && rebindingBotplayKey) {
+      e.preventDefault();
+      if (e.code === 'Escape') {
+        rebindingBotplayKey = false;
+      } else if (/^(Digit[0-9]|Numpad[0-9]|F([1-9]|1[0-2]))$/.test(e.code)) {
+        prefs.botplayKey = e.code;
+        savePrefs(prefs);
+        rebindingBotplayKey = false;
+      }
+      return;
+    }
+
+    const isBotplayHotkey = e.code === prefs.botplayKey || (prefs.botplayKey === 'F5' && e.code === 'F9');
+    if (isBotplayHotkey && rebindingDir === -1 && document.activeElement?.tagName !== 'INPUT') {
+      e.preventDefault();
+      if (gameState === 'online' || fpReturnMode === 'online' || onlineSession) {
+        disableBotplayForOnline();
+      } else {
+        prefs.botplay = !prefs.botplay;
+        savePrefs(prefs);
+      }
+      return;
+    }
+
     if (gameState === 'options' && rebindingDir !== -1) {
       e.preventDefault();
       if (e.code !== 'Escape') {
@@ -2682,6 +3230,7 @@ export async function init() {
         savePrefs(prefs);
       }
       rebindingDir = -1;
+    rebindingBotplayKey = false;
       return;
     }
 
@@ -2770,16 +3319,23 @@ export async function init() {
       return;
     }
 
-    if (gameState === 'options') {
-      const totalOptions = 11;
+    if (gameState === 'note_colors') {
+      renderNoteColorsMenu();
+    } else if (gameState === 'options') {
+      e.preventDefault();
+      const totalOptions = 17;
       if (e.code === 'Escape') {
         exitOptionsMenu();
       } else if (e.code === 'ArrowUp' || e.code === 'KeyW') {
         optionSelection = (optionSelection - 1 + totalOptions) % totalOptions;
       } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
         optionSelection = (optionSelection + 1) % totalOptions;
-      } else if (e.code === 'Enter' || e.code === 'Space' || e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
-        activateOptionRow(optionSelection);
+      } else if (e.code === 'ArrowLeft') {
+        activateOptionRow(optionSelection, -1);
+      } else if (e.code === 'ArrowRight') {
+        activateOptionRow(optionSelection, 1);
+      } else if (e.code === 'Enter' || e.code === 'Space') {
+        activateOptionRow(optionSelection, 0);
       }
       return;
     }
@@ -2886,7 +3442,8 @@ export async function init() {
       optionsReturnState = 'menu';
       gameState = 'options';
     } else {
-      gameState = 'online';
+      disableBotplayForOnline();
+    gameState = 'online';
       onlinePanel.hidden = false;
       showOnlineBrowse();
       syncOnlineStagePreview(true);
@@ -2959,6 +3516,7 @@ export async function init() {
   }
 
   function launchFreeplaySelection() {
+    fpPreviewToken++;
     const list = getFilteredFreeplayItems();
     let item = list[fpSelected] || list[0];
     if (item.isRandom) {
@@ -2973,7 +3531,8 @@ export async function init() {
       onlineSongPickMode = false;
       updateOnlineSongSelection();
       onlinePanel.hidden = false;
-      gameState = 'online';
+      disableBotplayForOnline();
+    gameState = 'online';
       if (onlineSession && onlineLobbyData) {
         onlinePanel.classList.add('in-lobby');
         onlineBrowse.hidden = true;
@@ -2998,11 +3557,1863 @@ export async function init() {
       returnMode: 'freeplay',
     });
   }
+  let noteColorLane = 0;   // 0=Left, 1=Down, 2=Up, 3=Right
+  let noteColorProp = 0;   // 0=Hue, 1=Saturation, 2=Brightness
+  const NOTE_LANE_NAMES = ['LEFT', 'DOWN', 'UP', 'RIGHT'];
+  const NOTE_COLOR_NAMES = ['purple', 'blue', 'green', 'red'];
+  const NOTE_PROP_NAMES = ['HUE', 'SATURATION', 'BRIGHTNESS'];
 
-  async function activateOptionRow(idx) {
+  function adjustNoteColorValue(delta) {
+    if (!Array.isArray(prefs.noteColors)) {
+      prefs.noteColors = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    }
+    const cur = prefs.noteColors[noteColorLane] || [0, 0, 0];
+    if (noteColorProp === 0) {
+      cur[0] = Math.max(-180, Math.min(180, cur[0] + delta * 5));
+    } else if (noteColorProp === 1) {
+      cur[1] = Math.max(-100, Math.min(100, cur[1] + delta * 5));
+    } else {
+      cur[2] = Math.max(-100, Math.min(100, cur[2] + delta * 5));
+    }
+    prefs.noteColors[noteColorLane] = cur;
+    prefs.noteColorMode = 'simple';
+    scheduleNotePreviewSync(false);
+  }
+
+            function findNoteAtlasFrame(atlas, prefix) {
+    if (!atlas) return null;
+    if (typeof atlas.getFrame === 'function') {
+      return atlas.getFrame(prefix) || atlas.getFrame(prefix + '0000');
+    }
+    const frames = atlas.frames || atlas.subTextures || atlas;
+    if (!frames) return null;
+    if (frames instanceof Map) {
+      if (frames.has(prefix)) return frames.get(prefix);
+      for (const [k, v] of frames.entries()) {
+        if (k.startsWith(prefix)) return v;
+      }
+    } else if (typeof frames === 'object') {
+      if (frames[prefix]) return frames[prefix];
+      const key = Object.keys(frames).find((k) => k.startsWith(prefix));
+      if (key) return frames[key];
+    }
+    return null;
+  }
+
+  function resolveNoteAtlas() {
+    if (typeof noteRenderer !== 'undefined' && noteRenderer?.atlas?.image) return noteRenderer.atlas;
+    if (typeof noteAtlas !== 'undefined' && noteAtlas?.image) return noteAtlas;
+    if (typeof playerStrums !== 'undefined' && playerStrums?.renderer?.atlas?.image) return playerStrums.renderer.atlas;
+    return null;
+  }
+
+  function drawFnfOutlinedText(text, x, y, size = 34, fill = '#FFFFFF', align = 'center') {
+    ctx.save();
+    ctx.textAlign = align;
+    ctx.font = `900 ${size}px "PhantomMuff", "VCR OSD Mono", "Arial Black", sans-serif`;
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(4, Math.round(size * 0.16));
+    ctx.strokeStyle = '#1E1A10';
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = fill;
+    ctx.fillText(text, x, y);
+    ctx.restore();
+  }
+
+        let notePrefsSaveTimer = null;
+  function scheduleNotePrefsSave(fullBake = false) {
+    if (notePrefsSaveTimer) clearTimeout(notePrefsSaveTimer);
+    notePrefsSaveTimer = setTimeout(() => {
+      notePrefsSaveTimer = null;
+      savePrefs(prefs);
+      if (fullBake && typeof noteRenderer !== 'undefined' && noteRenderer?.rebuildColoredSprites) {
+        noteRenderer.rebuildColoredSprites(prefs.noteColors, prefs.noteColorMode, prefs.notePartColors, false);
+      }
+    }, 140);
+  }
+
+  function flushNoteColorChanges() {
+    if (notePrefsSaveTimer) {
+      clearTimeout(notePrefsSaveTimer);
+      notePrefsSaveTimer = null;
+    }
+    savePrefs(prefs);
+    if (typeof noteRenderer !== 'undefined' && noteRenderer?.rebuildColoredSprites) {
+      noteRenderer.rebuildColoredSprites(prefs.noteColors, prefs.noteColorMode, prefs.notePartColors, false);
+    }
+  }
+  function getCanvasLogicalPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    const targetAspect = CANVAS_WIDTH / CANVAS_HEIGHT;
+    const rectAspect = rect.width / Math.max(1, rect.height);
+    let drawW = rect.width;
+    let drawH = rect.height;
+    let offsetX = 0;
+    let offsetY = 0;
+    if (rectAspect > targetAspect) {
+      drawW = rect.height * targetAspect;
+      offsetX = (rect.width - drawW) * 0.5;
+    } else if (rectAspect < targetAspect) {
+      drawH = rect.width / targetAspect;
+      offsetY = (rect.height - drawH) * 0.5;
+    }
+    return {
+      mx: ((e.clientX - rect.left - offsetX) / drawW) * CANVAS_WIDTH,
+      my: ((e.clientY - rect.top - offsetY) / drawH) * CANVAS_HEIGHT,
+    };
+  }
+  let noteColorHubSelection = 0; // 0 = Simple Editor, 1 = Advanced Editor
+  let noteColorConfirmTarget = null; // null | 'simple' | 'advanced'
+  let noteColorConfirmChoice = 1; // 0 = Yes (Delete & Open), 1 = Cancel
+
+  // Advanced Editor state (Psych Engine 0.7+ style)
+  let advNoteLane = 0; // 0=LEFT, 1=DOWN, 2=UP, 3=RIGHT
+  let advNotePart = 0; // 0=INNER, 1=HIGHLIGHT, 2=OUTLINE
+  let advDraggingWheel = false;
+  let advDraggingBri = false;
+  let advCopiedRgb = null;
+
+  const ADV_PART_KEYS = ['inner', 'highlight', 'outline'];
+  const ADV_PART_LABELS = ['INNER', 'HIGHLIGHT', 'OUTLINE'];
+  const ADV_DEFAULT_PARTS = [
+    { inner: [194, 75, 153], highlight: [255, 224, 248], outline: [60, 31, 86] },
+    { inner: [0, 255, 255], highlight: [224, 255, 255], outline: [21, 66, 183] },
+    { inner: [18, 250, 5], highlight: [228, 255, 224], outline: [10, 68, 71] },
+    { inner: [249, 57, 63], highlight: [255, 224, 228], outline: [101, 16, 56] },
+  ];
+  const ADV_SWATCHES = [
+    [255, 255, 255], [180, 180, 180], [95, 95, 95], [24, 24, 28],
+    [255, 45, 75], [255, 130, 30], [255, 225, 40], [60, 245, 70],
+    [0, 235, 255], [55, 120, 255], [175, 75, 255], [255, 85, 200],
+  ];
+
+  function hasCustomSimpleColors() {
+    return Array.isArray(prefs.noteColors) && prefs.noteColors.some((c) => c[0] !== 0 || c[1] !== 0 || c[2] !== 0);
+  }
+
+  function hasCustomAdvancedColors() {
+    if (!Array.isArray(prefs.notePartColors)) return false;
+    for (let i = 0; i < 4; i++) {
+      const p = prefs.notePartColors[i];
+      const d = ADV_DEFAULT_PARTS[i];
+      if (!p) continue;
+      for (const k of ADV_PART_KEYS) {
+        if (p[k][0] !== d[k][0] || p[k][1] !== d[k][1] || p[k][2] !== d[k][2]) return true;
+      }
+    }
+    return false;
+  }
+
+  function resetAllNoteColorsToDefault() {
+    prefs.noteColors = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    prefs.notePartColors = ADV_DEFAULT_PARTS.map((d) => ({
+      inner: [...d.inner],
+      highlight: [...d.highlight],
+      outline: [...d.outline],
+    }));
+    savePrefs(prefs);
+    if (typeof noteRenderer !== 'undefined' && noteRenderer?.rebuildColoredSprites) {
+      noteRenderer.rebuildColoredSprites(prefs.noteColors, prefs.noteColorMode, prefs.notePartColors);
+    }
+  }
+
+  function openNoteEditorWithCheck(targetMode) {
+    const curMode = prefs.noteColorMode || 'simple';
+    const hasExistingInOther = targetMode === 'advanced'
+      ? (curMode === 'simple' && hasCustomSimpleColors())
+      : (curMode === 'advanced' && hasCustomAdvancedColors());
+
+    if (hasExistingInOther) {
+      noteColorConfirmTarget = targetMode;
+      noteColorConfirmChoice = 1; // Default to Cancel for safety
+      return;
+    }
+
+    prefs.noteColorMode = targetMode;
+    savePrefs(prefs);
+    if (typeof noteRenderer !== 'undefined' && noteRenderer?.rebuildColoredSprites) {
+      noteRenderer.rebuildColoredSprites(prefs.noteColors, prefs.noteColorMode, prefs.notePartColors);
+    }
+    if (targetMode === 'simple') {
+      noteColorLane = 0;
+      noteColorProp = 0;
+      gameState = 'note_colors';
+    } else {
+      advNoteLane = 0;
+      advNotePart = 0;
+      gameState = 'note_colors_advanced';
+    }
+  }
+
+  function rgbToHsv255(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    const d = max - min;
+    let h = 0;
+    const s = max === 0 ? 0 : d / max;
+    const v = max;
+    if (max !== min) {
+      switch (max) {
+        case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+        case g: h = (b - r) / d + 2; break;
+        case b: h = (r - g) / d + 4; break;
+      }
+      h *= 60;
+    }
+    return [h, s, v];
+  }
+
+  function hsvToRgb255(h, s, v) {
+    h = ((h % 360) + 360) % 360;
+    const c = v * s;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = v - c;
+    let r1 = 0, g1 = 0, b1 = 0;
+    if (h < 60) { r1 = c; g1 = x; }
+    else if (h < 120) { r1 = x; g1 = c; }
+    else if (h < 180) { g1 = c; b1 = x; }
+    else if (h < 240) { g1 = x; b1 = c; }
+    else if (h < 300) { r1 = x; b1 = c; }
+    else { r1 = c; b1 = x; }
+    return [
+      Math.round((r1 + m) * 255),
+      Math.round((g1 + m) * 255),
+      Math.round((b1 + m) * 255),
+    ];
+  }
+
+  function parseHexToRgb(hexInput) {
+    if (typeof hexInput !== 'string') return null;
+    let clean = hexInput.trim().replace(/^#/, '');
+    if (/^[0-9a-fA-F]{3}$/.test(clean)) {
+      clean = clean.split('').map((ch) => ch + ch).join('');
+    }
+    if (!/^[0-9a-fA-F]{6}$/.test(clean)) return null;
+    return [
+      parseInt(clean.slice(0, 2), 16),
+      parseInt(clean.slice(2, 4), 16),
+      parseInt(clean.slice(4, 6), 16),
+    ];
+  }
+
+  function promptAdvHexImport() {
+    const curHex = rgbToHexStr(getAdvCurrentRgb());
+    const entered = window.prompt('Import Hex Color (e.g. #C24B99 or C24B99):', curHex);
+    if (entered === null) return;
+    const rgb = parseHexToRgb(entered);
+    if (!rgb) {
+      showStatusBanner('INVALID HEX CODE', '#FF6B6B', 1.6);
+      return;
+    }
+    setAdvCurrentRgb(rgb);
+    flushNoteColorChanges();
+    showStatusBanner('IMPORTED ' + rgbToHexStr(rgb), '#FFD838', 1.4);
+  }
+  function rgbToHexStr(rgb) {
+    return '#' + rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('').toUpperCase();
+  }
+
+  function getAdvCurrentRgb() {
+    if (!Array.isArray(prefs.notePartColors)) {
+      prefs.notePartColors = ADV_DEFAULT_PARTS.map((d) => ({ inner: [...d.inner], highlight: [...d.highlight], outline: [...d.outline] }));
+    }
+    const key = ADV_PART_KEYS[advNotePart];
+    return prefs.notePartColors[advNoteLane][key];
+  }
+
+    let _advPendingRaf = false;
+  let _advDirtySave = false;
+
+  function scheduleNotePreviewSync(isDragging = false) {
+    _advDirtySave = true;
+    if (!isDragging) {
+      savePrefs(prefs);
+      _advDirtySave = false;
+      if (typeof noteRenderer !== 'undefined' && noteRenderer?.rebuildColoredSprites) {
+        noteRenderer.rebuildColoredSprites(prefs.noteColors, prefs.noteColorMode, prefs.notePartColors, false);
+      }
+      return;
+    }
+    if (_advPendingRaf) return;
+    _advPendingRaf = true;
+    requestAnimationFrame(() => {
+      _advPendingRaf = false;
+      if (typeof noteRenderer !== 'undefined' && noteRenderer?.rebuildColoredSprites) {
+        noteRenderer.rebuildColoredSprites(prefs.noteColors, prefs.noteColorMode, prefs.notePartColors, true);
+      }
+    });
+  }
+
+  function flushNoteColorSave() {
+    if (!_advDirtySave) return;
+    _advDirtySave = false;
+    savePrefs(prefs);
+    if (typeof noteRenderer !== 'undefined' && noteRenderer?.rebuildColoredSprites) {
+      noteRenderer.rebuildColoredSprites(prefs.noteColors, prefs.noteColorMode, prefs.notePartColors, false);
+    }
+  }
+
+  function setAdvCurrentRgb(rgb, isDragging = false) {
+    if (!Array.isArray(prefs.notePartColors)) {
+      prefs.notePartColors = ADV_DEFAULT_PARTS.map((d) => ({ inner: [...d.inner], highlight: [...d.highlight], outline: [...d.outline] }));
+    }
+    const key = ADV_PART_KEYS[advNotePart];
+    prefs.notePartColors[advNoteLane][key] = rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))));
+    prefs.noteColorMode = 'advanced';
+    scheduleNotePreviewSync(isDragging);
+  }
+
+  let cachedWheelCanvas = null;
+  function getColorWheelCanvas(radius) {
+    const size = radius * 2;
+    if (cachedWheelCanvas && cachedWheelCanvas.width === size) return cachedWheelCanvas;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const wctx = c.getContext('2d');
+    const img = wctx.createImageData(size, size);
+    const data = img.data;
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const dx = x - radius;
+        const dy = y - radius;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist <= radius) {
+          const sat = dist / radius;
+          const deg = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+          const [r, g, b] = hsvToRgb255(deg, sat, 1);
+          const idx = (y * size + x) * 4;
+          data[idx] = r;
+          data[idx + 1] = g;
+          data[idx + 2] = b;
+          data[idx + 3] = dist > radius - 1.5 ? Math.round((radius - dist) / 1.5 * 255) : 255;
+        }
+      }
+    }
+    wctx.putImageData(img, 0, 0);
+    cachedWheelCanvas = c;
+    return c;
+  }
+
+  function drawCustomizeNotesBg() {
+    const now = performance.now();
+
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastOptionsRenderTime) / 1000));
+    lastOptionsRenderTime = now;
+    hoverBoxes = [];
+
+    if (menuBgImg || menuDesatImg) {
+      ctx.drawImage(menuBgImg || menuDesatImg, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+      ctx.fillStyle = 'rgba(12, 10, 24, 0.36)';
+      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    } else {
+      ctx.fillStyle = '#1E1B38';
+      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    }
+
+    const layoutLabels = {
+      vslice: 'V-SLICE',
+      middlescroll: 'MIDDLESCROLL',
+      classic: 'CLASSIC',
+    };
+
+    const scrollLabel = prefs.layout === 'vslice'
+      ? 'DOWNSCROLL LOCKED'
+      : (prefs.downscroll ? 'DOWNSCROLL' : 'UPSCROLL');
+
+    const oppLabel = prefs.opponentId === 'auto'
+      ? 'AUTO'
+      : (CHARACTER_REGISTRY[prefs.opponentId]?.label || 'DAD').toUpperCase();
+  }
+
+  const COSTUME_SKIN_LIST = [
+    { key: 'auto', label: 'AUTO (SONG DEFAULT)' },
+    { key: 'boyfriend', label: 'BOYFRIEND' },
+    { key: 'bf26', label: 'BF 2026' },
+    { key: 'bf-christmas', label: 'BF CHRISTMAS' },
+    { key: 'bf-car', label: 'BF CAR' },
+    { key: 'bf-pixel', label: 'BF PIXEL' },
+    { key: 'bfmii', label: 'BF MII' },
+    { key: 'boxing_bf', label: 'BOXING BF' },
+    { key: 'sky_classic', label: 'SKY CLASSIC' },
+    { key: 'sky_redux', label: 'SKY REDUX' },
+    { key: 'sky_manifest', label: 'SKY MANIFEST' },
+  ];
+
+  let costumeHubRow = 0; // 0 = Skin Selector, 1 = Open Costume Editor
+  let costumeSkinIdx = 0;
+  let costumePreviewChar = null;
+  let costumePreviewKey = '';
+  let costumeLoadingSkin = false;
+
+  // Costume Editor state
+  let costumeEditSkinKey = 'boyfriend';
+  let costumeSrcPalette = [];
+  let costumeDstPalette = [];
+  let costumeColorIdx = 0;
+  let costumeDraggingWheel = false;
+  let costumeDraggingBri = false;
+  let costumeCopiedRgb = null;
+  let costumeSaveTimer = null;
+
+  function getSelectedCostumeItem() {
+    return COSTUME_SKIN_LIST[costumeSkinIdx] || COSTUME_SKIN_LIST[0];
+  }
+
+  function getEditableSkinKey() {
+    const item = getSelectedCostumeItem();
+    return item.key === 'auto' ? 'boyfriend' : item.key;
+  }
+
+  async function refreshCostumePreview(skinKey) {
+    const targetKey = skinKey === 'auto' ? 'boyfriend' : skinKey;
+    costumeLoadingSkin = true;
+    try {
+      const entry = await ensureCharacterLoaded(targetKey);
+      if (entry) {
+        applyCostumePaletteToEntry(targetKey, entry);
+        costumePreviewChar = new FNFCharacter(entry.json, entry.atlas, [0, 0], {
+          isPlayer: true,
+          swapLeftRight: skySkinKeys.includes(targetKey),
+          pixelArt: entry.pixel,
+          useRawStagePos: true,
+          forceFlipX: null,
+          fallbackAnims: entry.cfg?.defaultJson?.animations || null,
+          animationRenderer: entry.animationRenderer || null,
+        });
+        costumePoseList = buildCostumePoseList(costumePreviewChar);
+        costumePoseIdx = 0;
+        costumePreviewChar.playAnim(costumePoseList[0] || 'idle', true);
+        costumePreviewKey = targetKey;
+        costumeRawFrameCache.clear();
+        costumeLastRenderedFrameKey = '';
+        costumePreviewDirty = true;
+      }
+    } catch (err) {
+      console.warn('Costume preview load warning:', err);
+    } finally {
+      costumeLoadingSkin = false;
+    }
+  }
+
+  async function selectCostumeSkinByIndex(newIdx) {
+    costumeSkinIdx = (newIdx + COSTUME_SKIN_LIST.length) % COSTUME_SKIN_LIST.length;
+    const item = getSelectedCostumeItem();
+    prefs.costumeSkin = item.key;
+    savePrefs(prefs);
+    await refreshCostumePreview(item.key);
+    if (typeof activePlayerId !== 'undefined') {
+      await setStageCast(item.key === 'auto' ? (activeSongMeta?.bf || 'boyfriend') : item.key, 'gf', prefs.opponentId === 'auto' ? 'dad' : prefs.opponentId, false);
+    }
+  }
+
+  async function openCostumesHub() {
+    const savedKey = prefs.costumeSkin || 'auto';
+    const foundIdx = COSTUME_SKIN_LIST.findIndex((s) => s.key === savedKey);
+    costumeSkinIdx = foundIdx >= 0 ? foundIdx : 0;
+    costumeHubRow = 0;
+    gameState = 'costumes_hub';
+    await refreshCostumePreview(getSelectedCostumeItem().key);
+  }
+
+  async function openCostumeColorEditor() {
+    const targetKey = getEditableSkinKey();
+    costumeEditSkinKey = targetKey;
+    costumeLoadingSkin = true;
+    const entry = await ensureCharacterLoaded(targetKey);
+    costumeLoadingSkin = false;
+    if (!entry) {
+      showStatusBanner('UNABLE TO LOAD SKIN SPRITESHEET', '#FF6B6B', 1.8);
+      return;
+    }
+    captureOriginalCharImage(targetKey, entry);
+    const orig = originalCharImages.get(targetKey);
+    const baseImg = orig?.atlasImg || orig?.animImg || entry.atlas?.image;
+
+    // Scan the entire spritesheet for dominant distinct colors!
+    const scanned = scanSpritesheetPalette(baseImg, 24);
+    if (!scanned || scanned.length === 0) {
+      showStatusBanner('NO COLORS FOUND ON SPRITESHEET', '#FF6B6B', 1.8);
+      return;
+    }
+
+    const existing = prefs.costumePalettes?.[targetKey];
+    if (existing && existing.v === 9 && Array.isArray(existing.src) && existing.src.length > 0 && Array.isArray(existing.dst) && existing.src.length === existing.dst.length) {
+      costumeSrcPalette = existing.src.map((c) => [...c]);
+      costumeDstPalette = existing.dst.map((c) => [...c]);
+    } else {
+      costumeSrcPalette = scanned.map((c) => [...c]);
+      costumeDstPalette = scanned.map((c) => [...c]);
+    }
+
+    costumeColorIdx = 0;
+    await refreshCostumePreview(targetKey);
+    gameState = 'costume_editor';
+  }
+
+  let costumePreviewDirty = true;
+  const costumePreviewBuf = document.createElement('canvas');
+  costumePreviewBuf.width = 260;
+  costumePreviewBuf.height = 260;
+  const costumePreviewBufCtx = costumePreviewBuf.getContext('2d', { willReadFrequently: true });
+  const costumePreviewOutCanvas = document.createElement('canvas');
+  costumePreviewOutCanvas.width = 260;
+  costumePreviewOutCanvas.height = 260;
+  const costumePreviewOutCtx = costumePreviewOutCanvas.getContext('2d');
+  const costumePreviewOutImgData = costumePreviewOutCtx.createImageData(260, 260);
+  const costumeRawFrameCache = new Map();
+  let costumeLastRenderedFrameKey = '';
+  let costumePoseList = ['idle'];
+  let costumePoseIdx = 0;
+
+  function buildCostumePoseList(charObj) {
+    if (!charObj) return ['idle'];
+    const preferredOrder = [
+      'idle',
+      'singLEFT',
+      'singDOWN',
+      'singUP',
+      'singRIGHT',
+      'singLEFTmiss',
+      'singDOWNmiss',
+      'singUPmiss',
+      'singRIGHTmiss',
+      'hey',
+      'scared',
+    ];
+    const animKeys = charObj.animations instanceof Map
+      ? Array.from(charObj.animations.keys())
+      : Object.keys(charObj.animations || {});
+    if (animKeys.length === 0) return ['idle'];
+    const ordered = [];
+    for (const k of preferredOrder) {
+      if (animKeys.includes(k)) ordered.push(k);
+    }
+    for (const k of animKeys) {
+      if (!ordered.includes(k) && !k.endsWith('-loop')) ordered.push(k);
+    }
+    return ordered.length > 0 ? ordered : ['idle'];
+  }
+
+  function formatCostumePoseLabel(animName) {
+    const map = {
+      idle: 'IDLE',
+      singLEFT: 'SING LEFT',
+      singDOWN: 'SING DOWN',
+      singUP: 'SING UP',
+      singRIGHT: 'SING RIGHT',
+      singLEFTmiss: 'MISS LEFT',
+      singDOWNmiss: 'MISS DOWN',
+      singUPmiss: 'MISS UP',
+      singRIGHTmiss: 'MISS RIGHT',
+      hey: 'HEY / PEACE',
+      scared: 'SCARED',
+    };
+    return map[animName] || String(animName || 'IDLE').toUpperCase();
+  }
+
+  function cycleCostumePose(step) {
+    if (!costumePreviewChar || costumePoseList.length === 0) return;
+    costumePoseIdx = (costumePoseIdx + step + costumePoseList.length) % costumePoseList.length;
+    const nextAnim = costumePoseList[costumePoseIdx];
+    costumePreviewChar.playAnim(nextAnim, true);
+    costumeLastRenderedFrameKey = '';
+  }
+
+  function applyLiveCostumeRecolor(bakeFullSheet = false) {
+    costumePreviewDirty = true;
+    const entry = loadedCharCache.get(costumeEditSkinKey);
+    if (!entry) return;
+    if (!prefs.costumePalettes || typeof prefs.costumePalettes !== 'object') {
+      prefs.costumePalettes = {};
+    }
+    prefs.costumePalettes[costumeEditSkinKey] = {
+      v: 9,
+      src: costumeSrcPalette.map((c) => [...c]),
+      dst: costumeDstPalette.map((c) => [...c]),
+    };
+
+    // Only bake the full 4K spritesheet when user releases mouse / confirms / exits!
+    if (bakeFullSheet) {
+      applyCostumePaletteToEntry(costumeEditSkinKey, entry);
+      savePrefs(prefs);
+    }
+  }
+
+  function getCostumeCurRgb() {
+    return costumeDstPalette[costumeColorIdx] || [255, 255, 255];
+  }
+
+  function setCostumeCurRgb(rgb) {
+    if (!costumeDstPalette[costumeColorIdx]) return;
+    costumeDstPalette[costumeColorIdx] = rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))));
+    applyLiveCostumeRecolor(false);
+  }
+
+  function promptCostumeHexImport() {
+    const curHex = rgbToHexStr(getCostumeCurRgb());
+    const entered = window.prompt('Import Costume Hex Color (e.g. #31B0D1 or 31B0D1):', curHex);
+    if (entered === null) return;
+    const rgb = parseHexToRgb(entered);
+    if (!rgb) {
+      showStatusBanner('INVALID HEX CODE', '#FF6B6B', 1.6);
+      return;
+    }
+    setCostumeCurRgb(rgb);
+    applyLiveCostumeRecolor(true);
+    showStatusBanner('IMPORTED ' + rgbToHexStr(rgb), '#FFD838', 1.4);
+  }
+
+  function drawCostumeCharacterPreview(cx, bottomY, maxH, boxRect = null) {
+    if (costumeLoadingSkin) {
+      drawFnfOutlinedText('SCANNING / LOADING...', cx, bottomY - maxH * 0.45, 24, '#FFD838', 'center');
+      return;
+    }
+    if (!costumePreviewChar) return;
+    costumePreviewChar.update(1 / 60);
+    if (costumePreviewChar.isAnimFinished?.()) {
+      const activePose = costumePoseList[costumePoseIdx] || 'idle';
+      costumePreviewChar.playAnim(activePose, true);
+    }
+
+    const bufW = costumePreviewBuf.width;
+    const bufH = costumePreviewBuf.height;
+    const frameIdx = costumePreviewChar.frameIndex || 0;
+    const animName = costumePreviewChar.currentAnim?.name || 'idle';
+    const bufKey = `${costumePreviewKey}_${animName}_${frameIdx}_${gameState}`;
+
+    if (gameState === 'costume_editor') {
+      let rawImgData = costumeRawFrameCache.get(bufKey);
+      if (!rawImgData) {
+        const entry = loadedCharCache.get(costumePreviewKey);
+        const orig = originalCharImages.get(costumePreviewKey);
+        const prevAtlasImg = entry?.atlas?.image;
+        const prevAnimImg = entry?.animationRenderer?.spriteImg;
+        if (orig?.atlasImg && entry?.atlas) entry.atlas.image = orig.atlasImg;
+        if (orig?.animImg && entry?.animationRenderer) entry.animationRenderer.spriteImg = orig.animImg;
+
+        costumePreviewBufCtx.clearRect(0, 0, bufW, bufH);
+        drawCharCenteredAt(costumePreviewBufCtx, costumePreviewChar, bufW / 2, bufH - 20, bufH - 50);
+
+        if (entry?.atlas && prevAtlasImg) entry.atlas.image = prevAtlasImg;
+        if (entry?.animationRenderer && prevAnimImg) entry.animationRenderer.spriteImg = prevAnimImg;
+
+        rawImgData = costumePreviewBufCtx.getImageData(0, 0, bufW, bufH);
+        costumeRawFrameCache.set(bufKey, rawImgData);
+      }
+
+      if (costumePreviewDirty || bufKey !== costumeLastRenderedFrameKey) {
+        costumePreviewDirty = false;
+        costumeLastRenderedFrameKey = bufKey;
+        const lut = getOrBuildColorLut16(costumeSrcPalette, costumeDstPalette);
+        recolorImageDataWithLut(rawImgData, costumePreviewOutImgData, lut);
+        costumePreviewOutCtx.putImageData(costumePreviewOutImgData, 0, 0);
+      }
+
+      ctx.save();
+      if (boxRect) {
+        ctx.beginPath();
+        ctx.rect(boxRect.x + 2, boxRect.y + 2, boxRect.w - 4, boxRect.h - 4);
+        ctx.clip();
+      }
+      const drawScale = maxH / (bufH - 50);
+      const dw = bufW * drawScale;
+      const dh = bufH * drawScale;
+      ctx.drawImage(costumePreviewOutCanvas, cx - dw / 2, bottomY - dh + 20 * drawScale, dw, dh);
+      ctx.restore();
+    } else {
+      ctx.save();
+      if (boxRect) {
+        ctx.beginPath();
+        ctx.rect(boxRect.x + 2, boxRect.y + 2, boxRect.w - 4, boxRect.h - 4);
+        ctx.clip();
+      }
+      drawCharCenteredAt(ctx, costumePreviewChar, cx, bottomY, maxH);
+      ctx.restore();
+    }
+  }
+
+  function drawCharCenteredAt(targetCtx, charObj, centerX, bottomY, maxH) {
+    const anim = charObj.currentAnim;
+    if (!anim) return;
+    const s = charObj.scale || 1;
+    const [offX, offY] = anim.offsets || [0, 0];
+
+    if (anim.timelineLabel && charObj.animationRenderer) {
+      const fitScale = Math.min(0.95, maxH / 430);
+      charObj.draw(targetCtx, centerX + offX * fitScale, bottomY + offY * fitScale, s * fitScale);
+      return;
+    }
+
+    const frame = anim.frames?.[charObj.frameIndex] || anim.frames?.[0];
+    if (!frame) return;
+    const rawW = (frame.frameWidth || frame.w || 350) * s;
+    const rawH = (frame.frameHeight || frame.h || 412) * s;
+    const fitScale = Math.min(0.95, maxH / Math.max(120, rawH));
+    const scaledW = rawW * fitScale;
+    const scaledH = rawH * fitScale;
+
+    if (charObj.anchorBottomCenter) {
+      charObj.draw(targetCtx, centerX + offX * fitScale, bottomY + offY * fitScale, s * fitScale);
+    } else {
+      charObj.draw(targetCtx, centerX - scaledW / 2 + offX * fitScale, bottomY - scaledH + offY * fitScale, s * fitScale);
+    }
+  }
+
+  function renderCostumesHubMenu() {
+    drawCustomizeNotesBg();
+    const item = getSelectedCostumeItem();
+    const editableKey = getEditableSkinKey();
+    const hasCustomPal = Boolean(prefs.costumePalettes?.[editableKey]);
+
+    ctx.save();
+    drawFnfOutlinedText('COSTUMES', CANVAS_WIDTH / 2, 74, 52, '#FFFFFF', 'center');
+    drawFnfOutlinedText('SELECT AN ONLINE SKIN & CUSTOMIZE ITS COLORS', CANVAS_WIDTH / 2, 118, 21, '#FFF5CC', 'center');
+
+    // Left Character Preview Stage Box
+    ctx.fillStyle = 'rgba(30, 26, 16, 0.42)';
+    ctx.fillRect(110, 165, 420, 445);
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(110, 165, 420, 445);
+
+    drawCostumeCharacterPreview(320, 562, 345, { x: 110, y: 165, w: 420, h: 445 });
+    drawFnfOutlinedText(item.label, 320, 594, 24, '#FFD838', 'center');
+
+    // Right Column: 1. Skin Selector Card, 2. Costume Editor Card
+    const cardX = 585;
+    const cardW = 585;
+
+    // Card 0: Skin Selector
+    const sel0 = costumeHubRow === 0;
+    ctx.fillStyle = sel0 ? 'rgba(30, 26, 16, 0.72)' : 'rgba(30, 26, 16, 0.36)';
+    ctx.fillRect(cardX, 200, cardW, 165);
+    ctx.strokeStyle = sel0 ? '#FFD838' : 'rgba(30, 26, 16, 0.75)';
+    ctx.lineWidth = sel0 ? 4 : 2;
+    ctx.strokeRect(cardX, 200, cardW, 165);
+
+    drawFnfOutlinedText('EQUIPPED SKIN', cardX + cardW / 2, 242, 24, '#FFF5CC', 'center');
+    drawFnfOutlinedText('<  ' + item.label + '  >', cardX + cardW / 2, 298, 34, sel0 ? '#FFFFFF' : '#E8DCA8', 'center');
+    drawFnfOutlinedText(`SKIN ${costumeSkinIdx + 1} OF ${COSTUME_SKIN_LIST.length}  (LEFT / RIGHT)`, cardX + cardW / 2, 342, 18, '#FFD838', 'center');
+
+    // Card 1: Costume Editor
+    const sel1 = costumeHubRow === 1;
+    ctx.fillStyle = sel1 ? 'rgba(30, 26, 16, 0.72)' : 'rgba(30, 26, 16, 0.36)';
+    ctx.fillRect(cardX, 405, cardW, 165);
+    ctx.strokeStyle = sel1 ? '#FFD838' : 'rgba(30, 26, 16, 0.75)';
+    ctx.lineWidth = sel1 ? 4 : 2;
+    ctx.strokeRect(cardX, 405, cardW, 165);
+
+    drawFnfOutlinedText('COSTUME EDITOR', cardX + cardW / 2, 452, 34, sel1 ? '#FFFFFF' : '#E8DCA8', 'center');
+    drawFnfOutlinedText('AUTO-SCAN SPRITESHEET & RECOLOR HAIR, SHIRT, ETC.', cardX + cardW / 2, 496, 18, '#FFF5CC', 'center');
+    drawFnfOutlinedText(
+      hasCustomPal ? 'CUSTOM PALETTE ACTIVE  |  PRESS ENTER' : 'SCAN & EDIT PALETTE  |  PRESS ENTER',
+      cardX + cardW / 2,
+      536,
+      19,
+      hasCustomPal ? '#6BFF95' : '#FFD838',
+      'center'
+    );
+
+    drawFnfOutlinedText('< BACK TO OPTIONS (ESC)', 42, CANVAS_HEIGHT - 30, 24, '#FFFFFF', 'left');
+    drawFnfOutlinedText('LEFT/RIGHT: SKIN  |  ENTER: EDIT COSTUME', CANVAS_WIDTH - 42, CANVAS_HEIGHT - 30, 21, '#FFF5CC', 'right');
+    ctx.restore();
+  }
+
+  function renderCostumeEditorMenu() {
+    drawCustomizeNotesBg();
+
+    const curRgb = getCostumeCurRgb();
+    const [curH, curS, curV] = rgbToHsv255(curRgb[0], curRgb[1], curRgb[2]);
+    const hexCode = rgbToHexStr(curRgb);
+    const skinTitle = (COSTUME_SKIN_LIST.find((s) => s.key === costumeEditSkinKey)?.label || costumeEditSkinKey).toUpperCase();
+
+    ctx.save();
+    drawFnfOutlinedText('COSTUME EDITOR - ' + skinTitle, CANVAS_WIDTH / 2, 54, 38, '#FFFFFF', 'center');
+
+    // --- LEFT PANEL: Live Character Preview + Pose Switcher + Scanned Color Swatches ---
+    ctx.fillStyle = 'rgba(30, 26, 16, 0.42)';
+    ctx.fillRect(85, 90, 470, 360);
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(85, 90, 470, 360);
+
+    // Pose Switcher Bar at top of preview box
+    const poseLabel = formatCostumePoseLabel(costumePoseList[costumePoseIdx]);
+    ctx.fillStyle = 'rgba(20, 17, 10, 0.72)';
+    ctx.fillRect(88, 93, 464, 34);
+    drawFnfOutlinedText(`<  POSE: ${poseLabel}  >  (Z / X)`, 320, 116, 17, '#FFD838', 'center');
+
+    drawCostumeCharacterPreview(320, 442, 300, { x: 85, y: 128, w: 470, h: 320 });
+
+    // Detected Palette Swatch Grid (6 columns, up to 24 colors) below character
+    drawFnfOutlinedText(`COLORS (${costumeDstPalette.length}) - CLICK BF TO PICK OR Q/E`, 320, 472, 16, '#FFF5CC', 'center');
+    const count = costumeDstPalette.length;
+    const cols = 6;
+    const swW = 64;
+    const swH = 26;
+    const gapX = 10;
+    const gapY = 6;
+    const gridW = cols * swW + (cols - 1) * gapX;
+    const startX = 320 - gridW / 2;
+    for (let i = 0; i < count; i++) {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const sx = startX + col * (swW + gapX);
+      const sy = 480 + row * (swH + gapY);
+      const c = costumeDstPalette[i];
+      const isSel = i === costumeColorIdx;
+      ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
+      ctx.fillRect(sx, sy, swW, swH);
+      ctx.strokeStyle = isSel ? '#FFD838' : '#1E1A10';
+      ctx.lineWidth = isSel ? 4 : 2.5;
+      ctx.strokeRect(sx, sy, swW, swH);
+      drawFnfOutlinedText(String(i + 1), sx + swW / 2, sy + 19, 15, isSel ? '#FFD838' : '#FFFFFF', 'center');
+    }
+
+    // --- RIGHT PANEL: Hex Import, Copy/Paste, Brightness Slider, Color Wheel, Quick Swatches ---
+    const rightCenterX = 920;
+
+    // Active color box
+    ctx.fillStyle = hexCode;
+    ctx.fillRect(rightCenterX - 245, 102, 54, 54);
+    ctx.strokeStyle = '#1E1A10';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(rightCenterX - 245, 102, 54, 54);
+
+    // Clickable Hex Import Box
+    ctx.fillStyle = 'rgba(30, 26, 16, 0.62)';
+    ctx.fillRect(rightCenterX - 165, 96, 290, 42);
+    ctx.strokeStyle = '#FFD838';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(rightCenterX - 165, 96, 290, 42);
+    drawFnfOutlinedText(hexCode + '  [HEX (H)]', rightCenterX - 20, 124, 24, '#FFFFFF', 'center');
+    drawFnfOutlinedText(`R:${curRgb[0]}  G:${curRgb[1]}  B:${curRgb[2]}`, rightCenterX - 20, 162, 21, '#FFF5CC', 'center');
+
+    // COPY & PASTE Buttons
+    const cpLabels = ['COPY (C)', 'PASTE (V)'];
+    for (let c = 0; c < 2; c++) {
+      const by = 114 + c * 46;
+      ctx.fillStyle = 'rgba(30, 26, 16, 0.55)';
+      ctx.fillRect(1135 - 75, by - 18, 150, 36);
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(1135 - 75, by - 18, 150, 36);
+      drawFnfOutlinedText(cpLabels[c], 1135, by + 6, 18, c === 1 && !costumeCopiedRgb ? '#999999' : '#FFFFFF', 'center');
+    }
+
+    // Brightness Bar
+    const briX = 720;
+    const briY = 205;
+    const briW = 38;
+    const briH = 260;
+    const [pureR, pureG, pureB] = hsvToRgb255(curH, curS, 1);
+    const briGrad = ctx.createLinearGradient(0, briY, 0, briY + briH);
+    briGrad.addColorStop(0, `rgb(${pureR},${pureG},${pureB})`);
+    briGrad.addColorStop(1, '#000000');
+    ctx.fillStyle = briGrad;
+    ctx.fillRect(briX, briY, briW, briH);
+    ctx.strokeStyle = '#1E1A10';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(briX, briY, briW, briH);
+
+    const handleY = briY + (1 - curV) * briH;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(briX - 6, handleY - 5, briW + 12, 10);
+    ctx.strokeStyle = '#1E1A10';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(briX - 6, handleY - 5, briW + 12, 10);
+
+    // Color Wheel
+    const wheelR = 130;
+    const wheelCX = 935;
+    const wheelCY = 335;
+    const wheelCanvas = getColorWheelCanvas(wheelR);
+    ctx.drawImage(wheelCanvas, wheelCX - wheelR, wheelCY - wheelR);
+    ctx.beginPath();
+    ctx.arc(wheelCX, wheelCY, wheelR, 0, Math.PI * 2);
+    ctx.strokeStyle = '#1E1A10';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    const rad = (curH * Math.PI) / 180;
+    const dotX = wheelCX + Math.cos(rad) * curS * wheelR;
+    const dotY = wheelCY + Math.sin(rad) * curS * wheelR;
+    ctx.beginPath();
+    ctx.arc(dotX, dotY, 8, 0, Math.PI * 2);
+    ctx.fillStyle = hexCode;
+    ctx.fill();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Quick Swatches
+    for (let s = 0; s < ADV_SWATCHES.length; s++) {
+      const col = s % 6;
+      const row = Math.floor(s / 6);
+      const sx = 740 + col * 44;
+      const sy = 500 + row * 44;
+      const sw = ADV_SWATCHES[s];
+      ctx.fillStyle = `rgb(${sw[0]},${sw[1]},${sw[2]})`;
+      ctx.fillRect(sx, sy, 36, 36);
+      ctx.strokeStyle = '#1E1A10';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(sx, sy, 36, 36);
+    }
+
+    drawFnfOutlinedText('< BACK (ESC)', 42, CANVAS_HEIGHT - 30, 24, '#FFFFFF', 'left');
+    drawFnfOutlinedText('Q/E: COLOR ZONE  |  R: RESET COLOR  |  SHIFT+R: RESET SKIN', CANVAS_WIDTH / 2 + 20, CANVAS_HEIGHT - 30, 18, '#FFF5CC', 'center');
+    drawFnfOutlinedText('RESET COLOR (R)', CANVAS_WIDTH - 42, CANVAS_HEIGHT - 30, 22, '#FF9E9E', 'right');
+    ctx.restore();
+  }
+
+  function applyCostumeWheelPointer(mx, my) {
+    const wheelR = 130;
+    const wheelCX = 935;
+    const wheelCY = 335;
+    const dx = mx - wheelCX;
+    const dy = my - wheelCY;
+    const dist = Math.min(wheelR, Math.sqrt(dx * dx + dy * dy));
+    const deg = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+    const sat = dist / wheelR;
+    const cur = getCostumeCurRgb();
+    const [, , curV] = rgbToHsv255(cur[0], cur[1], cur[2]);
+    const val = curV < 0.08 ? 1 : curV;
+    setCostumeCurRgb(hsvToRgb255(deg, sat, val));
+  }
+
+  function applyCostumeBriPointer(my) {
+    const briY = 205;
+    const briH = 260;
+    const v = Math.max(0, Math.min(1, 1 - (my - briY) / briH));
+    const cur = getCostumeCurRgb();
+    const [curH, curS] = rgbToHsv255(cur[0], cur[1], cur[2]);
+    setCostumeCurRgb(hsvToRgb255(curH, curS, v));
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (gameState === 'costumes_hub') {
+      if (/^F([1-9]|1[0-2])$/.test(e.code)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.code === 'Escape' || e.code === 'Backspace') {
+        gameState = 'options';
+      } else if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'ArrowDown' || e.code === 'KeyS') {
+        costumeHubRow = (costumeHubRow + 1) % 2;
+      } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+        selectCostumeSkinByIndex(costumeSkinIdx - 1);
+      } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+        selectCostumeSkinByIndex(costumeSkinIdx + 1);
+      } else if (e.code === 'Enter' || e.code === 'Space') {
+        if (costumeHubRow === 0) {
+          selectCostumeSkinByIndex(costumeSkinIdx + 1);
+        } else {
+          openCostumeColorEditor();
+        }
+      }
+    } else if (gameState === 'costume_editor') {
+      if (/^F([1-9]|1[0-2])$/.test(e.code)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.code === 'Escape' || e.code === 'Backspace') {
+        applyLiveCostumeRecolor(true);
+        gameState = 'costumes_hub';
+      } else if (e.code === 'KeyQ' || e.code === 'Tab') {
+        costumeColorIdx = (costumeColorIdx + costumeDstPalette.length - 1) % Math.max(1, costumeDstPalette.length);
+      } else if (e.code === 'KeyE') {
+        costumeColorIdx = (costumeColorIdx + 1) % Math.max(1, costumeDstPalette.length);
+      } else if (e.code === 'KeyZ') {
+        cycleCostumePose(-1);
+      } else if (e.code === 'KeyX') {
+        cycleCostumePose(1);
+      } else if (e.code === 'KeyH') {
+        promptCostumeHexImport();
+      } else if (e.code === 'KeyC') {
+        costumeCopiedRgb = [...getCostumeCurRgb()];
+        showStatusBanner('COPIED ' + rgbToHexStr(costumeCopiedRgb), '#FFD838', 1.2);
+      } else if (e.code === 'KeyV' && costumeCopiedRgb) {
+        setCostumeCurRgb([...costumeCopiedRgb]);
+        applyLiveCostumeRecolor(true);
+      } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+        const cur = getCostumeCurRgb();
+        const [h, s, v] = rgbToHsv255(cur[0], cur[1], cur[2]);
+        setCostumeCurRgb(hsvToRgb255((h + 350) % 360, s || 0.85, v || 0.9));
+      } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+        const cur = getCostumeCurRgb();
+        const [h, s, v] = rgbToHsv255(cur[0], cur[1], cur[2]);
+        setCostumeCurRgb(hsvToRgb255((h + 10) % 360, s || 0.85, v || 0.9));
+      } else if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+        const cur = getCostumeCurRgb();
+        const [h, s, v] = rgbToHsv255(cur[0], cur[1], cur[2]);
+        setCostumeCurRgb(hsvToRgb255(h, s, Math.min(1, v + 0.05)));
+      } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+        const cur = getCostumeCurRgb();
+        const [h, s, v] = rgbToHsv255(cur[0], cur[1], cur[2]);
+        setCostumeCurRgb(hsvToRgb255(h, s, Math.max(0, v - 0.05)));
+      } else if (e.code === 'KeyR') {
+        if (e.shiftKey) {
+          costumeDstPalette = costumeSrcPalette.map((c) => [...c]);
+          costumePreviewDirty = true;
+          costumeLastRenderedFrameKey = '';
+          if (prefs.costumePalettes) delete prefs.costumePalettes[costumeEditSkinKey];
+          const entry = loadedCharCache.get(costumeEditSkinKey);
+          if (entry) applyCostumePaletteToEntry(costumeEditSkinKey, entry);
+          savePrefs(prefs);
+          showStatusBanner('RESET ENTIRE COSTUME', '#FFD838', 1.3);
+        } else if (costumeSrcPalette[costumeColorIdx]) {
+          setCostumeCurRgb([...costumeSrcPalette[costumeColorIdx]]);
+          applyLiveCostumeRecolor(true);
+        }
+      }
+    }
+  }, true);
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (gameState === 'costumes_hub') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const { mx, my } = getCanvasLogicalPos(e);
+      if (mx <= 380 && my >= CANVAS_HEIGHT - 80) {
+        gameState = 'options';
+        return;
+      }
+      // Card 0: Skin Selector
+      if (mx >= 585 && mx <= 1170 && my >= 200 && my <= 365) {
+        costumeHubRow = 0;
+        if (mx < 877) selectCostumeSkinByIndex(costumeSkinIdx - 1);
+        else selectCostumeSkinByIndex(costumeSkinIdx + 1);
+        return;
+      }
+      // Card 1: Costume Editor
+      if (mx >= 585 && mx <= 1170 && my >= 405 && my <= 570) {
+        costumeHubRow = 1;
+        openCostumeColorEditor();
+        return;
+      }
+    } else if (gameState === 'costume_editor') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const { mx, my } = getCanvasLogicalPos(e);
+
+      if (mx <= 280 && my >= CANVAS_HEIGHT - 70) {
+        applyLiveCostumeRecolor(true);
+        gameState = 'costumes_hub';
+        return;
+      }
+      if (mx >= CANVAS_WIDTH - 280 && my >= CANVAS_HEIGHT - 70) {
+        if (costumeSrcPalette[costumeColorIdx]) {
+          setCostumeCurRgb([...costumeSrcPalette[costumeColorIdx]]);
+          applyLiveCostumeRecolor(true);
+        }
+        return;
+      }
+
+      // Pose Switcher Bar at top of preview box
+      if (mx >= 85 && mx <= 555 && my >= 90 && my <= 128) {
+        cycleCostumePose(mx < 320 ? -1 : 1);
+        return;
+      }
+
+      // Eyedropper: Click directly on BF in the preview box to select/add that exact color!
+      if (mx >= 85 && mx <= 555 && my >= 129 && my <= 450) {
+        const rawImgData = costumeRawFrameCache.get(costumeLastRenderedFrameKey);
+        if (rawImgData) {
+          const maxH = 300;
+          const bufW = costumePreviewBuf.width;
+          const bufH = costumePreviewBuf.height;
+          const drawScale = maxH / (bufH - 50);
+          const dw = bufW * drawScale;
+          const dh = bufH * drawScale;
+          const left = 320 - dw / 2;
+          const top = 442 - dh + 20 * drawScale;
+          const bx = Math.floor((mx - left) / drawScale);
+          const by = Math.floor((my - top) / drawScale);
+          if (bx >= 0 && bx < bufW && by >= 0 && by < bufH) {
+            const pIdx = (by * bufW + bx) * 4;
+            if (rawImgData.data[pIdx + 3] > 200) {
+              const pickedRgb = [
+                rawImgData.data[pIdx],
+                rawImgData.data[pIdx + 1],
+                rawImgData.data[pIdx + 2],
+              ];
+              let bestIdx = 0;
+              let bestDist = Infinity;
+              for (let i = 0; i < costumeSrcPalette.length; i++) {
+                const s = costumeSrcPalette[i];
+                const d = Math.hypot(s[0] - pickedRgb[0], s[1] - pickedRgb[1], s[2] - pickedRgb[2]);
+                if (d < bestDist) {
+                  bestDist = d;
+                  bestIdx = i;
+                }
+              }
+              if (bestDist <= 28) {
+                costumeColorIdx = bestIdx;
+                showStatusBanner(`PICKED COLOR #${bestIdx + 1} (${rgbToHexStr(pickedRgb)})`, '#FFD838', 1.2);
+              } else if (costumeSrcPalette.length < 24) {
+                costumeSrcPalette.push([...pickedRgb]);
+                costumeDstPalette.push([...pickedRgb]);
+                costumeColorIdx = costumeSrcPalette.length - 1;
+                showStatusBanner(`ADDED COLOR #${costumeColorIdx + 1} (${rgbToHexStr(pickedRgb)})`, '#6BFF95', 1.3);
+              } else {
+                costumeColorIdx = bestIdx;
+                showStatusBanner(`SELECTED NEAREST #${bestIdx + 1}`, '#FFD838', 1.2);
+              }
+            }
+          }
+        }
+        return;
+      }
+
+      // Detected Palette Swatch Grid (6x4, up to 24 colors) under character
+      const count = costumeDstPalette.length;
+      const cols = 6;
+      const swW = 64;
+      const swH = 26;
+      const gapX = 10;
+      const gapY = 6;
+      const gridW = cols * swW + (cols - 1) * gapX;
+      const startX = 320 - gridW / 2;
+      for (let i = 0; i < count; i++) {
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        const sx = startX + col * (swW + gapX);
+        const sy = 480 + row * (swH + gapY);
+        if (mx >= sx && mx <= sx + swW && my >= sy && my <= sy + swH) {
+          costumeColorIdx = i;
+          return;
+        }
+      }
+
+      // Hex Import Box
+      if (mx >= 755 && mx <= 1045 && my >= 96 && my <= 138) {
+        promptCostumeHexImport();
+        return;
+      }
+
+      // Copy / Paste
+      for (let c = 0; c < 2; c++) {
+        const by = 114 + c * 46;
+        if (Math.abs(mx - 1135) <= 75 && Math.abs(my - by) <= 18) {
+          if (c === 0) {
+            costumeCopiedRgb = [...getCostumeCurRgb()];
+            showStatusBanner('COPIED ' + rgbToHexStr(costumeCopiedRgb), '#FFD838', 1.2);
+          } else if (costumeCopiedRgb) {
+            setCostumeCurRgb([...costumeCopiedRgb]);
+            applyLiveCostumeRecolor(true);
+          }
+          return;
+        }
+      }
+
+      // Color Wheel
+      const dx = mx - 935;
+      const dy = my - 335;
+      if (Math.sqrt(dx * dx + dy * dy) <= 136) {
+        costumeDraggingWheel = true;
+        applyCostumeWheelPointer(mx, my);
+        return;
+      }
+
+      // Brightness Bar
+      if (mx >= 712 && mx <= 766 && my >= 200 && my <= 470) {
+        costumeDraggingBri = true;
+        applyCostumeBriPointer(my);
+        return;
+      }
+
+      // Quick Swatches
+      for (let s = 0; s < ADV_SWATCHES.length; s++) {
+        const col = s % 6;
+        const row = Math.floor(s / 6);
+        const sx = 740 + col * 44;
+        const sy = 500 + row * 44;
+        if (mx >= sx && mx <= sx + 36 && my >= sy && my <= sy + 36) {
+          setCostumeCurRgb([...ADV_SWATCHES[s]]);
+          applyLiveCostumeRecolor(true);
+          return;
+        }
+      }
+    }
+  }, true);
+
+  window.addEventListener('pointermove', (e) => {
+    if (gameState !== 'costume_editor') return;
+    if (!costumeDraggingWheel && !costumeDraggingBri) return;
+    const { mx, my } = getCanvasLogicalPos(e);
+    if (costumeDraggingWheel) applyCostumeWheelPointer(mx, my);
+    if (costumeDraggingBri) applyCostumeBriPointer(my);
+  }, { passive: true });
+
+  window.addEventListener('pointerup', () => {
+    if (costumeDraggingWheel || costumeDraggingBri) {
+      applyLiveCostumeRecolor(true);
+    }
+    costumeDraggingWheel = false;
+    costumeDraggingBri = false;
+  }, { passive: true });
+  function renderNoteColorsHubMenu() {
+    drawCustomizeNotesBg();
+
+    ctx.save();
+    drawFnfOutlinedText('CUSTOMIZE NOTES', CANVAS_WIDTH / 2, 92, 52, '#FFFFFF', 'center');
+    const activeBadge = (prefs.noteColorMode || 'simple').toUpperCase();
+    drawFnfOutlinedText('ACTIVE MODE: ' + activeBadge + '  |  CHOOSE AN EDITOR', CANVAS_WIDTH / 2, 138, 22, '#FFF5CC', 'center');
+
+    const items = [
+      {
+        title: 'SIMPLE EDITOR',
+        desc: 'QUICK HUE, SATURATION & BRIGHTNESS PER ARROW',
+      },
+      {
+        title: 'ADVANCED EDITOR',
+        desc: 'COLOR INNER, HIGHLIGHT & OUTLINE WITH RGB WHEEL',
+      },
+    ];
+
+    for (let i = 0; i < items.length; i++) {
+      const cardY = 270 + i * 165;
+      const selected = i === noteColorHubSelection && !noteColorConfirmTarget;
+
+      ctx.fillStyle = selected ? 'rgba(30, 26, 16, 0.65)' : 'rgba(30, 26, 16, 0.32)';
+      ctx.fillRect(CANVAS_WIDTH / 2 - 370, cardY - 58, 740, 126);
+      ctx.strokeStyle = selected ? '#FFFFFF' : 'rgba(30, 26, 16, 0.70)';
+      ctx.lineWidth = selected ? 4 : 2;
+      ctx.strokeRect(CANVAS_WIDTH / 2 - 370, cardY - 58, 740, 126);
+
+      const label = (selected ? '> ' : '  ') + items[i].title;
+      drawFnfOutlinedText(label, CANVAS_WIDTH / 2, cardY - 4, 40, selected ? '#FFFFFF' : '#E8DCA8', 'center');
+      drawFnfOutlinedText(items[i].desc, CANVAS_WIDTH / 2, cardY + 38, 20, selected ? '#FFD838' : '#D5C794', 'center');
+    }
+
+    drawFnfOutlinedText('< BACK TO OPTIONS (ESC)', 42, CANVAS_HEIGHT - 34, 26, '#FFFFFF', 'left');
+    drawFnfOutlinedText('ENTER / TAP TO OPEN', CANVAS_WIDTH - 42, CANVAS_HEIGHT - 34, 24, '#FFF5CC', 'right');
+
+    // Confirmation prompt when switching editors with saved colors in the other mode
+    if (noteColorConfirmTarget) {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+      const boxW = 780;
+      const boxH = 310;
+      const bx = (CANVAS_WIDTH - boxW) / 2;
+      const by = (CANVAS_HEIGHT - boxH) / 2;
+
+      ctx.fillStyle = '#241E12';
+      ctx.fillRect(bx, by, boxW, boxH);
+      ctx.strokeStyle = '#FFD838';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(bx, by, boxW, boxH);
+
+      drawFnfOutlinedText('OVERWRITE SAVED COLORS?', CANVAS_WIDTH / 2, by + 62, 36, '#FFD838', 'center');
+      drawFnfOutlinedText('YOU HAVE CUSTOM COLORS IN THE OTHER EDITOR.', CANVAS_WIDTH / 2, by + 114, 22, '#FFFFFF', 'center');
+      drawFnfOutlinedText('DELETE CURRENT SAVED COLORS AND SWITCH?', CANVAS_WIDTH / 2, by + 148, 22, '#FFF5CC', 'center');
+
+      const btnLabels = ['YES, DELETE & OPEN', 'CANCEL'];
+      for (let b = 0; b < 2; b++) {
+        const btnX = CANVAS_WIDTH / 2 + (b === 0 ? -185 : 185);
+        const btnY = by + 235;
+        const isSel = noteColorConfirmChoice === b;
+        ctx.fillStyle = isSel ? (b === 0 ? '#B83232' : '#4A422B') : 'rgba(255,255,255,0.12)';
+        ctx.fillRect(btnX - 155, btnY - 32, 310, 56);
+        ctx.strokeStyle = isSel ? '#FFFFFF' : '#887A55';
+        ctx.lineWidth = isSel ? 3 : 2;
+        ctx.strokeRect(btnX - 155, btnY - 32, 310, 56);
+        drawFnfOutlinedText(btnLabels[b], btnX, btnY + 6, 22, isSel ? '#FFFFFF' : '#D5C794', 'center');
+      }
+    }
+
+    ctx.restore();
+  }
+
+  function renderNoteColorsAdvancedMenu() {
+    drawCustomizeNotesBg();
+
+    const previewDirs = ['left', 'down', 'up', 'right'];
+    const curRgb = getAdvCurrentRgb();
+    const [curH, curS, curV] = rgbToHsv255(curRgb[0], curRgb[1], curRgb[2]);
+    const hexCode = rgbToHexStr(curRgb);
+
+    ctx.save();
+    drawFnfOutlinedText('ADVANCED NOTE EDITOR', CANVAS_WIDTH / 2, 58, 42, '#FFFFFF', 'center');
+
+    // --- LEFT PANEL: Part Tabs (INNER / HIGHLIGHT / OUTLINE), 4 Lane Selectors, Large Live Note ---
+    const leftCenterX = 330;
+
+    // 3 Part Selector Tabs
+    for (let p = 0; p < 3; p++) {
+      const tabX = 110 + p * 150;
+      const tabY = 128;
+      const isPartSel = advNotePart === p;
+      ctx.fillStyle = isPartSel ? 'rgba(30, 26, 16, 0.78)' : 'rgba(30, 26, 16, 0.34)';
+      ctx.fillRect(tabX - 68, tabY - 26, 136, 48);
+      ctx.strokeStyle = isPartSel ? '#FFD838' : 'rgba(30, 26, 16, 0.75)';
+      ctx.lineWidth = isPartSel ? 3 : 2;
+      ctx.strokeRect(tabX - 68, tabY - 26, 136, 48);
+      drawFnfOutlinedText(ADV_PART_LABELS[p], tabX, tabY + 6, 19, isPartSel ? '#FFD838' : '#E8DCA8', 'center');
+    }
+
+    // 4 Arrow Lane Buttons
+    for (let i = 0; i < 4; i++) {
+      const lx = 115 + i * 142;
+      const ly = 240;
+      const isLaneSel = advNoteLane === i;
+      ctx.fillStyle = isLaneSel ? 'rgba(30, 26, 16, 0.65)' : 'rgba(30, 26, 16, 0.28)';
+      ctx.fillRect(lx - 56, ly - 56, 112, 112);
+      ctx.strokeStyle = isLaneSel ? '#FFFFFF' : 'rgba(30, 26, 16, 0.65)';
+      ctx.lineWidth = isLaneSel ? 4 : 2;
+      ctx.strokeRect(lx - 56, ly - 56, 112, 112);
+
+      if (typeof noteRenderer !== 'undefined' && noteRenderer?.drawNote) {
+        noteRenderer.drawNote(ctx, previewDirs[i], lx, ly, isLaneSel ? 0.56 : 0.48, 1);
+      }
+    }
+
+    // Large Central Preview Card for Selected Arrow
+    const bigY = 465;
+    ctx.fillStyle = 'rgba(30, 26, 16, 0.42)';
+    ctx.fillRect(leftCenterX - 150, bigY - 135, 300, 270);
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(leftCenterX - 150, bigY - 135, 300, 270);
+
+    if (typeof noteRenderer !== 'undefined' && noteRenderer?.drawNote) {
+      noteRenderer.drawNote(ctx, previewDirs[advNoteLane], leftCenterX, bigY - 12, 1.25, 1);
+    }
+    drawFnfOutlinedText(
+      NOTE_LANE_NAMES[advNoteLane] + ' - ' + ADV_PART_LABELS[advNotePart],
+      leftCenterX,
+      bigY + 115,
+      22,
+      '#FFD838',
+      'center'
+    );
+
+    // --- RIGHT PANEL: Hex + RGB Readout, Brightness Bar, Color Wheel, Swatches, Copy/Paste ---
+    const rightCenterX = 920;
+
+    // Color swatch preview + HEX & RGB values
+    ctx.fillStyle = hexCode;
+    ctx.fillRect(rightCenterX - 245, 102, 54, 54);
+    ctx.strokeStyle = '#1E1A10';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(rightCenterX - 245, 102, 54, 54);
+
+    // Clickable Hex Import Box
+    ctx.fillStyle = 'rgba(30, 26, 16, 0.62)';
+    ctx.fillRect(rightCenterX - 165, 96, 290, 42);
+    ctx.strokeStyle = '#FFD838';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(rightCenterX - 165, 96, 290, 42);
+    drawFnfOutlinedText(hexCode + '  [HEX (H)]', rightCenterX - 20, 124, 24, '#FFFFFF', 'center');
+    drawFnfOutlinedText(`R:${curRgb[0]}  G:${curRgb[1]}  B:${curRgb[2]}`, rightCenterX - 20, 162, 21, '#FFF5CC', 'center');
+
+    // COPY & PASTE Buttons
+    const cpLabels = ['COPY (C)', 'PASTE (V)'];
+    for (let c = 0; c < 2; c++) {
+      const bx = 1135 + c * 0;
+      const by = 114 + c * 46;
+      ctx.fillStyle = 'rgba(30, 26, 16, 0.55)';
+      ctx.fillRect(bx - 75, by - 18, 150, 36);
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(bx - 75, by - 18, 150, 36);
+      drawFnfOutlinedText(cpLabels[c], bx, by + 6, 18, c === 1 && !advCopiedRgb ? '#999999' : '#FFFFFF', 'center');
+    }
+
+    // Brightness / Value Vertical Bar (Left of Wheel)
+    const briX = 720;
+    const briY = 205;
+    const briW = 38;
+    const briH = 260;
+    const [pureR, pureG, pureB] = hsvToRgb255(curH, curS, 1);
+    const briGrad = ctx.createLinearGradient(0, briY, 0, briY + briH);
+    briGrad.addColorStop(0, `rgb(${pureR},${pureG},${pureB})`);
+    briGrad.addColorStop(1, '#000000');
+    ctx.fillStyle = briGrad;
+    ctx.fillRect(briX, briY, briW, briH);
+    ctx.strokeStyle = '#1E1A10';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(briX, briY, briW, briH);
+
+    // Brightness indicator handle
+    const handleY = briY + (1 - curV) * briH;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(briX - 6, handleY - 5, briW + 12, 10);
+    ctx.strokeStyle = '#1E1A10';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(briX - 6, handleY - 5, briW + 12, 10);
+
+    // Color Wheel (Hue / Saturation)
+    const wheelR = 130;
+    const wheelCX = 935;
+    const wheelCY = 335;
+    const wheelCanvas = getColorWheelCanvas(wheelR);
+    ctx.drawImage(wheelCanvas, wheelCX - wheelR, wheelCY - wheelR);
+    ctx.beginPath();
+    ctx.arc(wheelCX, wheelCY, wheelR, 0, Math.PI * 2);
+    ctx.strokeStyle = '#1E1A10';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    // Wheel cursor dot
+    const rad = (curH * Math.PI) / 180;
+    const dotX = wheelCX + Math.cos(rad) * curS * wheelR;
+    const dotY = wheelCY + Math.sin(rad) * curS * wheelR;
+    ctx.beginPath();
+    ctx.arc(dotX, dotY, 8, 0, Math.PI * 2);
+    ctx.fillStyle = hexCode;
+    ctx.fill();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Quick Swatches Palette (2 rows x 6 cols below wheel)
+    const swStartX = 740;
+    const swStartY = 500;
+    const swSize = 36;
+    const swGap = 8;
+    for (let s = 0; s < ADV_SWATCHES.length; s++) {
+      const col = s % 6;
+      const row = Math.floor(s / 6);
+      const sx = swStartX + col * (swSize + swGap);
+      const sy = swStartY + row * (swSize + swGap);
+      const sw = ADV_SWATCHES[s];
+      ctx.fillStyle = `rgb(${sw[0]},${sw[1]},${sw[2]})`;
+      ctx.fillRect(sx, sy, swSize, swSize);
+      ctx.strokeStyle = '#1E1A10';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(sx, sy, swSize, swSize);
+    }
+
+    // Bottom Navigation & Reset Controls
+    drawFnfOutlinedText('< BACK (ESC)', 42, CANVAS_HEIGHT - 30, 24, '#FFFFFF', 'left');
+    drawFnfOutlinedText('TAB: PART  |  Q/E: ARROW  |  R: RESET PART  |  SHIFT+R: RESET ARROW', CANVAS_WIDTH / 2 + 20, CANVAS_HEIGHT - 30, 18, '#FFF5CC', 'center');
+    drawFnfOutlinedText('RESET PART (R)', CANVAS_WIDTH - 42, CANVAS_HEIGHT - 30, 22, '#FF9E9E', 'right');
+    ctx.restore();
+  }
+
+  function applyAdvWheelPointer(mx, my) {
+    const wheelR = 130;
+    const wheelCX = 935;
+    const wheelCY = 335;
+    const dx = mx - wheelCX;
+    const dy = my - wheelCY;
+    const dist = Math.min(wheelR, Math.sqrt(dx * dx + dy * dy));
+    const deg = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+    const sat = dist / wheelR;
+    const cur = getAdvCurrentRgb();
+    const [, , curV] = rgbToHsv255(cur[0], cur[1], cur[2]);
+    const val = curV < 0.08 ? 1 : curV;
+    setAdvCurrentRgb(hsvToRgb255(deg, sat, val), advDraggingWheel);
+  }
+
+  function applyAdvBriPointer(my) {
+    const briY = 205;
+    const briH = 260;
+    const v = Math.max(0, Math.min(1, 1 - (my - briY) / briH));
+    const cur = getAdvCurrentRgb();
+    const [curH, curS] = rgbToHsv255(cur[0], cur[1], cur[2]);
+    setAdvCurrentRgb(hsvToRgb255(curH, curS, v), advDraggingBri);
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (gameState === 'note_colors_hub') {
+      if (/^F([1-9]|1[0-2])$/.test(e.code)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (noteColorConfirmTarget) {
+        if (e.code === 'Escape' || e.code === 'Backspace') {
+          noteColorConfirmTarget = null;
+        } else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight' || e.code === 'KeyA' || e.code === 'KeyD') {
+          noteColorConfirmChoice = (noteColorConfirmChoice + 1) % 2;
+        } else if (e.code === 'Enter' || e.code === 'Space') {
+          const target = noteColorConfirmTarget;
+          noteColorConfirmTarget = null;
+          if (noteColorConfirmChoice === 0) {
+            resetAllNoteColorsToDefault();
+            prefs.noteColorMode = target;
+            savePrefs(prefs);
+            if (target === 'simple') {
+              noteColorLane = 0;
+              noteColorProp = 0;
+              gameState = 'note_colors';
+            } else {
+              advNoteLane = 0;
+              advNotePart = 0;
+              gameState = 'note_colors_advanced';
+            }
+          }
+        }
+        return;
+      }
+
+      if (e.code === 'Escape' || e.code === 'Backspace') {
+        gameState = 'options';
+      } else if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'ArrowDown' || e.code === 'KeyS') {
+        noteColorHubSelection = (noteColorHubSelection + 1) % 2;
+      } else if (e.code === 'Enter' || e.code === 'Space') {
+        openNoteEditorWithCheck(noteColorHubSelection === 0 ? 'simple' : 'advanced');
+      }
+    } else if (gameState === 'note_colors_advanced') {
+      if (/^F([1-9]|1[0-2])$/.test(e.code)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.code === 'Escape' || e.code === 'Backspace') {
+        flushNoteColorChanges();
+        gameState = 'note_colors_hub';
+      } else if (e.code === 'Tab' || e.code === 'ControlLeft' || e.code === 'ControlRight') {
+        advNotePart = (advNotePart + 1) % 3;
+      } else if (e.code === 'KeyQ') {
+        advNoteLane = (advNoteLane + 3) % 4;
+      } else if (e.code === 'KeyE') {
+        advNoteLane = (advNoteLane + 1) % 4;
+      } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+        const cur = getAdvCurrentRgb();
+        const [h, s, v] = rgbToHsv255(cur[0], cur[1], cur[2]);
+        setAdvCurrentRgb(hsvToRgb255((h + 350) % 360, s || 0.85, v || 0.9));
+      } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+        const cur = getAdvCurrentRgb();
+        const [h, s, v] = rgbToHsv255(cur[0], cur[1], cur[2]);
+        setAdvCurrentRgb(hsvToRgb255((h + 10) % 360, s || 0.85, v || 0.9));
+      } else if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+        const cur = getAdvCurrentRgb();
+        const [h, s, v] = rgbToHsv255(cur[0], cur[1], cur[2]);
+        setAdvCurrentRgb(hsvToRgb255(h, s, Math.min(1, v + 0.05)));
+      } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+        const cur = getAdvCurrentRgb();
+        const [h, s, v] = rgbToHsv255(cur[0], cur[1], cur[2]);
+        setAdvCurrentRgb(hsvToRgb255(h, s, Math.max(0, v - 0.05)));
+      } else if (e.code === 'KeyH') {
+        promptAdvHexImport();
+      } else if (e.code === 'KeyC') {
+        advCopiedRgb = [...getAdvCurrentRgb()];
+        showStatusBanner('COPIED ' + rgbToHexStr(advCopiedRgb), '#FFD838', 1.2);
+      } else if (e.code === 'KeyV' && advCopiedRgb) {
+        setAdvCurrentRgb([...advCopiedRgb]);
+      } else if (e.code === 'KeyR') {
+        const def = ADV_DEFAULT_PARTS[advNoteLane];
+        if (e.shiftKey) {
+          prefs.notePartColors[advNoteLane] = {
+            inner: [...def.inner],
+            highlight: [...def.highlight],
+            outline: [...def.outline],
+          };
+          savePrefs(prefs);
+          if (typeof noteRenderer !== 'undefined' && noteRenderer?.rebuildColoredSprites) {
+            noteRenderer.rebuildColoredSprites(prefs.noteColors, 'advanced', prefs.notePartColors);
+          }
+        } else {
+          const key = ADV_PART_KEYS[advNotePart];
+          setAdvCurrentRgb([...def[key]]);
+        }
+      }
+    }
+  }, true);
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (gameState === 'note_colors_hub') {
+      if (/^F([1-9]|1[0-2])$/.test(e.code)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const { mx, my } = getCanvasLogicalPos(e);
+
+      if (noteColorConfirmTarget) {
+        const by = (CANVAS_HEIGHT - 310) / 2;
+        const btnY = by + 235;
+        for (let b = 0; b < 2; b++) {
+          const btnX = CANVAS_WIDTH / 2 + (b === 0 ? -185 : 185);
+          if (Math.abs(mx - btnX) <= 155 && Math.abs(my - (btnY - 4)) <= 30) {
+            noteColorConfirmChoice = b;
+            const target = noteColorConfirmTarget;
+            noteColorConfirmTarget = null;
+            if (b === 0) {
+              resetAllNoteColorsToDefault();
+              prefs.noteColorMode = target;
+              savePrefs(prefs);
+              if (target === 'simple') {
+                noteColorLane = 0;
+                noteColorProp = 0;
+                gameState = 'note_colors';
+              } else {
+                advNoteLane = 0;
+                advNotePart = 0;
+                gameState = 'note_colors_advanced';
+              }
+            }
+            return;
+          }
+        }
+        return;
+      }
+
+      if (mx <= 380 && my >= CANVAS_HEIGHT - 80) {
+        gameState = 'options';
+        return;
+      }
+      for (let i = 0; i < 2; i++) {
+        const cardY = 270 + i * 165;
+        if (Math.abs(mx - CANVAS_WIDTH / 2) <= 370 && Math.abs(my - (cardY + 5)) <= 64) {
+          noteColorHubSelection = i;
+          openNoteEditorWithCheck(i === 0 ? 'simple' : 'advanced');
+          return;
+        }
+      }
+    } else if (gameState === 'note_colors_advanced') {
+      if (/^F([1-9]|1[0-2])$/.test(e.code)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const { mx, my } = getCanvasLogicalPos(e);
+
+      // Back button
+      if (mx <= 280 && my >= CANVAS_HEIGHT - 70) {
+        gameState = 'note_colors_hub';
+        return;
+      }
+      // Reset Part button
+      if (mx >= CANVAS_WIDTH - 280 && my >= CANVAS_HEIGHT - 70) {
+        const def = ADV_DEFAULT_PARTS[advNoteLane];
+        const key = ADV_PART_KEYS[advNotePart];
+        setAdvCurrentRgb([...def[key]]);
+        return;
+      }
+      // 3 Part Tabs
+      for (let p = 0; p < 3; p++) {
+        const tabX = 110 + p * 150;
+        if (Math.abs(mx - tabX) <= 68 && Math.abs(my - 126) <= 26) {
+          advNotePart = p;
+          return;
+        }
+      }
+      // 4 Arrow Lane Boxes
+      for (let i = 0; i < 4; i++) {
+        const lx = 115 + i * 142;
+        if (Math.abs(mx - lx) <= 58 && Math.abs(my - 240) <= 58) {
+          advNoteLane = i;
+          return;
+        }
+      }
+      // Hex Import Box click
+      if (mx >= 755 && mx <= 1045 && my >= 96 && my <= 138) {
+        promptAdvHexImport();
+        return;
+      }
+      // Copy / Paste buttons
+      for (let c = 0; c < 2; c++) {
+        const by = 114 + c * 46;
+        if (Math.abs(mx - 1135) <= 75 && Math.abs(my - by) <= 18) {
+          if (c === 0) {
+            advCopiedRgb = [...getAdvCurrentRgb()];
+            showStatusBanner('COPIED ' + rgbToHexStr(advCopiedRgb), '#FFD838', 1.2);
+          } else if (advCopiedRgb) {
+            setAdvCurrentRgb([...advCopiedRgb]);
+          }
+          return;
+        }
+      }
+      // Color Wheel
+      const dx = mx - 935;
+      const dy = my - 335;
+      if (Math.sqrt(dx * dx + dy * dy) <= 136) {
+        advDraggingWheel = true;
+        applyAdvWheelPointer(mx, my);
+        return;
+      }
+      // Brightness Bar
+      if (mx >= 712 && mx <= 766 && my >= 200 && my <= 470) {
+        advDraggingBri = true;
+        applyAdvBriPointer(my);
+        return;
+      }
+      // Swatches
+      for (let s = 0; s < ADV_SWATCHES.length; s++) {
+        const col = s % 6;
+        const row = Math.floor(s / 6);
+        const sx = 740 + col * 44;
+        const sy = 500 + row * 44;
+        if (mx >= sx && mx <= sx + 36 && my >= sy && my <= sy + 36) {
+          setAdvCurrentRgb([...ADV_SWATCHES[s]]);
+          return;
+        }
+      }
+    }
+  }, true);
+
+  window.addEventListener('pointermove', (e) => {
+    if (gameState !== 'note_colors_advanced') return;
+    if (!advDraggingWheel && !advDraggingBri) return;
+    const { mx, my } = getCanvasLogicalPos(e);
+    if (advDraggingWheel) applyAdvWheelPointer(mx, my);
+    if (advDraggingBri) applyAdvBriPointer(my);
+  }, { passive: true });
+
+  window.addEventListener('pointerup', () => {
+    if (advDraggingWheel || advDraggingBri) flushNoteColorSave();
+    if (advDraggingWheel || advDraggingBri) flushNoteColorChanges();
+    advDraggingWheel = false;
+    advDraggingBri = false;
+  }, { passive: true });
+
+function renderNoteColorsMenu() {
+    const now = performance.now();
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastOptionsRenderTime) / 1000));
+    lastOptionsRenderTime = now;
+    hoverBoxes = [];
+
+    if (menuBgImg || menuDesatImg) {
+      ctx.drawImage(menuBgImg || menuDesatImg, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+      ctx.fillStyle = 'rgba(12, 10, 24, 0.36)';
+      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    } else {
+      ctx.fillStyle = '#1E1B38';
+      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    }
+
+    const layoutLabels = {
+      vslice: 'V-SLICE',
+      middlescroll: 'MIDDLESCROLL',
+      classic: 'CLASSIC',
+    };
+
+    const scrollLabel = prefs.layout === 'vslice'
+      ? 'DOWNSCROLL LOCKED'
+      : (prefs.downscroll ? 'DOWNSCROLL' : 'UPSCROLL');
+
+    const oppLabel = prefs.opponentId === 'auto'
+      ? 'AUTO'
+      : (CHARACTER_REGISTRY[prefs.opponentId]?.label || 'DAD').toUpperCase();
+
+    ctx.save();
+    drawFnfOutlinedText('CUSTOMIZE NOTES', CANVAS_WIDTH / 2, 76, 48, '#FFFFFF', 'center');
+    drawFnfOutlinedText('UP/DOWN: PROPERTY  |  LEFT/RIGHT: ADJUST  |  Q/E OR TAP: LANE  |  R: RESET  |  ESC: BACK', CANVAS_WIDTH / 2, 114, 19, '#FFF5CC', 'center');
+
+    const startX = CANVAS_WIDTH / 2 - 255;
+    const previewY = 235;
+    const previewDirs = ['left', 'down', 'up', 'right'];
+    for (let i = 0; i < 4; i++) {
+      const px = startX + i * 170;
+      const selected = i === noteColorLane;
+
+      ctx.fillStyle = selected ? 'rgba(30, 26, 16, 0.48)' : 'rgba(30, 26, 16, 0.24)';
+      ctx.fillRect(px - 68, previewY - 68, 136, 136);
+      ctx.strokeStyle = selected ? '#FFFFFF' : 'rgba(30, 26, 16, 0.65)';
+      ctx.lineWidth = selected ? 4 : 2;
+      ctx.strokeRect(px - 68, previewY - 68, 136, 136);
+
+      if (typeof noteRenderer !== 'undefined' && noteRenderer?.drawNote) {
+        noteRenderer.drawNote(ctx, previewDirs[i], px, previewY, selected ? 0.72 : 0.62, 1);
+      }
+
+      drawFnfOutlinedText(NOTE_LANE_NAMES[i], px, previewY + 98, 24, selected ? '#FFFFFF' : '#E8DCA8', 'center');
+    }
+
+    const curVals = prefs.noteColors[noteColorLane] || [0, 0, 0];
+    const limits = [180, 100, 100];
+    for (let p = 0; p < 3; p++) {
+      const rowY = 412 + p * 78;
+      const isRowSel = p === noteColorProp;
+      const color = isRowSel ? '#FFFFFF' : '#E8DCA8';
+      const prefix = isRowSel ? '> ' : '  ';
+      const propName = NOTE_PROP_NAMES[p] || ['HUE', 'SATURATION', 'BRIGHTNESS'][p];
+
+      drawFnfOutlinedText(prefix + propName, CANVAS_WIDTH / 2 - 420, rowY, 34, color, 'left');
+
+      const barW = 230;
+      const barX = CANVAS_WIDTH / 2 - 55;
+      ctx.fillStyle = '#1E1A10';
+      ctx.fillRect(barX - 3, rowY - 19, barW + 6, 16);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.fillRect(barX, rowY - 16, barW, 10);
+      const norm = (curVals[p] + limits[p]) / (limits[p] * 2);
+      ctx.fillStyle = isRowSel ? '#FFFFFF' : '#FFD838';
+      ctx.fillRect(barX + norm * barW - 7, rowY - 23, 14, 24);
+
+      const val = Number(curVals[p]) || 0;
+      const valNum = val > 0 ? '+' + val : String(val);
+      drawFnfOutlinedText('< ' + valNum + ' >', CANVAS_WIDTH / 2 + 420, rowY, 34, color, 'right');
+    }
+
+    drawFnfOutlinedText('< BACK (ESC)', 42, CANVAS_HEIGHT - 34, 26, '#FFFFFF', 'left');
+    drawFnfOutlinedText('RESET LANE (R)', CANVAS_WIDTH - 42, CANVAS_HEIGHT - 34, 26, '#FF9E9E', 'right');
+    ctx.restore();
+  }
+
+
+  window.addEventListener('keydown', (e) => {
+    if (gameState !== 'note_colors') return;
+    if (/^F([1-9]|1[0-2])$/.test(e.code)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.code === 'Escape' || e.code === 'Backspace') {
+      flushNoteColorChanges();
+      gameState = 'note_colors_hub';
+    } else if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+      noteColorProp = (noteColorProp + 2) % 3;
+    } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+      noteColorProp = (noteColorProp + 1) % 3;
+    } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+      adjustNoteColorValue(-1);
+    } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+      adjustNoteColorValue(1);
+    } else if (e.code === 'KeyQ') {
+      noteColorLane = (noteColorLane + 3) % 4;
+    } else if (e.code === 'KeyE') {
+      noteColorLane = (noteColorLane + 1) % 4;
+    } else if (e.code === 'KeyR') {
+      prefs.noteColors[noteColorLane] = [0, 0, 0];
+      savePrefs(prefs);
+      if (typeof noteRenderer !== 'undefined' && noteRenderer?.rebuildColoredSprites) noteRenderer.rebuildColoredSprites(prefs.noteColors, prefs.noteColorMode, prefs.notePartColors);
+    }
+  }, true);
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (gameState !== 'note_colors') return;
+    if (/^F([1-9]|1[0-2])$/.test(e.code)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const { mx, my } = getCanvasLogicalPos(e);
+
+    // Back button (bottom-left)
+    if (mx <= 290 && my >= CANVAS_HEIGHT - 80) {
+      gameState = 'note_colors_hub';
+      return;
+    }
+    // Reset button (bottom-right)
+    if (mx >= CANVAS_WIDTH - 310 && my >= CANVAS_HEIGHT - 80) {
+      prefs.noteColors[noteColorLane] = [0, 0, 0];
+      savePrefs(prefs);
+      if (typeof noteRenderer !== 'undefined' && noteRenderer?.rebuildColoredSprites) noteRenderer.rebuildColoredSprites(prefs.noteColors, prefs.noteColorMode, prefs.notePartColors);
+      return;
+    }
+    // 4 Note lane boxes
+    const startX = CANVAS_WIDTH / 2 - 240;
+    const previewY = 235;
+    if (Math.abs(my - previewY) <= 85) {
+      for (let i = 0; i < 4; i++) {
+        if (Math.abs(mx - (startX + i * 160)) <= 72) {
+          noteColorLane = i;
+          return;
+        }
+      }
+    }
+    // 3 Property rows & < / > adjustment
+    for (let p = 0; p < 3; p++) {
+      const rowY = 405 + p * 78;
+      if (Math.abs(my - (rowY - 12)) <= 32) {
+        noteColorProp = p;
+        if (mx > CANVAS_WIDTH / 2 + 120) {
+          adjustNoteColorValue(mx > CANVAS_WIDTH / 2 + 250 ? 1 : -1);
+        }
+        return;
+      }
+    }
+  }, true);
+
+  async function activateOptionRow(idx, dir = 0) {
+    const step = dir === -1 ? -1 : 1;
     if (idx === 0) {
       const order = ['vslice', 'middlescroll', 'classic'];
-      prefs.layout = order[(order.indexOf(prefs.layout) + 1) % order.length];
+      const cur = Math.max(0, order.indexOf(prefs.layout));
+      prefs.layout = order[(cur + step + order.length) % order.length];
       if (prefs.layout === 'vslice') prefs.downscroll = true;
       savePrefs(prefs);
     } else if (idx === 1) {
@@ -3018,15 +5429,51 @@ export async function init() {
       savePrefs(prefs);
     } else if (idx === 4) {
       const allOpps = ['auto', ...OPPONENT_KEYS];
-      const nextIdx = (allOpps.indexOf(prefs.opponentId) + 1) % allOpps.length;
+      const cur = Math.max(0, allOpps.indexOf(prefs.opponentId));
+      const nextIdx = (cur + step + allOpps.length) % allOpps.length;
       prefs.opponentId = allOpps[nextIdx];
       savePrefs(prefs);
       await setStageCast(activePlayerId, 'gf', prefs.opponentId === 'auto' ? 'dad' : prefs.opponentId, false);
-    } else if (idx === 5) {
+    } else if (idx === 5 && dir === 0) {
       enterOffsetState();
-    } else if (idx >= 6 && idx <= 9) {
+    } else if (idx >= 6 && idx <= 9 && dir === 0) {
+      rebindingBotplayKey = false;
       rebindingDir = idx - 6;
     } else if (idx === 10) {
+      prefs.botplay = !prefs.botplay;
+      savePrefs(prefs);
+    } else if (idx === 11 && dir === 0) {
+      rebindingDir = -1;
+      rebindingBotplayKey = true;
+    } else if (idx === 12) {
+      const caps = [30, 45, 60, 75, 90, 120, 0];
+      const cur = Math.max(0, caps.indexOf(Number(prefs.fpsCap)));
+      prefs.fpsCap = caps[(cur + step + caps.length) % caps.length];
+      savePrefs(prefs);
+    } else if (idx === 13) {
+      prefs.showFps = !prefs.showFps;
+      savePrefs(prefs);
+    } else if (idx === 14) {
+      prefs.potatoMode = !prefs.potatoMode;
+      savePrefs(prefs);
+      for (const [k, stgBundle] of Array.from(loadedStages.entries())) {
+        if (stgBundle?.composite) {
+          stgBundle.composite.width = 0;
+          stgBundle.composite.height = 0;
+        }
+        loadedStages.delete(k);
+      }
+      if (activeStageId && activeStageId !== 'stage') {
+        await loadStageBundle(activeStageId);
+      }
+      showStatusBanner(prefs.potatoMode ? 'POTATO MODE: ON (CRUNCHY)' : 'POTATO MODE: OFF', '#FFD838', 2.0);
+    } else if (idx === 15 && dir === 0) {
+      noteColorHubSelection = 0;
+      gameState = 'note_colors_hub';
+    } else if (idx === 16 && dir === 0) {
+      openCostumesHub();
+    } else if (idx === 17 && dir === 0) {
+      rebindingBotplayKey = false;
       exitOptionsMenu();
     }
   }
@@ -3040,7 +5487,15 @@ export async function init() {
   }
 
   canvas.addEventListener('pointerdown', (e) => {
+    if (e.target && typeof e.target.closest === 'function' && e.target.closest('#online-panel')) return;
     const { x: mx, y: my } = getCanvasCoords(e.clientX, e.clientY);
+
+    const fsRect = getFullscreenButtonRect();
+    if (fsRect && mx >= fsRect.x && mx <= fsRect.x + fsRect.w && my >= fsRect.y && my <= fsRect.y + fsRect.h) {
+      suppressNextClick = true;
+      toggleFullscreenMode();
+      return;
+    }
 
     if (gameState === 'title') {
       titleEntered = true;
@@ -3049,13 +5504,30 @@ export async function init() {
       return;
     }
 
-    if ((gameState === 'playing' || gameState === 'countdown') && prefs.layout === 'vslice') {
-      const lane = Math.min(3, Math.max(0, Math.floor((mx / CANVAS_WIDTH) * 4)));
+    const isTouchInput = e.pointerType === 'touch' || e.pointerType === 'pen' || ('ontouchstart' in window && navigator.maxTouchPoints > 0);
+    if ((gameState === 'playing' || gameState === 'countdown') && (prefs.layout === 'vslice' || isTouchInput)) {
+      // Top-right mobile pause button hit area
+      if (isTouchInput && mx >= CANVAS_WIDTH - 96 && my <= 84) {
+        pauseGameplay();
+        return;
+      }
+      const lane = getDirectTouchLane(mx, my);
+      if (lane === -1) return;
       activeTouches.set(e.pointerId, lane);
       heldDirs[lane] = true;
       if (gameState === 'playing') triggerNoteHit(lane);
       else getStrumsForSide(getLocalSide()).setState(lane, 'press');
       return;
+    }
+
+    if (isTouchInput && ['freeplay', 'story', 'options', 'paused'].includes(gameState)) {
+      touchScrollState = {
+        pointerId: e.pointerId,
+        startY: my,
+        lastY: my,
+        accumY: 0,
+        moved: false,
+      };
     }
 
     if (gameState === 'offsets' && onComboMenu) {
@@ -3081,6 +5553,52 @@ export async function init() {
   canvas.addEventListener('pointermove', (e) => {
     const { x: mx, y: my } = getCanvasCoords(e.clientX, e.clientY);
 
+    if (touchScrollState.pointerId === e.pointerId) {
+      const dy = my - touchScrollState.lastY;
+      touchScrollState.lastY = my;
+      if (Math.abs(my - touchScrollState.startY) > 14) {
+        touchScrollState.moved = true;
+        suppressNextClick = true;
+      }
+      if (touchScrollState.moved) {
+        touchScrollState.accumY += dy;
+        const stepPx = 58;
+        while (Math.abs(touchScrollState.accumY) >= stepPx) {
+          const dir = touchScrollState.accumY > 0 ? -1 : 1;
+          touchScrollState.accumY -= (touchScrollState.accumY > 0 ? stepPx : -stepPx);
+          if (gameState === 'freeplay') {
+            const list = getFilteredFreeplayItems();
+            fpSelected = (fpSelected + dir + list.length) % list.length;
+            updateFreeplayPreview();
+          } else if (gameState === 'story') {
+            storyWeekIdx = (storyWeekIdx + dir + STORY_WEEKS.length) % STORY_WEEKS.length;
+          } else if (gameState === 'options' && rebindingDir === -1 && !rebindingBotplayKey) {
+            optionSelection = (optionSelection + dir + 17) % 17;
+          } else if (gameState === 'paused') {
+            const count = fpReturnMode === 'online' ? 3 : 5;
+            pauseSelection = (pauseSelection + dir + count) % count;
+          }
+        }
+        return;
+      }
+    }
+
+    if ((gameState === 'playing' || gameState === 'countdown') && activeTouches.has(e.pointerId)) {
+      const prevLane = activeTouches.get(e.pointerId);
+      const nextLane = getDirectTouchLane(mx, my);
+      if (nextLane === -1) {
+        activeTouches.delete(e.pointerId);
+        releaseTouchLaneIfUnused(prevLane, e.pointerId);
+      } else if (nextLane !== prevLane) {
+        activeTouches.set(e.pointerId, nextLane);
+        releaseTouchLaneIfUnused(prevLane, e.pointerId);
+        heldDirs[nextLane] = true;
+        if (gameState === 'playing') triggerNoteHit(nextLane);
+        else getStrumsForSide(getLocalSide()).setState(nextLane, 'press');
+      }
+      return;
+    }
+
     if (gameState === 'offsets' && draggingComboTarget) {
       const dx = Math.round(mx - dragStartMouse.x);
       const dy = Math.round(my - dragStartMouse.y);
@@ -3099,22 +5617,34 @@ export async function init() {
       if (mx >= box.x && mx <= box.x + box.w && my >= box.y && my <= box.y + box.h) {
         if (gameState === 'menu') menuSelection = box.index;
         if (gameState === 'paused') pauseSelection = box.index;
-        if (gameState === 'options' && rebindingDir === -1) optionSelection = box.index;
+        if (gameState === 'options' && rebindingDir === -1 && !rebindingBotplayKey) optionSelection = box.index;
       }
     }
   });
 
-  window.addEventListener('pointerup', (e) => {
+  const clearPointerState = (e) => {
     draggingComboTarget = null;
+    if (touchScrollState.pointerId === e.pointerId) {
+      touchScrollState.pointerId = null;
+      touchScrollState.moved = false;
+    }
     if (activeTouches.has(e.pointerId)) {
       const lane = activeTouches.get(e.pointerId);
       activeTouches.delete(e.pointerId);
-      heldDirs[lane] = false;
-      getStrumsForSide(getLocalSide()).setState(lane, 'static');
+      releaseTouchLaneIfUnused(lane, e.pointerId);
     }
+  };
+  window.addEventListener('pointerup', clearPointerState);
+  window.addEventListener('pointercancel', (e) => {
+    suppressNextClick = false;
+    clearPointerState(e);
   });
 
   canvas.addEventListener('click', (e) => {
+    if (suppressNextClick) {
+      suppressNextClick = false;
+      return;
+    }
     const { x: mx, y: my } = getCanvasCoords(e.clientX, e.clientY);
 
     for (const box of hoverBoxes) {
@@ -3163,7 +5693,7 @@ export async function init() {
               updateFreeplayPreview();
             }
           }
-        } else if (gameState === 'options' && rebindingDir === -1) {
+        } else if (gameState === 'options' && rebindingDir === -1 && !rebindingBotplayKey) {
           activateOptionRow(box.index);
         } else if (gameState === 'offsets') {
           if (box.action === 'toggleMode') onComboMenu = !onComboMenu;
@@ -3233,14 +5763,60 @@ export async function init() {
     ctx.restore();
   }
 
-  function getFreeplayRank(accuracy) {
-    if (accuracy >= 100) return 'P';
-    if (accuracy >= 95) return 'S';
-    if (accuracy >= 90) return 'A';
-    if (accuracy >= 80) return 'B';
-    if (accuracy >= 70) return 'C';
-    if (accuracy >= 60) return 'D';
-    return 'F';
+  function getFreeplayRank(accuracy, isFullCombo = false) {
+    if (accuracy >= 100 || (accuracy >= 95 && isFullCombo)) return 'P_GOLD';
+    if (accuracy >= 95) return 'P';
+    if (accuracy >= 90) return 'E';
+    if (accuracy >= 80) return 'G_GREAT';
+    if (accuracy >= 60) return 'G_GOOD';
+    return 'L';
+  }
+
+  function drawRankBadge(rankKey, x, y, now, scale = 1.0, center = false) {
+    const animMap = {
+      P_GOLD: 'PERFECT rank GOLD',
+      P: 'PERFECT rank',
+      E: 'EXCELLENT rank',
+      G_GREAT: 'GREAT rank',
+      G_GOOD: 'GOOD rank',
+      L: 'LOSS rank',
+    };
+    const labelMap = {
+      P_GOLD: 'P',
+      P: 'P',
+      E: 'E',
+      G_GREAT: 'G',
+      G_GOOD: 'G',
+      L: 'L',
+    };
+    const colorMap = {
+      P_GOLD: '#FFD838',
+      P: '#FF66D9',
+      E: '#FDE047',
+      G_GREAT: '#FB923C',
+      G_GOOD: '#E2E8F0',
+      L: '#60A5FA',
+    };
+
+    const animPrefix = animMap[rankKey] || 'LOSS rank';
+    if (fpRankBadgesAtlas) {
+      const frames = getAtlasAnimFrames(fpRankBadgesAtlas, animPrefix);
+      if (frames.length > 0) {
+        const frameIdx = Math.min(frames.length - 1, Math.floor((now / 42) % frames.length));
+        drawSparrowFrame(ctx, fpRankBadgesAtlas, frames[frameIdx], x, y, {
+          scale,
+          center,
+        });
+        return true;
+      }
+    }
+
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.font = `bold ${Math.round(32 * scale)}px "You're Gone", "VCR OSD Mono Bold", sans-serif`;
+    drawShadowText(labelMap[rankKey] || 'L', center ? x : x + 20 * scale, center ? y + 10 * scale : y + 32 * scale, colorMap[rankKey] || '#FFFFFF', 2);
+    ctx.restore();
+    return false;
   }
 
   function drawRatingAndCombo(ratingKey, comboCount, rX, rY, cX, cY, alpha = 1) {
@@ -3468,7 +6044,14 @@ export async function init() {
     if (usingPhillyStage) {
       stg.stageRenderer.draw(ctx, camera.scrollX, camera.scrollY, performance.now() / 1000);
     } else {
-      ctx.drawImage(activeComposite, -600 - camera.scrollX * 0.9, -350 - camera.scrollY * 0.9);
+      const compScale = activeComposite._bakeScale || stageBakeScale;
+      ctx.drawImage(
+        activeComposite,
+        -600 - camera.scrollX * 0.9,
+        -350 - camera.scrollY * 0.9,
+        activeComposite.width / compScale,
+        activeComposite.height / compScale
+      );
     }
 
     ctx.save();
@@ -3552,7 +6135,7 @@ export async function init() {
     ctx.textAlign = 'center';
     ctx.font = 'bold 20px "VCR OSD Mono", "Segoe UI", sans-serif';
     drawShadowText(
-      `${activeSongMeta.title.toUpperCase()} [${activeDiffName.toUpperCase()}]  •  SCORE: ${score}`,
+      `${activeSongMeta.title.toUpperCase()} [${activeDiffName.toUpperCase()}] - SCORE: ${score}`,
       CANVAS_WIDTH / 2,
       168,
       '#94A3B8',
@@ -3630,7 +6213,7 @@ export async function init() {
     ctx.textAlign = 'center';
     ctx.font = 'bold 22px "VCR OSD Mono", "Segoe UI", sans-serif';
     drawShadowText(
-      `${loadState.diffLabel}  •  CHAR: ${loadState.charLabel}`,
+      `${loadState.diffLabel} - CHAR: ${loadState.charLabel}`,
       CANVAS_WIDTH / 2,
       395,
       isPico ? '#A3E635' : '#38BDF8',
@@ -3720,6 +6303,12 @@ export async function init() {
         timeNow: now,
       });
     }
+
+    ctx.save();
+    ctx.textAlign = 'right';
+    ctx.font = 'bold 16px "Quantico", "VCR OSD Mono", sans-serif';
+    drawShadowText('POWERED BY MF ENGINE v1.0', CANVAS_WIDTH - 20, CANVAS_HEIGHT - 16, '#94A3B8', 2);
+    ctx.restore();
   }
 
   function renderMainMenu(dt, now) {
@@ -3763,7 +6352,7 @@ export async function init() {
     ctx.save();
     ctx.textAlign = 'left';
     ctx.font = 'bold 16px "VCR OSD Mono", "Segoe UI", sans-serif';
-    drawShadowText('MULTI FUNK v1.0  •  V-SLICE WEB ENGINE', 16, CANVAS_HEIGHT - 16, '#FFFFFF', 2);
+    drawShadowText('MF ENGINE v1.0  •  V-SLICE + PSYCH WEB ENGINE', 16, CANVAS_HEIGHT - 16, '#FFFFFF', 2);
     ctx.restore();
   }
 
@@ -3791,7 +6380,7 @@ export async function init() {
     }
 
     const skinName = onlineSkinLabels[player.skin] || 'BF';
-    drawShadowText(`${player.username} • ${skinName}`, cardX + 16, cardY + 32, '#FFFFFF', 2);
+    drawShadowText(`${player.username} - ${skinName}`, cardX + 16, cardY + 32, '#FFFFFF', 2);
     ctx.font = '16px "5by7", "VCR OSD Mono", sans-serif';
     drawShadowText(`SIDE: ${sideLabel}  |  PING: LIVE`, cardX + 16, cardY + 58, '#38BDF8', 2);
     ctx.font = 'bold 20px "VCR OSD Mono", sans-serif';
@@ -3825,8 +6414,14 @@ export async function init() {
     renderWorld(dt);
 
     if (!onlineSession || !onlineLobbyData) {
-      ctx.fillStyle = 'rgba(5, 8, 18, 0.42)';
-      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+      if (menuBgImg) {
+        ctx.drawImage(menuBgImg, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+        ctx.fillStyle = 'rgba(10, 12, 24, 0.35)';
+        ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+      } else {
+        ctx.fillStyle = 'rgba(5, 8, 18, 0.42)';
+        ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+      }
       return;
     }
 
@@ -3862,7 +6457,23 @@ export async function init() {
     ctx.restore();
     void now;
   }
+  let lastStoryRenderTime = performance.now();
+  let smoothStoryWeekFloat = 0;
+  let smoothStoryDiffScale = 1.0;
+  let prevStoryDiffIdx = -1;
+
   function renderStoryMenu(now) {
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastStoryRenderTime) / 1000));
+    lastStoryRenderTime = now;
+    const lerpFactor = Math.min(1, dt * 14);
+    smoothStoryWeekFloat += (storyWeekIdx - smoothStoryWeekFloat) * lerpFactor;
+
+    if (prevStoryDiffIdx !== storyDiffIdx) {
+      prevStoryDiffIdx = storyDiffIdx;
+      smoothStoryDiffScale = 1.24;
+    }
+    smoothStoryDiffScale += (1.0 - smoothStoryDiffScale) * Math.min(1, dt * 16);
+
     hoverBoxes = [];
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
@@ -3898,30 +6509,41 @@ export async function init() {
     ctx.fillStyle = '#94A3B8';
     ctx.fillText(curWeek.title, CANVAS_WIDTH - 24, 38);
 
-    STORY_WEEKS.forEach((wk, idx) => {
-      const offset = idx - storyWeekIdx;
-      const y = 485 + offset * 95;
-      if (y < 445 || y > CANVAS_HEIGHT) return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 442, CANVAS_WIDTH, CANVAS_HEIGHT - 442);
+    ctx.clip();
 
+    STORY_WEEKS.forEach((wk, idx) => {
+      const offset = idx - smoothStoryWeekFloat;
+      const y = 485 + offset * 95;
+      if (y < 410 || y > CANVAS_HEIGHT + 20) return;
+
+      const dist = Math.abs(offset);
       const selected = idx === storyWeekIdx;
+      const itemAlpha = Math.max(0.28, 1.0 - Math.min(1, dist) * 0.58);
+      const itemScale = 1.0 - Math.min(1, dist) * 0.08;
+
       hoverBoxes.push({ x: 380, y: y - 10, w: 520, h: 80, action: 'week', index: idx });
 
       ctx.save();
-      ctx.globalAlpha = selected ? 1.0 : 0.45;
+      ctx.globalAlpha = itemAlpha;
       const wImg = weekImages[wk.id];
       if (wImg) {
-        const w = wImg.width * 0.92;
-        const h = wImg.height * 0.92;
-        ctx.drawImage(wImg, CANVAS_WIDTH / 2 - w / 2, y, w, h);
+        const w = wImg.width * 0.92 * itemScale;
+        const h = wImg.height * 0.92 * itemScale;
+        ctx.drawImage(wImg, CANVAS_WIDTH / 2 - w / 2, y + (wImg.height * 0.92 - h) / 2, w, h);
       } else {
         alphabetRenderer.drawText(ctx, wk.id.toUpperCase(), CANVAS_WIDTH / 2, y + 10, {
-          scale: 0.78,
+          scale: 0.78 * itemScale,
           align: 'center',
           timeNow: now,
+          fallbackColor: selected ? '#FFD838' : '#FFFFFF',
         });
       }
       ctx.restore();
     });
+    ctx.restore();
 
     ctx.textAlign = 'center';
     ctx.font = 'bold 26px "VCR OSD Mono", "Segoe UI", sans-serif';
@@ -3954,17 +6576,21 @@ export async function init() {
     if (leftArrow) drawSparrowFrame(ctx, storyUiAtlas, leftArrow, diffX - 135, diffY, { center: true });
     if (rightArrow) drawSparrowFrame(ctx, storyUiAtlas, rightArrow, diffX + 135, diffY, { center: true });
 
+    ctx.save();
+    ctx.translate(diffX, diffY);
+    ctx.scale(smoothStoryDiffScale, smoothStoryDiffScale);
     if (activeDiffImg && activeDiffImg.width > 4) {
       const targetH = 56;
       const scale = targetH / activeDiffImg.height;
       const dw = activeDiffImg.width * scale;
       const dh = targetH;
-      ctx.drawImage(activeDiffImg, diffX - dw / 2, diffY - dh / 2, dw, dh);
+      ctx.drawImage(activeDiffImg, -dw / 2, -dh / 2, dw, dh);
     } else {
       ctx.font = 'bold 34px "VCR OSD Mono", "Segoe UI", sans-serif';
       ctx.fillStyle = storyDiffFallbackColors[storyDiffIdx] || '#FFFFFF';
-      ctx.fillText(storyDiffLabels[storyDiffIdx] || 'HARD', diffX, diffY + 12);
+      ctx.fillText(storyDiffLabels[storyDiffIdx] || 'HARD', 0, 12);
     }
+    ctx.restore();
 
     hoverBoxes.push({ x: 1110, y: 656, w: 146, h: 44, action: 'back' });
     drawRoundedRect(1110, 656, 146, 44, 10);
@@ -4002,12 +6628,20 @@ export async function init() {
       const w = img.width;
       const h = img.height;
       const offset = ((now / 1000) * speedPx) % w;
-      for (let x = -w - offset; x < 430; x += w) {
+      for (let x = -w - offset; x < 500; x += w) {
         ctx.drawImage(img, x, y, w, h);
       }
     };
 
+    // Clip weapon blueprints to the yellow left panel so they sit above yellow and behind the dark cutout
     ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(475, 0);
+    ctx.lineTo(355, CANVAS_HEIGHT);
+    ctx.lineTo(0, CANVAS_HEIGHT);
+    ctx.closePath();
+    ctx.clip();
     ctx.globalAlpha = 0.85;
     drawTiledMarquee(fpTopLoopImg, 185, 36);
     drawTiledMarquee(fpMiddleLoopImg, 275, -48);
@@ -4040,7 +6674,7 @@ export async function init() {
     hoverBoxes.push({ x: diffX - 185, y: diffY - 32, w: 60, h: 64, action: 'diffLeft' });
     hoverBoxes.push({ x: diffX + 125, y: diffY - 32, w: 60, h: 64, action: 'diffRight' });
 
-    const starCount = fpStarsImg ? Math.min(10, fpDifficultyRating) : 0;
+    const starCount = fpStarsImg ? Math.min(15, fpDifficultyRating) : 0;
     const starSize = 14;
     const starGap = 2;
     const starsWidth = starCount * starSize + Math.max(0, starCount - 1) * starGap;
@@ -4104,7 +6738,7 @@ export async function init() {
       const f = diffNightmareAtlas.frames[Math.floor((now / 1000) * 24) % diffNightmareAtlas.frames.length];
       drawSparrowFrame(ctx, diffNightmareAtlas, f, diffX, diffY, { scale: 0.9, center: true });
       drewDiffSprite = true;
-    } else if (curDiff === 'hell' && diffHellImg) {
+    } else if (curDiff === 'hell' && diffHellAtlas && diffHellAtlas.frames.length > 0) { const f = diffHellAtlas.frames[Math.floor((now / 1000) * 24) % diffHellAtlas.frames.length]; drawSparrowFrame(ctx, diffHellAtlas, f, diffX, diffY, { scale: 0.56, center: true }); drewDiffSprite = true; } else if (curDiff === 'hell' && diffHellImg) {
       const targetH = 68;
       const scale = targetH / diffHellImg.height;
       const dw = diffHellImg.width * scale;
@@ -4202,23 +6836,16 @@ export async function init() {
 
       const subTag = song.isRandom
         ? 'SHUFFLE ANY TRACK'
-        : `${song.week === 0 ? 'TUTORIAL' : `WEEK ${song.week}`}  •  ${song.album}`;
+        : `${song.week === 0 ? 'TUTORIAL' : `WEEK ${song.week}`} - ${song.album}`;
       ctx.font = '16px "5by7", "VCR OSD Mono", "Segoe UI", sans-serif';
       ctx.fillStyle = (selected && !capFrame) ? '#475569' : '#CBD5E1';
       ctx.fillText(subTag, capX + 106, capY + 72);
 
       const songScoreKey = getFreeplayScoreKey(song, songDiff, isPicoMode);
       const songScore = cachedScores[songScoreKey] || { score: 0, accuracy: 0 };
-      const rank = !song.isRandom && songScore.accuracy > 0 ? getFreeplayRank(songScore.accuracy) : null;
+      const rank = !song.isRandom && songScore.accuracy > 0 ? getFreeplayRank(songScore.accuracy, Boolean(songScore.fc)) : null;
       if (rank) {
-        const rankFrame = getAtlasAnimFrames(fpLetterAtlas, `${rank.toLowerCase()} instance`)[0];
-        if (rankFrame) {
-          drawSparrowFrame(ctx, fpLetterAtlas, rankFrame, capX + capW - 55, capY + 31, { scale: 0.66 });
-        } else {
-          ctx.textAlign = 'center';
-          ctx.font = 'bold 28px "VCR OSD Mono", "Segoe UI", sans-serif';
-          drawShadowText(rank, capX + capW - 34, capY + 61, '#FF2E93', 2);
-        }
+        drawRankBadge(rank, capX + capW - 58, capY + 49, now, 1.08, true);
       }
       ctx.restore();
     });
@@ -4290,9 +6917,15 @@ export async function init() {
     const coverImg = isVol2 ? (albumVol2Img || albumVol1Img) : albumVol1Img;
     if (coverImg) {
       ctx.save();
-      ctx.translate(1155, 455);
-      ctx.rotate(0.08);
-      ctx.drawImage(coverImg, -110, -110, 220, 220);
+      ctx.translate(1152, 468);
+      ctx.rotate(0.07);
+      drawRoundedRect(-116, -116, 232, 232, 12);
+      ctx.fillStyle = '#090B14';
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = isPicoMode ? '#A3E635' : '#38BDF8';
+      ctx.stroke();
+      ctx.drawImage(coverImg, -108, -108, 216, 216);
       ctx.restore();
     }
 
@@ -4313,20 +6946,30 @@ export async function init() {
     }
   }
 
+  let lastPauseRenderTime = performance.now();
+  let smoothPauseSelection = 0;
+  let smoothPauseRowX = [];
+  let smoothPauseRowScale = [];
+  let smoothPauseRowAlpha = [];
+
   function renderPauseMenu(now) {
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastPauseRenderTime) / 1000));
+    lastPauseRenderTime = now;
+    const lerpFactor = Math.min(1, dt * 16);
+
     hoverBoxes = [];
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.68)';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
     ctx.save();
     ctx.textAlign = 'right';
-    ctx.font = 'bold 32px "VCR OSD Mono", "Segoe UI", sans-serif';
-    drawShadowText(activeSongMeta.title.toUpperCase(), CANVAS_WIDTH - 28, 52, '#FFFFFF', 3);
-    ctx.font = 'bold 24px "VCR OSD Mono", "Segoe UI", sans-serif';
+    ctx.font = 'bold 34px "Quantico", "VCR OSD Mono Bold", sans-serif';
+    drawShadowText(activeSongMeta.title.toUpperCase(), CANVAS_WIDTH - 32, 54, '#FFFFFF', 3);
+    ctx.font = 'bold 22px "5by7 Bold", "VCR OSD Mono", sans-serif';
     const diffLabel = activeCharVariation === 'pico'
       ? `${activeDiffName.toUpperCase()} (PICO MIX)`
       : activeDiffName.toUpperCase();
-    drawShadowText(diffLabel, CANVAS_WIDTH - 28, 86, '#FFD838', 2);
+    drawShadowText(diffLabel, CANVAS_WIDTH - 32, 86, '#FFD838', 2);
     ctx.restore();
 
     const items = fpReturnMode === 'online'
@@ -4339,100 +6982,157 @@ export async function init() {
           'EXIT TO MENU',
         ];
 
+    smoothPauseSelection += (pauseSelection - smoothPauseSelection) * lerpFactor;
+    const highlightY = 175 + smoothPauseSelection * 92;
+
+    ctx.save();
+    const barGrad = ctx.createLinearGradient(55, 0, 680, 0);
+    barGrad.addColorStop(0, 'rgba(255, 216, 56, 0.24)');
+    barGrad.addColorStop(1, 'rgba(255, 216, 56, 0.0)');
+    drawRoundedRect(55, highlightY - 12, 625, 76, 12);
+    ctx.fillStyle = barGrad;
+    ctx.fill();
+    ctx.fillStyle = '#FFD838';
+    ctx.fillRect(55, highlightY - 6, 6, 64);
+    ctx.restore();
+
     items.forEach((label, idx) => {
       const selected = pauseSelection === idx;
-      const y = 175 + idx * 92;
-      const x = selected ? 125 : 90;
-      hoverBoxes.push({ x: 70, y: y - 10, w: 680, h: 72, index: idx });
+      const targetX = selected ? 132 : 88;
+      const targetScale = selected ? 0.86 : 0.74;
+      const targetAlpha = selected ? 1.0 : 0.52;
 
-      alphabetRenderer.drawText(ctx, label, x, y, {
-        scale: selected ? 0.85 : 0.75,
+      if (smoothPauseRowX[idx] === undefined) {
+        smoothPauseRowX[idx] = targetX;
+        smoothPauseRowScale[idx] = targetScale;
+        smoothPauseRowAlpha[idx] = targetAlpha;
+      } else {
+        smoothPauseRowX[idx] += (targetX - smoothPauseRowX[idx]) * lerpFactor;
+        smoothPauseRowScale[idx] += (targetScale - smoothPauseRowScale[idx]) * lerpFactor;
+        smoothPauseRowAlpha[idx] += (targetAlpha - smoothPauseRowAlpha[idx]) * lerpFactor;
+      }
+
+      const y = 175 + idx * 92;
+      hoverBoxes.push({ x: 55, y: y - 12, w: 660, h: 76, index: idx });
+
+      alphabetRenderer.drawText(ctx, label, smoothPauseRowX[idx], y, {
+        scale: smoothPauseRowScale[idx],
         align: 'left',
         timeNow: now,
-        alpha: selected ? 1.0 : 0.55,
+        alpha: smoothPauseRowAlpha[idx],
         fallbackColor: selected ? '#FFD838' : '#FFFFFF',
       });
     });
   }
 
+  let lastOptionsRenderTime = performance.now();
+  let smoothOptionCenter = 0;
+  let smoothOptionRowX = [];
+
   function renderOptionsMenu(now) {
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastOptionsRenderTime) / 1000));
+    lastOptionsRenderTime = now;
     hoverBoxes = [];
 
-    if (menuDesatImg || menuBgImg) {
-      ctx.drawImage(menuDesatImg || menuBgImg, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-      ctx.fillStyle = 'rgba(43, 35, 88, 0.72)';
+    if (menuBgImg || menuDesatImg) {
+      ctx.drawImage(menuBgImg || menuDesatImg, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+      ctx.fillStyle = 'rgba(12, 10, 24, 0.36)';
       ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
     } else {
       ctx.fillStyle = '#1E1B38';
       ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
     }
 
-    alphabetRenderer.drawText(ctx, 'OPTIONS', CANVAS_WIDTH / 2, 16, {
-      scale: 0.78,
-      align: 'center',
-      timeNow: now,
-    });
-
     const layoutLabels = {
-      vslice: 'V-SLICE MOBILE',
+      vslice: 'V-SLICE',
       middlescroll: 'MIDDLESCROLL',
-      classic: 'CLASSIC SPLIT',
+      classic: 'CLASSIC',
     };
 
     const scrollLabel = prefs.layout === 'vslice'
-      ? 'DOWNSCROLL (LOCKED)'
+      ? 'DOWNSCROLL LOCKED'
       : (prefs.downscroll ? 'DOWNSCROLL' : 'UPSCROLL');
 
     const oppLabel = prefs.opponentId === 'auto'
-      ? 'AUTO (MATCH SONG)'
-      : (CHARACTER_REGISTRY[prefs.opponentId]?.label || 'DADDY DEAREST').toUpperCase();
+      ? 'AUTO'
+      : (CHARACTER_REGISTRY[prefs.opponentId]?.label || 'DAD').toUpperCase();
 
     const rows = [
-      { name: 'NOTE LAYOUT', value: layoutLabels[prefs.layout] },
-      { name: 'SCROLL DIRECTION', value: scrollLabel },
-      { name: 'OPPONENT NOTES', value: prefs.showOpponentNotes ? 'VISIBLE' : 'HIDDEN' },
-      { name: 'GHOST TAPPING', value: prefs.ghostTapping ? 'ON' : 'OFF' },
-      { name: 'STAGE OPPONENT', value: oppLabel },
-      { name: 'NOTE & COMBO OFFSETS', value: `${prefs.noteOffset} MS  [CALIBRATE]` },
-      { name: 'KEYBIND: LEFT', value: rebindingDir === 0 ? 'PRESS ANY KEY...' : formatKeyCode(prefs.keybinds[0]) },
-      { name: 'KEYBIND: DOWN', value: rebindingDir === 1 ? 'PRESS ANY KEY...' : formatKeyCode(prefs.keybinds[1]) },
-      { name: 'KEYBIND: UP', value: rebindingDir === 2 ? 'PRESS ANY KEY...' : formatKeyCode(prefs.keybinds[2]) },
-      { name: 'KEYBIND: RIGHT', value: rebindingDir === 3 ? 'PRESS ANY KEY...' : formatKeyCode(prefs.keybinds[3]) },
-      { name: optionsReturnState === 'paused' ? 'BACK TO SONG' : 'BACK TO MENU', value: 'ESC' },
+      { type: 'choice', name: 'NOTE LAYOUT', value: layoutLabels[prefs.layout] },
+      { type: 'choice', name: 'SCROLL DIRECTION', value: scrollLabel, locked: prefs.layout === 'vslice' },
+      { type: 'toggle', key: 'showOpponentNotes', name: 'OPPONENT NOTES', checked: Boolean(prefs.showOpponentNotes) },
+      { type: 'toggle', key: 'ghostTapping', name: 'GHOST TAPPING', checked: Boolean(prefs.ghostTapping) },
+      { type: 'choice', name: 'STAGE OPPONENT', value: oppLabel },
+      { type: 'choice', name: 'OFFSETS', value: `${prefs.noteOffset} MS` },
+      { type: 'choice', name: 'LEFT', value: rebindingDir === 0 ? 'PRESS KEY' : formatKeyCode(prefs.keybinds[0]) },
+      { type: 'choice', name: 'DOWN', value: rebindingDir === 1 ? 'PRESS KEY' : formatKeyCode(prefs.keybinds[1]) },
+      { type: 'choice', name: 'UP', value: rebindingDir === 2 ? 'PRESS KEY' : formatKeyCode(prefs.keybinds[2]) },
+      { type: 'choice', name: 'RIGHT', value: rebindingDir === 3 ? 'PRESS KEY' : formatKeyCode(prefs.keybinds[3]) },
+      { type: 'toggle', key: 'botplay', name: 'BOTPLAY', checked: Boolean(prefs.botplay) },
+      { type: 'choice', name: 'BOTPLAY KEY', value: rebindingBotplayKey ? '0-9 OR F1-F12' : (prefs.botplayKey === 'F5' ? 'F5 OR F9' : formatKeyCode(prefs.botplayKey)) },
+      { type: 'choice', name: 'FPS CAP', value: Number(prefs.fpsCap) > 0 ? `${prefs.fpsCap} FPS` : 'UNLIMITED' },
+      { type: 'toggle', key: 'showFps', name: 'FPS COUNTER', checked: Boolean(prefs.showFps) },
+      { type: 'toggle', key: 'potatoMode', name: 'POTATO MODE', checked: Boolean(prefs.potatoMode) },
+      { type: 'choice', name: 'CUSTOMIZE NOTES', value: '>' },
+      { type: 'choice', name: 'COSTUMES', value: '>' },
+      { type: 'choice', name: optionsReturnState === 'paused' ? 'BACK TO SONG' : 'BACK TO MENU', value: 'ESC' },
     ];
 
-    rows.forEach((row, idx) => {
-      const w = 880;
-      const h = 44;
-      const x = (CANVAS_WIDTH - w) / 2;
-      const y = 88 + idx * 54;
+    const visibleRows = 7;
+    const halfWindow = Math.floor(visibleRows / 2);
+    const targetCenter = Math.max(halfWindow, Math.min(rows.length - 1 - halfWindow, optionSelection));
+    const lerpFactor = 1 - Math.exp(-15 * dt);
+    if (!Number.isFinite(smoothOptionCenter)) smoothOptionCenter = targetCenter;
+    smoothOptionCenter += (targetCenter - smoothOptionCenter) * lerpFactor;
+    if (Math.abs(targetCenter - smoothOptionCenter) < 0.002) smoothOptionCenter = targetCenter;
+
+    if (smoothOptionRowX.length !== rows.length) {
+      smoothOptionRowX = rows.map((_, i) => (i === optionSelection ? 118 : 85));
+    }
+
+    for (let idx = 0; idx < rows.length; idx++) {
+      const row = rows[idx];
       const selected = optionSelection === idx;
+      const targetX = selected ? 118 : 85;
+      smoothOptionRowX[idx] += (targetX - smoothOptionRowX[idx]) * lerpFactor;
+      const x = smoothOptionRowX[idx];
 
-      hoverBoxes.push({ x, y, w, h, index: idx });
+      const relSlot = idx - (smoothOptionCenter - halfWindow);
+      const y = 96 + relSlot * 84;
+      if (y < -60 || y > CANVAS_HEIGHT - 36) continue;
 
-      ctx.save();
-      drawRoundedRect(x, y, w, h, 8);
-      ctx.fillStyle = selected ? 'rgba(0, 0, 0, 0.85)' : 'rgba(0, 0, 0, 0.42)';
-      ctx.fill();
-      if (selected) {
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = '#FFD838';
-        ctx.stroke();
+      const edgeFade = Math.min(1, Math.max(0, (y + 30) / 70), Math.max(0, (CANVAS_HEIGHT - 44 - y) / 70));
+      const alpha = (row.locked ? 0.45 : (selected ? 1.0 : 0.65)) * edgeFade;
+
+      hoverBoxes.push({ x: 65, y: y - 10, w: CANVAS_WIDTH - 130, h: 72, index: idx });
+
+      if (row.type === 'toggle') {
+        alphabetRenderer.drawText(ctx, row.name, x, y, {
+          scale: selected ? 0.68 : 0.62,
+          align: 'left',
+          timeNow: now,
+          alpha,
+          fallbackColor: selected ? '#FFD838' : '#FFFFFF',
+        });
+        drawOptionCheckbox(row.key, row.checked, CANVAS_WIDTH - 135, y + 24, dt);
+      } else {
+        const displayLine = `${row.name}: ${row.value}`;
+        alphabetRenderer.drawText(ctx, displayLine, x, y, {
+          scale: selected ? 0.68 : 0.62,
+          align: 'left',
+          timeNow: now,
+          alpha,
+          fallbackColor: selected ? '#FFD838' : '#FFFFFF',
+        });
       }
+    }
 
-      ctx.font = 'bold 21px "VCR OSD Mono", "Segoe UI", sans-serif';
-      ctx.textAlign = 'left';
-      drawShadowText(selected ? `> ${row.name}` : row.name, x + 22, y + 29, selected ? '#FFD838' : '#E2E8F0', 2);
-
-      ctx.textAlign = 'right';
-      const valColor = selected
-        ? '#FFFFFF'
-        : (idx === 1 && prefs.layout === 'vslice' ? '#94A3B8' : '#38BDF8');
-      drawShadowText(row.value, x + w - 22, y + 29, valColor, 2);
-      ctx.restore();
-    });
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 16px "VCR OSD Mono", "Segoe UI", sans-serif';
+    drawShadowText(`UP / DOWN TO SCROLL (${optionSelection + 1}/${rows.length})  |  ENTER / CLICK TO CHANGE  |  ESC TO EXIT`, CANVAS_WIDTH / 2, CANVAS_HEIGHT - 18, '#FFFFFF', 2);
+    ctx.restore();
   }
-
   function renderOffsetCalibrator() {
     hoverBoxes = [];
 
@@ -4525,16 +7225,36 @@ export async function init() {
     const pDownscroll = isPlayerDownscroll(prefs);
     iconBeatScale += (1.0 - iconBeatScale) * Math.min(1, dt * 10);
 
-    if (prefs.layout === 'vslice') {
+    const showVsliceTouchLanes = prefs.layout === 'vslice' || ('ontouchstart' in window && navigator.maxTouchPoints > 0);
+    if (showVsliceTouchLanes) {
+      const laneColors = ['rgba(194, 75, 153, 0.16)', 'rgba(0, 255, 255, 0.16)', 'rgba(18, 250, 5, 0.16)', 'rgba(249, 57, 63, 0.16)'];
+      const laneW = CANVAS_WIDTH / 4;
       ctx.save();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+      for (let i = 0; i < 4; i++) {
+        if (heldDirs[i]) {
+          ctx.fillStyle = laneColors[i];
+          ctx.fillRect(i * laneW, 0, laneW, CANVAS_HEIGHT);
+        }
+      }
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
       ctx.lineWidth = 2;
       for (let i = 1; i < 4; i++) {
-        const lx = (CANVAS_WIDTH / 4) * i;
+        const lx = laneW * i;
         ctx.beginPath();
         ctx.moveTo(lx, 0);
         ctx.lineTo(lx, CANVAS_HEIGHT);
         ctx.stroke();
+      }
+      if ('ontouchstart' in window && navigator.maxTouchPoints > 0) {
+        drawRoundedRect(CANVAS_WIDTH - 82, 16, 64, 52, 12);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(CANVAS_WIDTH - 60, 29, 7, 26);
+        ctx.fillRect(CANVAS_WIDTH - 45, 29, 7, 26);
       }
       ctx.restore();
     }
@@ -4550,6 +7270,7 @@ export async function init() {
       const notes = activeChart.notes;
       for (let i = noteScanStart; i < notes.length; i++) {
         const note = notes[i];
+        if (note.time > songTime + 2.5) break;
         if (note.side === 'opponent' && !showOpponentNotes) continue;
         if (note.missed) continue;
         if (note.hit && note.sustain <= 0.05) continue;
@@ -4622,13 +7343,28 @@ export async function init() {
     if (hudKey !== cachedHudKey) {
       cachedHudKey = hudKey;
       const acc = totalNotesJudged > 0 ? ((accuracySum / totalNotesJudged) * 100).toFixed(1) : '100.0';
-      const tag = activeCharVariation === 'pico' ? `${activeDiffName.toUpperCase()} • PICO` : activeDiffName.toUpperCase();
-      cachedHudText = `${activeSongMeta.title} [${tag}]  •  Score: ${score}  |  Misses: ${misses}  |  Accuracy: ${acc}%`;
+      const tag = activeCharVariation === 'pico' ? `${activeDiffName.toUpperCase()} - PICO` : activeDiffName.toUpperCase();
+      cachedHudText = `${activeSongMeta.title} [${tag}] - Score: ${score}  |  Misses: ${misses}  |  Accuracy: ${acc}%`;
+      hudTextCtx.clearRect(0, 0, hudTextCanvas.width, hudTextCanvas.height);
+      hudTextCtx.font = 'bold 17px "VCR OSD Mono", "Segoe UI", sans-serif';
+      hudTextCtx.textAlign = 'center';
+      hudTextCtx.fillStyle = '#000000';
+      hudTextCtx.fillText(cachedHudText, hudTextCanvas.width / 2 + 2, 24);
+      hudTextCtx.fillStyle = '#FFFFFF';
+      hudTextCtx.fillText(cachedHudText, hudTextCanvas.width / 2, 22);
     }
 
-    ctx.font = 'bold 17px "VCR OSD Mono", "Segoe UI", sans-serif';
-    ctx.textAlign = 'center';
-    drawShadowText(cachedHudText, CANVAS_WIDTH / 2, barY + 42, '#FFFFFF', 2);
+    ctx.drawImage(hudTextCanvas, (CANVAS_WIDTH - hudTextCanvas.width) / 2, barY + 20);
+
+    const isBotplayActive = Boolean(prefs.botplay) && fpReturnMode !== 'online' && !onlineSession;
+    if (isBotplayActive) {
+      ctx.save();
+      ctx.globalAlpha = 0.75 + 0.25 * Math.sin(performance.now() / 220);
+      ctx.font = 'bold 26px "VCR OSD Mono", "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      drawShadowText('BOYPLAY', CANVAS_WIDTH / 2, barY + 74, '#38BDF8', 2);
+      ctx.restore();
+    }
 
     if (ratingPopup && ratingPopup.timer > 0) {
       const baseX = CANVAS_WIDTH * 0.35;
@@ -4643,41 +7379,202 @@ export async function init() {
     }
   }
 
+  let resultsAnimStart = 0;
+
   function renderResultsScreen(now) {
+    if (!resultsAnimStart || now - resultsAnimStart > 120000) {
+      resultsAnimStart = now;
+    }
+    const elapsed = (now - resultsAnimStart) / 1000;
+    const countT = Math.min(1, elapsed / 0.85);
+    const easeOut = 1 - Math.pow(1 - countT, 3);
+
     hoverBoxes = [{ x: 0, y: 0, w: CANVAS_WIDTH, h: CANVAS_HEIGHT, index: 0 }];
-    ctx.fillStyle = 'rgba(8, 10, 18, 0.82)';
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(7, 9, 18, 0.86)';
     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
-    const acc = totalNotesJudged > 0 ? ((accuracySum / totalNotesJudged) * 100).toFixed(2) : '100.00';
+    // Subtle arcade diagonal stripe accent
+    ctx.fillStyle = 'rgba(49, 176, 209, 0.06)';
+    ctx.fillRect(0, 0, CANVAS_WIDTH, 165);
 
-    alphabetRenderer.drawText(ctx, 'STAGE CLEAR!', CANVAS_WIDTH / 2, 110, {
-      scale: 0.9,
-      align: 'center',
-      timeNow: now,
-      fallbackColor: '#31B0D1',
-    });
+    const rawAcc = totalNotesJudged > 0 ? (accuracySum / totalNotesJudged) * 100 : 100;
+    const animScore = Math.round(score * easeOut);
+    const animAcc = (rawAcc * easeOut).toFixed(2);
+    const rank = getFreeplayRank(rawAcc, misses === 0);
+
+    const rankColors = {
+      P_GOLD: '#FFD838',
+      P: '#FF66D9',
+      E: '#FDE047',
+      G_GREAT: '#FB923C',
+      G_GOOD: '#E2E8F0',
+      L: '#60A5FA',
+    };
+    const rankColor = rankColors[rank] || '#FFFFFF';
+
+    // 1. Header: You're Gone
+    ctx.textAlign = 'center';
+    ctx.font = '74px "You\'re Gone", "VCR OSD Mono Bold", sans-serif';
+    drawShadowText('STAGE CLEAR!', CANVAS_WIDTH / 2, 102, '#38BDF8', 4);
+
+    // 2. Track & Difficulty Subtitle: Quantico + 5by7 Bold
+    const mixSuffix = activeCharVariation === 'pico' ? '  //  PICO MIX' : '';
+    ctx.font = 'bold 26px "Quantico", "VCR OSD Mono Bold", sans-serif';
+    drawShadowText(
+      `${activeSongMeta.title.toUpperCase()}  •  ${activeDiffName.toUpperCase()}${mixSuffix}`,
+      CANVAS_WIDTH / 2,
+      146,
+      '#E2E8F0',
+      2,
+    );
+
+    // 3. Main Scorecard Container
+    const cardX = 220;
+    const cardY = 180;
+    const cardW = 840;
+    const cardH = 380;
+
+    drawRoundedRect(cardX, cardY, cardW, cardH, 18);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+    ctx.stroke();
+
+    // Left Column: Rank Badge Box
+    const badgeX = cardX + 36;
+    const badgeY = cardY + 34;
+    const badgeW = 240;
+    const badgeH = 312;
+
+    drawRoundedRect(badgeX, badgeY, badgeW, badgeH, 14);
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.78)';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = rankColor;
+    ctx.stroke();
 
     ctx.textAlign = 'center';
-    ctx.font = 'bold 28px "VCR OSD Mono", "Segoe UI", sans-serif';
-    drawShadowText(`${activeSongMeta.title}  —  ${activeDiffName.toUpperCase()}`, CANVAS_WIDTH / 2, 225, '#FFFFFF', 2);
-    drawShadowText(`Final Score: ${score}`, CANVAS_WIDTH / 2, 275, '#FFFFFF', 2);
-    drawShadowText(`Accuracy: ${acc}%`, CANVAS_WIDTH / 2, 325, '#FFFFFF', 2);
-    drawShadowText(`Max Combo: ${maxCombo}`, CANVAS_WIDTH / 2, 375, '#FFFFFF', 2);
-    drawShadowText(`Misses: ${misses}`, CANVAS_WIDTH / 2, 425, '#FFFFFF', 2);
+    ctx.font = 'bold 20px "5by7 Bold", "VCR OSD Mono", sans-serif';
+    drawShadowText('CLEAR RANK', badgeX + badgeW / 2, badgeY + 42, '#94A3B8', 2);
 
-    ctx.font = '20px "VCR OSD Mono", "Segoe UI", sans-serif';
-    drawShadowText('Press Enter or Click Anywhere to Continue', CANVAS_WIDTH / 2, 540, '#94A3B8', 2);
+    const pulse = 1 + Math.sin(now / 260) * 0.03;
+    ctx.save();
+    ctx.translate(badgeX + badgeW / 2, badgeY + 174);
+    ctx.scale(pulse, pulse);
+    drawRankBadge(rank, 0, 0, now, 3.3, true);
+    ctx.restore();
+
+    const clearTag = misses === 0 ? 'FULL COMBO!' : 'SONG COMPLETE';
+    ctx.font = 'bold 18px "5by7 Bold", "VCR OSD Mono", sans-serif';
+    drawShadowText(clearTag, badgeX + badgeW / 2, badgeY + 286, misses === 0 ? '#FFD838' : '#38BDF8', 2);
+
+    // Right Column: Digital Score & Stats
+    const rightX = badgeX + badgeW + 44;
+    const rightW = cardX + cardW - rightX - 36;
+
+    // Score Readout (DS-Digital)
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 20px "Quantico", sans-serif';
+    drawShadowText('FINAL SCORE', rightX, cardY + 62, '#94A3B8', 2);
+
+    ctx.font = '68px "DS-Digital", "VCR OSD Mono Bold", monospace';
+    drawShadowText(String(animScore).padStart(7, '0'), rightX, cardY + 124, '#FFD838', 3);
+
+    // Divider line
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.22)';
+    ctx.fillRect(rightX, cardY + 144, rightW, 2);
+
+    // Accuracy Readout (DS-Digital)
+    ctx.font = 'bold 20px "Quantico", sans-serif';
+    drawShadowText('ACCURACY', rightX, cardY + 182, '#94A3B8', 2);
+
+    ctx.font = '56px "DS-Digital", "VCR OSD Mono Bold", monospace';
+    drawShadowText(`${animAcc}%`, rightX, cardY + 234, '#38BDF8', 3);
+
+    // Bottom Sub-stats (Quantico + 5by7 Bold)
+    const subY = cardY + 282;
+    drawRoundedRect(rightX, subY, rightW / 2 - 10, 64, 10);
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.65)';
+    ctx.fill();
+    ctx.font = 'bold 16px "Quantico", sans-serif';
+    ctx.fillStyle = '#94A3B8';
+    ctx.fillText('MAX COMBO', rightX + 16, subY + 24);
+    ctx.font = 'bold 26px "5by7 Bold", "VCR OSD Mono", sans-serif';
+    drawShadowText(`${maxCombo}x`, rightX + 16, subY + 52, '#4ADE80', 2);
+
+    const missBoxX = rightX + rightW / 2 + 10;
+    drawRoundedRect(missBoxX, subY, rightW / 2 - 10, 64, 10);
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.65)';
+    ctx.fill();
+    ctx.font = 'bold 16px "Quantico", sans-serif';
+    ctx.fillStyle = '#94A3B8';
+    ctx.fillText('MISSES', missBoxX + 16, subY + 24);
+    ctx.font = 'bold 26px "5by7 Bold", "VCR OSD Mono", sans-serif';
+    drawShadowText(`${misses}`, missBoxX + 16, subY + 52, misses === 0 ? '#4ADE80' : '#F87171', 2);
+
+    // 4. Footer Prompt: VCR OSD Mono Bold
+    const blinkAlpha = 0.6 + 0.4 * Math.sin(now / 320);
+    ctx.globalAlpha = blinkAlpha;
+    ctx.textAlign = 'center';
+    ctx.font = '22px "VCR OSD Mono Bold", "VCR OSD Mono", sans-serif';
+    drawShadowText('PRESS ENTER OR CLICK ANYWHERE TO CONTINUE', CANVAS_WIDTH / 2, 628, '#E2E8F0', 2);
+    ctx.restore();
   }
 
   // ==========================================================================
   // MAIN ANIMATION LOOP
   // ==========================================================================
 
+  const loopToken = (window.__mfLoopToken = (window.__mfLoopToken || 0) + 1);
   let lastTime = performance.now();
+  const fpsTimestamps = [];
+  let currentFps = 60;
+  let cachedFpsLabel = 'FPS: 60';
+  let cachedFpsWidth = 96;
+  let lastFpsTextUpdate = 0;
+
+  function renderFpsCounter() {
+    if (!prefs.showFps) return;
+    ctx.save();
+    ctx.fillStyle = 'rgba(10, 12, 20, 0.72)';
+    ctx.fillRect(10, 10, cachedFpsWidth, 26);
+    ctx.font = 'bold 15px "VCR OSD Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = currentFps >= 50 ? '#4ADE80' : (currentFps >= 28 ? '#FACC15' : '#F87171');
+    ctx.fillText(cachedFpsLabel, 18, 15);
+    ctx.restore();
+  }
 
   function loop(now) {
-    const dt = Math.min((now - lastTime) / 1000, 0.05);
+    if (window.__mfLoopToken !== loopToken) return;
+
+    const cap = Number(prefs.fpsCap) || 0;
+    const elapsed = now - lastTime;
+    if (cap > 0) {
+      const minInterval = Math.max(4, (1000 / cap) - 1.5);
+      if (elapsed < minInterval) {
+        requestAnimationFrame(loop);
+        return;
+      }
+    }
+
+    const frameStart = performance.now();
+    const dt = Math.min(elapsed / 1000, 0.05);
     lastTime = now;
+
+    fpsTimestamps.push(now);
+    const cutoff = now - 1000;
+    while (fpsTimestamps.length > 0 && fpsTimestamps[0] < cutoff) {
+      fpsTimestamps.shift();
+    }
+    currentFps = fpsTimestamps.length;
+
+
+
 
     if (gameState === 'title') {
       renderTitleScreen(now);
@@ -4687,7 +7584,16 @@ export async function init() {
       renderOnlineMenu(dt, now);
     } else if (gameState === 'story') {
       renderStoryMenu(now);
-    } else if (gameState === 'options') {
+        } else if (gameState === 'costumes_hub') {
+      renderCostumesHubMenu();
+    } else if (gameState === 'costume_editor') {
+      renderCostumeEditorMenu();
+    } else if (gameState === 'note_colors_hub') {
+      renderNoteColorsHubMenu();
+    } else if (gameState === 'note_colors_advanced') {
+      renderNoteColorsAdvancedMenu();
+    } else if (gameState === 'note_colors') {
+      renderNoteColorsMenu();} else if (gameState === 'options') {
       renderOptionsMenu(now);
     } else if (gameState === 'freeplay') {
       renderFreeplayScreen(dt, now);
@@ -4881,13 +7787,39 @@ export async function init() {
             oppSingingNow = true;
           }
         } else {
+          const isBotplayActive = Boolean(prefs.botplay) && !onlineMatch && fpReturnMode !== 'online';
+          if (isBotplayActive && n.side === localSide) {
+            if (!n.hit && !n.missed && songTime >= n.time) {
+              n.hit = true;
+              if (n.sustain > 0.05) n.holding = true;
+              if (playerVoiceGain) {
+                playerVoiceGain.gain.setValueAtTime(1.0, audioCtx.currentTime);
+              }
+              localStrums.setState(n.dir, 'confirm', Math.max(0.11, n.sustain));
+              if (localSinger) localSinger.playAnim(dirToSingAnim[n.dir], true, false);
+              triggerBlazinBrawlAnimations(n, localSide);
+              combo++;
+              if (combo > maxCombo) maxCombo = combo;
+              totalNotesJudged++;
+              score += 350;
+              accuracySum += 1.0;
+              health = Math.min(2, health + 0.045);
+              ratingPopup = { text: 'SICK!!', timer: 0.65 };
+            }
+            if (n.holding && songTime >= n.time + n.sustain) {
+              n.holding = false;
+            }
+            if (n.hit && songTime <= n.time + n.sustain) {
+              boyfriendSingingNow = true;
+            }
+          }
           if (!n.hit && !n.missed && songTime > n.time + 0.175) {
             n.missed = true;
             misses++;
             combo = 0;
             totalNotesJudged++;
             score -= 10;
-            if (fpReturnMode !== 'online') health = Math.max(0, health - 0.08);
+            if (fpReturnMode !== 'online') health = Math.max(0, health - 0.08); else health = Math.max(0.04, Math.min(1.96, health - 0.055 * (localSide === 'opponent' ? -1 : 1)));
             if (localSinger) localSinger.playAnim(dirToMissAnim[n.dir], true, false);
             if (playerVoiceGain) {
               playerVoiceGain.gain.setValueAtTime(0, audioCtx.currentTime);
@@ -5004,6 +7936,17 @@ export async function init() {
       titleFlashAlpha = Math.max(0, titleFlashAlpha - dt * 2.5);
     }
 
+    if (now - lastFpsTextUpdate >= 150) {
+      lastFpsTextUpdate = now;
+      const capText = cap > 0 ? ` / ${cap}` : '';
+      const frameMs = (performance.now() - frameStart).toFixed(1);
+      cachedFpsLabel = `FPS: ${currentFps}${capText} (${frameMs}ms)`;
+      cachedFpsWidth = cachedFpsLabel.length * 9.5 + 18;
+    }
+
+    drawFullscreenButton();
+    ctx.imageSmoothingEnabled = !prefs.potatoMode;
+    renderFpsCounter();
     requestAnimationFrame(loop);
   }
 

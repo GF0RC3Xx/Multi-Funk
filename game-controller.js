@@ -1,4 +1,4 @@
-import { scanSpritesheetPalette, recolorCharacterSheetAsync, getOrBuildColorLut16, recolorImageDataWithLut } from './costume-editor.js';
+﻿import { scanSpritesheetPalette, recolorCharacterSheetAsync, getOrBuildColorLut16, recolorImageDataWithLut } from './costume-editor.js';
 import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
@@ -553,8 +553,8 @@ export async function init() {
     const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
     if (!isFs && (gameState === 'playing' || gameState === 'countdown')) {
       pendingMobileRefullscreen = true;
-      if (typeof pauseGame === 'function') {
-        pauseGame();
+      if (typeof pauseGameplay === 'function') {
+        pauseGameplay();
       } else {
         gameState = 'paused';
       }
@@ -1004,28 +1004,56 @@ export async function init() {
       (!hideSeparateOpponent && oppPartnerKey) ? ensureCharacterLoaded(oppPartnerKey) : Promise.resolve(null),
     ]);
 
-    const isVSliceStage = Boolean(stageCharacters.bf || stageCharacters.dad);
+    const isVSliceStage = activeStageId === 'phillyStreets' || activeStageId === 'phillyStreetsErect';
+    const nativeOppId = activeSongMeta?.opp || 'dad';
+    const nativeOppEntry = (!hideSeparateOpponent && nativeOppId && nativeOppId !== 'boyfriend')
+      ? await ensureCharacterLoaded(nativeOppId)
+      : null;
+
+    const getEntryMetrics = (entry, fallbackW = 350, fallbackH = 412) => {
+      const pos = Array.isArray(entry?.json?.position) ? entry.json.position : [0, 350];
+      const anims = Array.isArray(entry?.json?.animations) ? entry.json.animations : [];
+      const idle = anims.find((a) => a.anim === 'idle' || a.anim === 'danceLeft') || anims[0];
+      const frame = idle && entry?.atlas ? getAtlasAnimFrames(entry.atlas, idle.prefix || idle.name)?.[0] : null;
+      const scale = Number(entry?.json?.scale) || 1;
+      const w = Number(frame?.frameWidth || frame?.w || fallbackW) * scale;
+      const h = Number(frame?.frameHeight || frame?.h || fallbackH) * scale;
+      return { posX: Number(pos[0]) || 0, posY: Number(pos[1]) || 0, w, h };
+    };
+
+    const getCharVisualSize = (charObj, fallbackW = 350, fallbackH = 412) => {
+      const f = charObj?.currentAnim?.frames?.[0];
+      const scale = Number(charObj?.scale) || 1;
+      return {
+        w: Number(f?.frameWidth || f?.w || fallbackW) * scale,
+        h: Number(f?.frameHeight || f?.h || fallbackH) * scale,
+      };
+    };
+
     const alignCharacterToNativeFloor = (charObj, skinId, nativeId, baseStagePos, vSliceFloorY = null) => {
       if (!charObj || !skinId) return;
-      if (charObj.animationRenderer) return;
-      const charJsonPosY = Array.isArray(charObj.data?.position) ? (charObj.data.position[1] || 0) : 0;
-      if (typeof vSliceFloorY === 'number') {
-        if (skinId === 'pico-playable' || skinId === 'darnell' || skinId === 'darnell-blazin' || skinId === 'nene') return;
-        const curH = (charObj.currentAnim?.frames?.[0]?.frameHeight || 412) * charObj.scale;
-        charObj.y = (charObj.anchorBottomCenter ? vSliceFloorY : (vSliceFloorY - curH)) + charJsonPosY;
+      const isBottomCenter = Boolean(charObj.anchorBottomCenter || charObj.animationRenderer);
+
+      // V-Slice stages store exact bottom-center feet coordinates in stageCharacters.*.position
+      if (isVSliceStage && typeof vSliceFloorY === 'number') {
+        const { h: curH } = getCharVisualSize(charObj, 350, 412);
+        charObj.y = isBottomCenter ? vSliceFloorY : (vSliceFloorY - curH);
         return;
       }
-      if (skinId === nativeId && !charObj.anchorBottomCenter) return;
-      const nativeRef = nativeId === 'boyfriend' ? baseBfEntry : (CHARACTER_REGISTRY[nativeId] ? null : baseBfEntry);
-      const refEntry = nativeRef || baseBfEntry;
+
+      // Psych / Base stages: compute native character's feet Y & center X, then align active character to that floor
+      if (skinId === nativeId && !isBottomCenter) return;
+      const refEntry = (nativeId === 'boyfriend' ? baseBfEntry : nativeOppEntry) || baseBfEntry;
       if (!refEntry) return;
-      const refPos = Array.isArray(refEntry.json?.position) ? refEntry.json.position : [0, 350];
-      const refIdle = (refEntry.json?.animations || []).find((a) => a.anim === 'idle') || refEntry.json?.animations?.[0];
-      const refFrame = refIdle ? getAtlasAnimFrames(refEntry.atlas, refIdle.prefix || refIdle.name)?.[0] : null;
-      const refH = (refFrame?.frameHeight || 412) * (refEntry.json?.scale || 1);
-      const targetBottomY = baseStagePos[1] + (refPos[1] || 0) + refH;
-      const curH = (charObj.currentAnim?.frames?.[0]?.frameHeight || refH) * charObj.scale;
-      charObj.y = (charObj.anchorBottomCenter ? targetBottomY : (targetBottomY - curH)) + charJsonPosY;
+
+      const ref = getEntryMetrics(refEntry, 350, 412);
+      const { h: curH } = getCharVisualSize(charObj, ref.w, ref.h);
+      const targetFloorY = (Number(baseStagePos?.[1]) || 100) + ref.posY + ref.h;
+
+      charObj.y = isBottomCenter ? targetFloorY : (targetFloorY - curH);
+      if (isBottomCenter) {
+        charObj.x = (Number(baseStagePos?.[0]) || 100) + ref.posX + ref.w / 2;
+      }
     };
     const alignBfSkinFloor = (charObj, skinId, baseStagePos) => alignCharacterToNativeFloor(
       charObj,
@@ -1040,7 +1068,7 @@ export async function init() {
       const pPos = isBlazinBrawl
         ? [1585, 1260]
         : (Array.isArray(stageBfPos) ? stageBfPos : (cfg.stagePosOverride || bfStagePos));
-      const isPicoFallback = bfKey === 'pico-playable' && Boolean(pEntry.atlas?.usedFallback);
+      const isPicoFallback = bfKey === 'pico-playable' && !pEntry.animationRenderer && Boolean(pEntry.atlas?.usedFallback);
       const needsPicoMirror = (bfKey === 'pico-playable' && isPicoFallback) || bfKey === 'pico';
       const resolvedFlipX = cfg.forceFlipX !== undefined ? cfg.forceFlipX : (needsPicoMirror ? true : null);
       const resolvedSwapLR = bfKey === 'pico-playable'
@@ -1121,7 +1149,7 @@ export async function init() {
       const p2Pos = [basePPos[0] + 155, basePPos[1] - 25];
       boyfriendPartner = new FNFCharacter(p2Entry.json, p2Entry.atlas, p2Pos, {
         isPlayer: true,
-        swapLeftRight: bfPartnerKey === 'pico' || bfPartnerKey === 'pico-playable',
+        swapLeftRight: bfPartnerKey === 'pico' || (bfPartnerKey === 'pico-playable' && !p2Entry.animationRenderer),
         pixelArt: p2Entry.pixel,
         useRawStagePos: !Array.isArray(stageBfPos) && Boolean(cfg2.stagePosOverride),
         forceFlipX: cfg2.forceFlipX !== undefined ? cfg2.forceFlipX : null,
@@ -1305,7 +1333,7 @@ export async function init() {
     if (savedProfile && typeof savedProfile.username === 'string') {
       onlineUsername.value = savedProfile.username.slice(0, 20);
     }
-    if (savedProfile && ['boyfriend', 'bf26', 'bf-christmas', 'bf-car', 'bf-pixel', 'bfmii', 'boxing_bf'].includes(savedProfile.skin)) {
+    if (savedProfile && ['boyfriend', 'bf26', 'bf-christmas', 'bf-car', 'bf-pixel', 'bfmii', 'boxing_bf', 'sky_classic', 'sky_redux', 'sky_manifest'].includes(savedProfile.skin)) {
       onlineSkin.value = savedProfile.skin;
     }
   } catch {
@@ -1323,8 +1351,6 @@ export async function init() {
         sky_classic: 'Sky (Classic)',
         sky_redux: 'Sky (Redux)',
         sky_manifest: 'Sky (Manifest)',
-    bfmii: 'BF (Mii)',
-    boxing_bf: 'BF (Boxing)',
   };
 
   function getNormalizedOnlinePlayers(lobby) {
@@ -1489,8 +1515,6 @@ export async function init() {
         sky_classic: 'Sky (Classic)',
         sky_redux: 'Sky (Redux)',
         sky_manifest: 'Sky (Manifest)',
-        bfmii: 'BF (Mii)',
-        boxing_bf: 'BF (Boxing)',
       };
       const readyText = player.ready ? ' - Ready' : '';
       item.textContent = `${player.username} - ${skinLabels[player.skin] || 'BF'}${readyText}`;
@@ -2569,7 +2593,8 @@ export async function init() {
   }
 
   function getLocalSide() {
-    return fpReturnMode === 'online' && onlineSession ? onlineSession.side : 'player';
+    if (fpReturnMode === 'online' && onlineSession) return onlineSession.side;
+    return prefs.playAs === 'opponent' ? 'opponent' : 'player';
   }
 
   function getSingerForSide(side) {
@@ -2698,9 +2723,14 @@ export async function init() {
     audioStartTime = startAt;
     songTime = -0.04;
 
+    const isOnlineSong = fpReturnMode === 'online' && Boolean(onlineSession);
+    const rate = isOnlineSong ? 1.0 : (Number(prefs.playbackRate) || 1.0);
+    const muteOppVoice = !isOnlineSong && prefs.playAs === 'opponent' && pkg.oVoxBuf && pkg.oVoxBuf !== pkg.pVoxBuf;
+
     if (pkg.instBuf) {
       const instSrc = audioCtx.createBufferSource();
       instSrc.buffer = pkg.instBuf;
+      instSrc.playbackRate.value = rate;
       instSrc.connect(audioCtx.destination);
       instSrc.start(startAt);
       activeAudioSources.push(instSrc);
@@ -2709,10 +2739,15 @@ export async function init() {
     if (pkg.pVoxBuf) {
       const pSrc = audioCtx.createBufferSource();
       pSrc.buffer = pkg.pVoxBuf;
-      playerVoiceGain = audioCtx.createGain();
-      playerVoiceGain.gain.value = 1.0;
-      pSrc.connect(playerVoiceGain);
-      playerVoiceGain.connect(audioCtx.destination);
+      pSrc.playbackRate.value = rate;
+      if (!muteOppVoice) {
+        playerVoiceGain = audioCtx.createGain();
+        playerVoiceGain.gain.value = 1.0;
+        pSrc.connect(playerVoiceGain);
+        playerVoiceGain.connect(audioCtx.destination);
+      } else {
+        pSrc.connect(audioCtx.destination);
+      }
       pSrc.start(startAt);
       activeAudioSources.push(pSrc);
     }
@@ -2720,7 +2755,15 @@ export async function init() {
     if (pkg.oVoxBuf && pkg.oVoxBuf !== pkg.pVoxBuf) {
       const oSrc = audioCtx.createBufferSource();
       oSrc.buffer = pkg.oVoxBuf;
-      oSrc.connect(audioCtx.destination);
+      oSrc.playbackRate.value = rate;
+      if (muteOppVoice) {
+        playerVoiceGain = audioCtx.createGain();
+        playerVoiceGain.gain.value = 1.0;
+        oSrc.connect(playerVoiceGain);
+        playerVoiceGain.connect(audioCtx.destination);
+      } else {
+        oSrc.connect(audioCtx.destination);
+      }
       oSrc.start(startAt);
       activeAudioSources.push(oSrc);
     }
@@ -2837,6 +2880,50 @@ export async function init() {
       loadState.stepText = 'PRE-WARMING TEXTURES...';
 
       activeChart = pkg.chart;
+      if (fpReturnMode !== 'online' && !onlineSession && Array.isArray(activeChart?.notes)) {
+        for (const n of activeChart.notes) {
+          n.origSide = n.side;
+        }
+        if (prefs.playAs === 'both') {
+          const merged = [];
+          for (const n of activeChart.notes) {
+            n.side = 'player';
+            const dup = merged.find((m) => Math.abs(m.time - n.time) <= 0.015 && m.dir === n.dir);
+            if (dup) {
+              dup.bothSides = true;
+              dup.sustain = Math.max(dup.sustain, n.sustain);
+            } else {
+              merged.push(n);
+            }
+          }
+          activeChart.notes = merged;
+        }
+        const targetPlaySide = getLocalSide();
+        if (prefs.randomizer) {
+          let i = 0;
+          while (i < activeChart.notes.length) {
+            if (activeChart.notes[i].side !== targetPlaySide) { i++; continue; }
+            const group = [activeChart.notes[i]];
+            let j = i + 1;
+            while (j < activeChart.notes.length && Math.abs(activeChart.notes[j].time - activeChart.notes[i].time) <= 0.005) {
+              if (activeChart.notes[j].side === targetPlaySide) group.push(activeChart.notes[j]);
+              j++;
+            }
+            const lanes = [0, 1, 2, 3];
+            for (let k = lanes.length - 1; k > 0; k--) {
+              const r = Math.floor(Math.random() * (k + 1));
+              [lanes[k], lanes[r]] = [lanes[r], lanes[k]];
+            }
+            group.forEach((n, idx) => { n.dir = lanes[idx % 4]; });
+            i = j;
+          }
+        }
+        if (prefs.mirrorMode) {
+          for (const n of activeChart.notes) {
+            if (n.side === targetPlaySide) n.dir = 3 - n.dir;
+          }
+        }
+      }
       resetActiveChartEvents(activeChart.events);
       noteScanStart = 0;
       secScanStart = 0;
@@ -2866,8 +2953,10 @@ export async function init() {
       const pDownscroll = isPlayerDownscroll(prefs);
       opponentStrums.configureLayout(prefs.layout, pDownscroll);
       playerStrums.configureLayout(prefs.layout, pDownscroll);
-      opponentStrums.receptors.forEach((r) => r.setState('static'));
-      playerStrums.receptors.forEach((r) => r.setState('static'));
+      opponentStrums.receptors.forEach((r) => { r.baseX = r.x; r.baseY = r.y; });
+      playerStrums.receptors.forEach((r) => { r.baseX = r.x; r.baseY = r.y; });
+      opponentStrums.receptors.forEach((r) => { r.setState('static'); r.baseX = r.x; r.baseY = r.y; r.squishTimer = 0; });
+      playerStrums.receptors.forEach((r) => { r.setState('static'); r.baseX = r.x; r.baseY = r.y; r.squishTimer = 0; });
 
       score = 0;
       misses = 0;
@@ -3060,7 +3149,7 @@ export async function init() {
     let bestAbsDiff = 0.165;
     const notes = activeChart.notes;
     const onlineMatch = fpReturnMode === 'online' && onlineSession;
-    const localSide = onlineMatch ? getLocalSide() : 'player';
+    const localSide = getLocalSide();
     const localStrums = getStrumsForSide(localSide);
     const localSinger = onlineMatch ? getCharacterForSideAndSlot(localSide, onlineSession.slot || 0) : getSingerForSide(localSide);
 
@@ -3087,7 +3176,36 @@ export async function init() {
       }
 
       localStrums.setState(dir, 'confirm');
-      if (localSinger) localSinger.playAnim(dirToSingAnim[dir], true, false);
+      if (localStrums.receptors[dir]) localStrums.receptors[dir].squishTimer = 0.18;
+      if (prefs.hitsounds && audioCtx) {
+        try {
+          const hsNow = audioCtx.currentTime;
+          const hsOsc = audioCtx.createOscillator();
+          const hsGain = audioCtx.createGain();
+          hsOsc.type = 'triangle';
+          hsOsc.frequency.setValueAtTime(1320, hsNow);
+          hsOsc.frequency.exponentialRampToValueAtTime(420, hsNow + 0.032);
+          hsGain.gain.setValueAtTime(0.22, hsNow);
+          hsGain.gain.exponentialRampToValueAtTime(0.001, hsNow + 0.036);
+          hsOsc.connect(hsGain);
+          hsGain.connect(audioCtx.destination);
+          hsOsc.start(hsNow);
+          hsOsc.stop(hsNow + 0.04);
+        } catch {}
+      }
+      if (!onlineMatch && prefs.playAs === 'both') {
+        const oppSinger = getSingerForSide('opponent');
+        if (targetNote.bothSides) {
+          if (boyfriend) boyfriend.playAnim(dirToSingAnim[dir], true, false);
+          if (oppSinger) oppSinger.playAnim(dirToSingAnim[dir], true, false);
+        } else if (targetNote.origSide === 'opponent') {
+          if (oppSinger) oppSinger.playAnim(dirToSingAnim[dir], true, false);
+        } else if (boyfriend) {
+          boyfriend.playAnim(dirToSingAnim[dir], true, false);
+        }
+      } else if (localSinger) {
+        localSinger.playAnim(dirToSingAnim[dir], true, false);
+      }
       triggerBlazinBrawlAnimations(targetNote, localSide);
       if (onlineMatch) {
         getOnlineModule()
@@ -3099,7 +3217,7 @@ export async function init() {
       if (combo > maxCombo) maxCombo = combo;
       totalNotesJudged++;
 
-      const sideSign = localSide === 'opponent' ? -1 : 1;
+      const sideSign = (onlineMatch && localSide === 'opponent') ? -1 : 1;
       const clampOnlineHealth = (v) => (onlineMatch ? Math.max(0.04, Math.min(1.96, v)) : Math.max(0, Math.min(2, v)));
 
       if (bestAbsDiff <= 0.045) {
@@ -3129,12 +3247,17 @@ export async function init() {
         combo = 0;
         totalNotesJudged++;
         score -= 10;
-        if (fpReturnMode !== 'online') health = Math.max(0, health - 0.07); else health = Math.max(0.04, Math.min(1.96, health - 0.045 * (localSide === 'opponent' ? -1 : 1)));
+        if (fpReturnMode !== 'online') {
+          if (prefs.instakill && !prefs.practiceMode && !prefs.botplay) health = 0;
+          else health = Math.max(prefs.practiceMode ? 0.05 : 0, health - 0.07);
+        } else {
+          health = Math.max(0.04, Math.min(1.96, health - 0.045 * (localSide === 'opponent' ? -1 : 1)));
+        }
         if (localSinger) localSinger.playAnim(dirToMissAnim[dir], true, false);
         if (playerVoiceGain) {
           playerVoiceGain.gain.setValueAtTime(0, audioCtx.currentTime);
         }
-        if (health <= 0 && fpReturnMode !== 'online') {
+        if (health <= 0 && !prefs.practiceMode && fpReturnMode !== 'online') {
           triggerGameOver();
         }
       }
@@ -3295,7 +3418,7 @@ export async function init() {
       renderNoteColorsMenu();
     } else if (gameState === 'options') {
       e.preventDefault();
-      const totalOptions = 17;
+      const totalOptions = 33;
       if (e.code === 'Escape') {
         exitOptionsMenu();
       } else if (e.code === 'ArrowUp' || e.code === 'KeyW') {
@@ -3428,6 +3551,8 @@ export async function init() {
       const pDownscroll = isPlayerDownscroll(prefs);
       opponentStrums.configureLayout(prefs.layout, pDownscroll);
       playerStrums.configureLayout(prefs.layout, pDownscroll);
+      opponentStrums.receptors.forEach((r) => { r.baseX = r.x; r.baseY = r.y; });
+      playerStrums.receptors.forEach((r) => { r.baseX = r.x; r.baseY = r.y; });
       gameState = 'paused';
     } else {
       enterMainMenu();
@@ -5219,7 +5344,6 @@ export async function init() {
   }, { passive: true });
 
   window.addEventListener('pointerup', () => {
-    if (advDraggingWheel || advDraggingBri) flushNoteColorSave();
     if (advDraggingWheel || advDraggingBri) flushNoteColorChanges();
     advDraggingWheel = false;
     advDraggingBri = false;
@@ -5426,6 +5550,63 @@ function renderNoteColorsMenu() {
       prefs.showFps = !prefs.showFps;
       savePrefs(prefs);
     } else if (idx === 14) {
+      const playOrder = ['player', 'opponent', 'both'];
+      const curPlay = Math.max(0, playOrder.indexOf(prefs.playAs || 'player'));
+      prefs.playAs = playOrder[(curPlay + step + playOrder.length) % playOrder.length];
+      savePrefs(prefs);
+    } else if (idx === 15) {
+      prefs.upsideDown = !prefs.upsideDown;
+      savePrefs(prefs);
+    } else if (idx === 16) {
+      const curScale = Number(prefs.noteScale) || 1.0;
+      const nextScale = Math.round((curScale + step * 0.25) * 4) / 4;
+      prefs.noteScale = nextScale > 1.5 ? 0.5 : (nextScale < 0.5 ? 1.5 : nextScale);
+      savePrefs(prefs);
+    } else if (idx === 17) {
+      prefs.squishNotes = !prefs.squishNotes;
+      savePrefs(prefs);
+    } else if (idx === 18) {
+      prefs.bouncyNotes = !prefs.bouncyNotes;
+      savePrefs(prefs);
+    } else if (idx === 19) {
+      const curRate = Number(prefs.playbackRate) || 1.0;
+      const nextRate = Math.round((curRate + step * 0.05) * 20) / 20;
+      prefs.playbackRate = nextRate > 2.0 ? 0.5 : (nextRate < 0.5 ? 2.0 : nextRate);
+      savePrefs(prefs);
+    } else if (idx === 20) {
+      const curSpeed = Number(prefs.scrollSpeed) || 1.0;
+      const nextSpeed = Math.round((curSpeed + step * 0.1) * 10) / 10;
+      prefs.scrollSpeed = nextSpeed > 3.0 ? 0.5 : (nextSpeed < 0.5 ? 3.0 : nextSpeed);
+      savePrefs(prefs);
+    } else if (idx === 21) {
+      prefs.mirrorMode = !prefs.mirrorMode;
+      savePrefs(prefs);
+    } else if (idx === 22) {
+      prefs.instakill = !prefs.instakill;
+      if (prefs.instakill) prefs.practiceMode = false;
+      savePrefs(prefs);
+    } else if (idx === 23) {
+      prefs.practiceMode = !prefs.practiceMode;
+      if (prefs.practiceMode) prefs.instakill = false;
+      savePrefs(prefs);
+    } else if (idx === 24) {
+      const modOrder = ['off', 'tipsy', 'drunk', 'beatswap', 'tornado'];
+      const curMod = Math.max(0, modOrder.indexOf(prefs.modchart || 'off'));
+      prefs.modchart = modOrder[(curMod + step + modOrder.length) % modOrder.length];
+      savePrefs(prefs);
+    } else if (idx === 25) {
+      prefs.randomizer = !prefs.randomizer;
+      savePrefs(prefs);
+    } else if (idx === 26) {
+      prefs.healthDrain = !prefs.healthDrain;
+      savePrefs(prefs);
+    } else if (idx === 27) {
+      prefs.hitsounds = !prefs.hitsounds;
+      savePrefs(prefs);
+    } else if (idx === 28) {
+      prefs.discoNotes = !prefs.discoNotes;
+      savePrefs(prefs);
+    } else if (idx === 29) {
       prefs.potatoMode = !prefs.potatoMode;
       savePrefs(prefs);
       for (const [k, stgBundle] of Array.from(loadedStages.entries())) {
@@ -5439,12 +5620,12 @@ function renderNoteColorsMenu() {
         await loadStageBundle(activeStageId);
       }
       showStatusBanner(prefs.potatoMode ? 'POTATO MODE: ON (CRUNCHY)' : 'POTATO MODE: OFF', '#FFD838', 2.0);
-    } else if (idx === 15 && dir === 0) {
+    } else if (idx === 30 && dir === 0) {
       noteColorHubSelection = 0;
       gameState = 'note_colors_hub';
-    } else if (idx === 16 && dir === 0) {
+    } else if (idx === 31 && dir === 0) {
       openCostumesHub();
-    } else if (idx === 17 && dir === 0) {
+    } else if (idx === 32 && dir === 0) {
       rebindingBotplayKey = false;
       exitOptionsMenu();
     }
@@ -5545,7 +5726,7 @@ function renderNoteColorsMenu() {
           } else if (gameState === 'story') {
             storyWeekIdx = (storyWeekIdx + dir + STORY_WEEKS.length) % STORY_WEEKS.length;
           } else if (gameState === 'options' && rebindingDir === -1 && !rebindingBotplayKey) {
-            optionSelection = (optionSelection + dir + 17) % 17;
+            optionSelection = (optionSelection + dir + 33) % 33;
           } else if (gameState === 'paused') {
             const count = fpReturnMode === 'online' ? 3 : 5;
             pauseSelection = (pauseSelection + dir + count) % count;
@@ -6003,9 +6184,10 @@ function renderNoteColorsMenu() {
     ctx.fillStyle = '#1b1528';
     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
+    const flipWorld = Boolean(prefs.upsideDown) && !(fpReturnMode === 'online' && onlineSession) && (gameState === 'playing' || gameState === 'countdown' || gameState === 'paused');
     ctx.save();
     ctx.translate(CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2);
-    ctx.scale(camera.drawZoom, camera.drawZoom);
+    ctx.scale(flipWorld ? -camera.drawZoom : camera.drawZoom, flipWorld ? -camera.drawZoom : camera.drawZoom);
     ctx.translate(-CANVAS_WIDTH / 2, -CANVAS_HEIGHT / 2);
 
     const stg = loadedStages.get(activeStageId);
@@ -7044,6 +7226,21 @@ function renderNoteColorsMenu() {
       { type: 'choice', name: 'BOTPLAY KEY', value: rebindingBotplayKey ? '0-9 OR F1-F12' : (prefs.botplayKey === 'F5' ? 'F5 OR F9' : formatKeyCode(prefs.botplayKey)) },
       { type: 'choice', name: 'FPS CAP', value: Number(prefs.fpsCap) > 0 ? `${prefs.fpsCap} FPS` : 'UNLIMITED' },
       { type: 'toggle', key: 'showFps', name: 'FPS COUNTER', checked: Boolean(prefs.showFps) },
+      { type: 'choice', name: 'PLAY AS', value: (prefs.playAs || 'player').toUpperCase() },
+      { type: 'toggle', key: 'upsideDown', name: 'UPSIDE DOWN', checked: Boolean(prefs.upsideDown) },
+      { type: 'choice', name: 'NOTE SCALE', value: `${(Number(prefs.noteScale) || 1).toFixed(2)}X` },
+      { type: 'toggle', key: 'squishNotes', name: 'SQUISH NOTES', checked: Boolean(prefs.squishNotes) },
+      { type: 'toggle', key: 'bouncyNotes', name: 'BOUNCY NOTES', checked: Boolean(prefs.bouncyNotes) },
+      { type: 'choice', name: 'PLAYBACK RATE', value: `${(Number(prefs.playbackRate) || 1).toFixed(2)}X` },
+      { type: 'choice', name: 'SCROLL SPEED', value: `${(Number(prefs.scrollSpeed) || 1).toFixed(1)}X` },
+      { type: 'toggle', key: 'mirrorMode', name: 'MIRROR MODE', checked: Boolean(prefs.mirrorMode) },
+      { type: 'toggle', key: 'instakill', name: 'INSTAKILL', checked: Boolean(prefs.instakill) },
+      { type: 'toggle', key: 'practiceMode', name: 'PRACTICE MODE', checked: Boolean(prefs.practiceMode) },
+      { type: 'choice', name: 'MODCHART', value: ({ off: 'OFF', tipsy: 'TIPSY', drunk: 'DRUNK', beatswap: 'BEAT SWAP', tornado: 'TORNADO' }[prefs.modchart] || 'OFF') },
+      { type: 'toggle', key: 'randomizer', name: 'RANDOMIZER', checked: Boolean(prefs.randomizer) },
+      { type: 'toggle', key: 'healthDrain', name: 'HEALTH DRAIN', checked: Boolean(prefs.healthDrain) },
+      { type: 'toggle', key: 'hitsounds', name: 'HITSOUNDS', checked: Boolean(prefs.hitsounds) },
+      { type: 'toggle', key: 'discoNotes', name: 'DISCO NOTES', checked: Boolean(prefs.discoNotes) },
       { type: 'toggle', key: 'potatoMode', name: 'POTATO MODE', checked: Boolean(prefs.potatoMode) },
       { type: 'choice', name: 'CUSTOMIZE NOTES', value: '>' },
       { type: 'choice', name: 'COSTUMES', value: '>' },
@@ -7232,11 +7429,89 @@ function renderNoteColorsMenu() {
     }
 
     const onlineMatch = fpReturnMode === 'online' && onlineSession;
-    const showOpponentNotes = prefs.showOpponentNotes || Boolean(onlineMatch);
-    if (showOpponentNotes) opponentStrums.draw(ctx);
-    playerStrums.draw(ctx);
+    const isOfflineMode = !onlineMatch;
+    const localPlaySide = getLocalSide();
+    const activeModchart = isOfflineMode ? (prefs.modchart || 'off') : 'off';
+    const curSecBpm = Number(activeChart?.sections?.[secScanStart]?.bpm) || Number(activeChart?.bpm) || 120;
+    const beatPos = Math.max(0, songTime) / (60 / curSecBpm);
 
-    const scrollSpeed = (activeChart ? activeChart.speed : 2.3) * 450;
+    for (const strumSet of [opponentStrums, playerStrums]) {
+      const recs = strumSet.receptors;
+      for (let rIdx = 0; rIdx < recs.length; rIdx++) {
+        const r = recs[rIdx];
+        if (typeof r.baseX !== 'number') r.baseX = r.x;
+        if (typeof r.baseY !== 'number') r.baseY = r.y;
+        if (r.squishTimer > 0) r.squishTimer = Math.max(0, r.squishTimer - dt);
+        if (activeModchart === 'off' || gameState !== 'playing') {
+          r.x = r.baseX;
+          r.y = r.baseY;
+        } else if (activeModchart === 'tipsy') {
+          r.x = r.baseX;
+          r.y = r.baseY + Math.sin(beatPos * Math.PI + rIdx * Math.PI) * 28;
+        } else if (activeModchart === 'drunk') {
+          r.x = r.baseX + Math.sin(songTime * 2.5 + rIdx * 0.85) * 46;
+          r.y = r.baseY + Math.cos(songTime * 3.1 + rIdx * 1.1) * 18;
+        } else if (activeModchart === 'beatswap') {
+          const cycle = Math.floor(beatPos / 2) % 4;
+          const phase = Math.min(1, (beatPos % 2) * 3.5);
+          const smooth = phase * phase * (3 - 2 * phase);
+          const maps = [[0, 1, 2, 3], [1, 0, 3, 2], [3, 2, 1, 0], [2, 3, 0, 1]];
+          const prevMap = maps[(cycle + 3) % 4];
+          const nextMap = maps[cycle];
+          const fromX = recs[prevMap[rIdx]]?.baseX ?? r.baseX;
+          const toX = recs[nextMap[rIdx]]?.baseX ?? r.baseX;
+          r.x = fromX + (toX - fromX) * smooth;
+          r.y = r.baseY;
+        } else if (activeModchart === 'tornado') {
+          const angle = songTime * 3.4 + rIdx * (Math.PI / 2);
+          r.x = r.baseX + Math.cos(angle) * 34;
+          r.y = r.baseY + Math.sin(angle) * 24;
+        }
+      }
+    }
+
+    const useDisco = isOfflineMode && Boolean(prefs.discoNotes);
+    if (useDisco) {
+      ctx.save();
+      const hueDeg = Math.round((beatPos * 90) % 360);
+      ctx.filter = `hue-rotate(${hueDeg}deg) saturate(1.4)`;
+    }
+
+    const nScaleMult = isOfflineMode ? (Number(prefs.noteScale) || 1.0) : 1.0;
+    const useSquish = isOfflineMode && Boolean(prefs.squishNotes);
+    const drawStrumSetWithFx = (strumSet) => {
+      const recs = strumSet.receptors;
+      const needsPerReceptorFx = Math.abs(nScaleMult - 1) > 0.001 || (useSquish && recs.some((r) => r.squishTimer > 0));
+      if (!needsPerReceptorFx) {
+        strumSet.draw(ctx);
+        return;
+      }
+      for (let rIdx = 0; rIdx < recs.length; rIdx++) {
+        const r = recs[rIdx];
+        const env = (useSquish && r.squishTimer > 0) ? Math.sin((r.squishTimer / 0.18) * Math.PI) : 0;
+        const sx = nScaleMult * (1 + 0.44 * env);
+        const sy = nScaleMult * (1 - 0.36 * env);
+        const leftBound = rIdx === 0 ? r.x - 160 : (recs[rIdx - 1].x + r.x) * 0.5;
+        const rightBound = rIdx === recs.length - 1 ? r.x + 160 : (r.x + recs[rIdx + 1].x) * 0.5;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(leftBound, 0, rightBound - leftBound, CANVAS_HEIGHT);
+        ctx.clip();
+        ctx.translate(r.x, r.y);
+        ctx.scale(sx, sy);
+        ctx.translate(-r.x, -r.y);
+        strumSet.draw(ctx);
+        ctx.restore();
+      }
+    };
+
+    const showOpponentNotes = prefs.showOpponentNotes || Boolean(onlineMatch) || (isOfflineMode && prefs.playAs === 'opponent');
+    if (showOpponentNotes) drawStrumSetWithFx(opponentStrums);
+    drawStrumSetWithFx(playerStrums);
+
+    const speedMult = onlineMatch ? 1.0 : (Number(prefs.scrollSpeed) || 1.0);
+    const scrollSpeed = (activeChart ? activeChart.speed : 2.3) * 450 * speedMult;
+    const useBouncy = isOfflineMode && Boolean(prefs.bouncyNotes);
 
     if (activeChart) {
       const notes = activeChart.notes;
@@ -7248,18 +7523,18 @@ function renderNoteColorsMenu() {
         if (note.hit && note.sustain <= 0.05) continue;
         if (note.hit && songTime > note.time + note.sustain) continue;
 
-        const isLocalNote = onlineMatch
-          ? note.side === getLocalSide()
-          : note.side === 'player';
-        const noteDownscroll = isLocalNote ? pDownscroll : false;
-        const scrollDir = noteDownscroll ? -1 : 1;
-
         const strum = getStrumsForSide(note.side);
+        const noteDownscroll = (strum === playerStrums) ? pDownscroll : false;
+        const scrollDir = noteDownscroll ? -1 : 1;
         const receptor = strum.receptors[note.dir];
 
         const effectiveTime = note.holding ? Math.max(note.time, songTime) : note.time;
-        const headY = receptor.y + (effectiveTime - songTime) * scrollSpeed * scrollDir;
-        const tailY = receptor.y + (note.time + note.sustain - songTime) * scrollSpeed * scrollDir;
+        const timeDelta = effectiveTime - songTime;
+        const bounceOffset = (useBouncy && !note.holding && timeDelta > 0)
+          ? Math.abs(Math.sin(beatPos * Math.PI + note.dir * 0.6)) * Math.min(60, timeDelta * 180)
+          : 0;
+        const headY = receptor.y + (timeDelta * scrollSpeed + bounceOffset) * scrollDir;
+        const tailY = receptor.y + ((note.time + note.sustain - songTime) * scrollSpeed + bounceOffset) * scrollDir;
 
         const minY = Math.min(headY, tailY);
         const maxY = Math.max(headY, tailY);
@@ -7269,6 +7544,7 @@ function renderNoteColorsMenu() {
         }
         if (maxY < -140 || minY > CANVAS_HEIGHT + 140) continue;
 
+        const drawScale = strum.scale * nScaleMult;
         const trailAlpha = note.holdReleased ? 0.35 : 0.88;
         if (note.sustain > 0.05) {
           noteRenderer.drawHoldTrail(
@@ -7277,23 +7553,29 @@ function renderNoteColorsMenu() {
             receptor.x,
             headY,
             tailY,
-            strum.scale,
+            drawScale,
             noteDownscroll,
             trailAlpha
           );
         }
 
         if (!note.hit) {
-          noteRenderer.drawNote(ctx, receptor.dir, receptor.x, headY, strum.scale, 1);
+          noteRenderer.drawNote(ctx, receptor.dir, receptor.x, headY, drawScale, 1);
         }
       }
+    }
+
+    if (useDisco) {
+      ctx.restore();
     }
 
     const barY = prefs.layout === 'vslice' ? 48 : (pDownscroll ? 52 : 642);
     const barW = 540;
     const barH = 16;
     const barX = (CANVAS_WIDTH - barW) / 2;
-    const playerRatio = Math.max(0, Math.min(1, health / 2));
+    const playerRatio = (isOfflineMode && localPlaySide === 'opponent')
+      ? Math.max(0, Math.min(1, 1 - health / 2))
+      : Math.max(0, Math.min(1, health / 2));
     const seamX = barX + barW * (1 - playerRatio);
 
     const oppBarColor = CHARACTER_REGISTRY[activeOpponentId]?.color || '#AF66CE';
@@ -7328,13 +7610,28 @@ function renderNoteColorsMenu() {
 
     ctx.drawImage(hudTextCanvas, (CANVAS_WIDTH - hudTextCanvas.width) / 2, barY + 20);
 
-    const isBotplayActive = Boolean(prefs.botplay) && fpReturnMode !== 'online' && !onlineSession;
-    if (isBotplayActive) {
+    const isBotplayActive = Boolean(prefs.botplay) && isOfflineMode;
+    const hudBadges = [];
+    if (isBotplayActive) hudBadges.push('BOTPLAY');
+    if (isOfflineMode && prefs.playAs && prefs.playAs !== 'player') hudBadges.push(`PLAY AS: ${prefs.playAs.toUpperCase()}`);
+    if (isOfflineMode && prefs.upsideDown) hudBadges.push('UPSIDE DOWN');
+    if (isOfflineMode && prefs.squishNotes) hudBadges.push('SQUISH');
+    if (isOfflineMode && prefs.bouncyNotes) hudBadges.push('BOUNCY');
+    if (isOfflineMode && prefs.practiceMode) hudBadges.push('PRACTICE');
+    if (isOfflineMode && prefs.instakill && !prefs.practiceMode) hudBadges.push('INSTAKILL');
+    if (isOfflineMode && prefs.mirrorMode) hudBadges.push('MIRROR');
+    if (isOfflineMode && prefs.randomizer) hudBadges.push('RANDOM');
+    if (isOfflineMode && prefs.healthDrain) hudBadges.push('DRAIN');
+    if (isOfflineMode && prefs.modchart && prefs.modchart !== 'off') hudBadges.push(`MOD: ${prefs.modchart.toUpperCase()}`);
+    if (isOfflineMode && Math.abs((Number(prefs.playbackRate) || 1) - 1) > 0.01) {
+      hudBadges.push(`${(Number(prefs.playbackRate) || 1).toFixed(2)}X RATE`);
+    }
+    if (hudBadges.length > 0) {
       ctx.save();
-      ctx.globalAlpha = 0.75 + 0.25 * Math.sin(performance.now() / 220);
-      ctx.font = 'bold 26px "VCR OSD Mono", "Segoe UI", sans-serif';
+      ctx.globalAlpha = 0.82 + 0.18 * Math.sin(performance.now() / 220);
+      ctx.font = 'bold 19px "VCR OSD Mono", "Segoe UI", sans-serif';
       ctx.textAlign = 'center';
-      drawShadowText('BOYPLAY', CANVAS_WIDTH / 2, barY + 74, '#38BDF8', 2);
+      drawShadowText(hudBadges.join('  |  '), CANVAS_WIDTH / 2, barY + 74, '#38BDF8', 2);
       ctx.restore();
     }
 
@@ -7661,7 +7958,8 @@ function renderNoteColorsMenu() {
       renderGameplayHUD(0);
       renderPauseMenu(now);
     } else if ((gameState === 'playing' || (gameState === 'paused' && fpReturnMode === 'online')) && activeChart) {
-      songTime = (audioCtx.currentTime - audioStartTime) - (prefs.noteOffset / 1000);
+      const activePlaybackRate = (fpReturnMode === 'online' && onlineSession) ? 1.0 : (Number(prefs.playbackRate) || 1.0);
+      songTime = (audioCtx.currentTime - audioStartTime) * activePlaybackRate - (prefs.noteOffset / 1000);
 
       while (
         secScanStart < activeChart.sections.length - 1 &&
@@ -7717,7 +8015,7 @@ function renderNoteColorsMenu() {
       let boyfriendSingingNow = false;
       const notes = activeChart.notes;
       const onlineMatch = fpReturnMode === 'online' && onlineSession;
-      const localSide = onlineMatch ? getLocalSide() : 'player';
+      const localSide = getLocalSide();
       const localStrums = getStrumsForSide(localSide);
       const localSinger = onlineMatch ? getCharacterForSideAndSlot(localSide, onlineSession.slot || 0) : getSingerForSide(localSide);
 
@@ -7740,23 +8038,26 @@ function renderNoteColorsMenu() {
             if (n.side === 'player') boyfriendSingingNow = true;
             else oppSingingNow = true;
           }
-        } else if (n.side === 'opponent' && !onlineMatch) {
+        } else if (n.side !== localSide && !onlineMatch) {
           if (!n.oppTriggered && songTime >= n.time) {
             n.oppTriggered = true;
             n.hit = true;
             if (n.sustain > 0.05) n.holding = true;
-            const singer = gfActsAsOpponent ? girlfriend : opponentChar;
+            const singer = getSingerForSide(n.side);
             if (singer) singer.playAnim(dirToSingAnim[n.dir], true, false);
             triggerBlazinBrawlAnimations(n, n.side);
-            if (prefs.showOpponentNotes) {
-              getStrumsForSide(n.side).setState(n.dir, 'confirm', Math.max(0.11, n.sustain));
+            const cpuStrums = getStrumsForSide(n.side);
+            if (prefs.showOpponentNotes || n.side === 'player') {
+              cpuStrums.setState(n.dir, 'confirm', Math.max(0.11, n.sustain));
+              if (cpuStrums.receptors[n.dir]) cpuStrums.receptors[n.dir].squishTimer = 0.18;
             }
           }
           if (n.holding && songTime >= n.time + n.sustain) {
             n.holding = false;
           }
           if (n.oppTriggered && songTime <= n.time + n.sustain) {
-            oppSingingNow = true;
+            if (n.side === 'player') boyfriendSingingNow = true;
+            else oppSingingNow = true;
           }
         } else {
           const isBotplayActive = Boolean(prefs.botplay) && !onlineMatch && fpReturnMode !== 'online';
@@ -7768,7 +8069,20 @@ function renderNoteColorsMenu() {
                 playerVoiceGain.gain.setValueAtTime(1.0, audioCtx.currentTime);
               }
               localStrums.setState(n.dir, 'confirm', Math.max(0.11, n.sustain));
-              if (localSinger) localSinger.playAnim(dirToSingAnim[n.dir], true, false);
+              if (localStrums.receptors[n.dir]) localStrums.receptors[n.dir].squishTimer = 0.18;
+              if (!onlineMatch && prefs.playAs === 'both') {
+                const oppSinger = getSingerForSide('opponent');
+                if (n.bothSides) {
+                  if (boyfriend) boyfriend.playAnim(dirToSingAnim[n.dir], true, false);
+                  if (oppSinger) oppSinger.playAnim(dirToSingAnim[n.dir], true, false);
+                } else if (n.origSide === 'opponent') {
+                  if (oppSinger) oppSinger.playAnim(dirToSingAnim[n.dir], true, false);
+                } else if (boyfriend) {
+                  boyfriend.playAnim(dirToSingAnim[n.dir], true, false);
+                }
+              } else if (localSinger) {
+                localSinger.playAnim(dirToSingAnim[n.dir], true, false);
+              }
               triggerBlazinBrawlAnimations(n, localSide);
               combo++;
               if (combo > maxCombo) maxCombo = combo;
@@ -7791,7 +8105,7 @@ function renderNoteColorsMenu() {
             combo = 0;
             totalNotesJudged++;
             score -= 10;
-            if (fpReturnMode !== 'online') health = Math.max(0, health - 0.08); else health = Math.max(0.04, Math.min(1.96, health - 0.055 * (localSide === 'opponent' ? -1 : 1)));
+            if (fpReturnMode !== 'online') { if (prefs.instakill && !prefs.practiceMode && !isBotplayActive) health = 0; else health = Math.max(prefs.practiceMode ? 0.05 : 0, health - 0.08); } else health = Math.max(0.04, Math.min(1.96, health - 0.055 * (localSide === 'opponent' ? -1 : 1)));
             if (localSinger) localSinger.playAnim(dirToMissAnim[n.dir], true, false);
             if (playerVoiceGain) {
               playerVoiceGain.gain.setValueAtTime(0, audioCtx.currentTime);
@@ -7816,7 +8130,11 @@ function renderNoteColorsMenu() {
         }
       }
 
-      if (health <= 0 && fpReturnMode !== 'online') {
+      if (prefs.healthDrain && !onlineMatch && fpReturnMode !== 'online' && !prefs.botplay && songTime > 0) {
+        health = Math.max(prefs.practiceMode ? 0.05 : 0, health - 0.035 * dt);
+      }
+
+      if (health <= 0 && !prefs.practiceMode && fpReturnMode !== 'online') {
         triggerGameOver();
         requestAnimationFrame(loop);
         return;
@@ -7829,12 +8147,12 @@ function renderNoteColorsMenu() {
       const anyDirHeld = heldDirs[0] || heldDirs[1] || heldDirs[2] || heldDirs[3];
       boyfriend.update(
         dt,
-        onlineMatch && localSide === 'opponent' ? boyfriendSingingNow : anyDirHeld,
+        localSide === 'opponent' ? boyfriendSingingNow : anyDirHeld,
       );
       if (opponentChar) {
         opponentChar.update(
           dt,
-          onlineMatch && localSide === 'opponent' && !gfActsAsOpponent
+          localSide === 'opponent' && !gfActsAsOpponent
             ? anyDirHeld
             : oppSingingNow,
         );
@@ -7849,7 +8167,7 @@ function renderNoteColorsMenu() {
         girlfriend.update(
           dt,
           gfActsAsOpponent
-            ? onlineMatch && localSide === 'opponent'
+            ? localSide === 'opponent'
               ? anyDirHeld
               : oppSingingNow
             : false,
@@ -7864,7 +8182,10 @@ function renderNoteColorsMenu() {
 
       if (songTime >= activeDuration + 0.25) {
         const finalAcc = totalNotesJudged > 0 ? Math.round((accuracySum / totalNotesJudged) * 100) : 100;
-        saveSongScore(activeSongMeta.id, activeDiffName, score, finalAcc, activeCharVariation);
+        const canSaveScore = !prefs.practiceMode && !prefs.botplay && activePlaybackRate >= 1.0 && prefs.playAs === 'player';
+        if (canSaveScore) {
+          saveSongScore(activeSongMeta.id, activeDiffName, score, finalAcc, activeCharVariation);
+        }
         stopAllAudio();
 
         if (fpReturnMode === 'story' && storyPlaylist.length > 0) {

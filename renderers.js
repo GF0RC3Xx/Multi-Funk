@@ -179,7 +179,7 @@ export class AnimateAtlasRenderer {
     if (!label) return;
 
     const localFrame = Math.max(0, Math.min(label.duration - 1, Math.floor(frameOffset)));
-    const cacheKey = `:`;
+    const cacheKey = `${labelName}:${localFrame}`;
     let entry = this.timelineCache.get(cacheKey);
     if (!entry) {
       const pad = 40;
@@ -697,7 +697,16 @@ export class FNFCharacter {
     this.danced = false;
 
     this._buildAnimations();
-    if (this.animationRenderer) this._addTimelineAnimations();
+    if (this.animationRenderer) {
+      // Base Sparrow fallback (e.g., regular Pico XML) faces right, whereas V-Slice Animate timelines face left
+      if (this.atlas?.usedFallback && this.isPlayer && !this.flipX) {
+        for (const anim of this.animations.values()) {
+          anim.forceFlipX = true;
+        }
+        this.swapFallbackLeftRight = true;
+      }
+      this._addTimelineAnimations();
+    }
     this.hasDanceLeftRight = this.animations.has('danceLeft') && this.animations.has('danceRight');
     this.dance(true);
 
@@ -847,6 +856,12 @@ export class FNFCharacter {
       if (animName === 'singRIGHT') return 'singLEFT';
       if (animName === 'singLEFTmiss') return 'singRIGHTmiss';
       if (animName === 'singRIGHTmiss') return 'singLEFTmiss';
+    } else if (this.swapFallbackLeftRight) {
+      const target = this.animations.get(animName);
+      if (target && !target.timelineLabel) {
+        if (animName === 'singLEFT') return 'singRIGHT';
+        if (animName === 'singRIGHT') return 'singLEFT';
+      }
     }
     return animName;
   }
@@ -960,13 +975,17 @@ export class FNFCharacter {
     const baseY = overrideY !== null ? overrideY : this.y;
 
     if (this.currentAnim.timelineLabel && this.animationRenderer) {
-      const [offX, offY] = this.currentAnim.offsets || [0, 0];
+      const [rawOffX, rawOffY] = this.currentAnim.offsets || [0, 0];
+      const [baseOffX, baseOffY] = Array.isArray(this.data.offsets) ? this.data.offsets : [0, 0];
+      const offX = rawOffX - baseOffX;
+      const offY = rawOffY - baseOffY;
       const offsetScale = s / this.scale;
+      const signedOffX = this.flipX ? -offX : offX;
       this.animationRenderer.drawTimelineLabel(
         ctx,
         this.currentAnim.timelineLabel,
         this.currentAnim.frameIndices?.[this.frameIndex] ?? this.frameIndex,
-        baseX - offX * offsetScale,
+        baseX - signedOffX * offsetScale,
         baseY - offY * offsetScale,
         s,
         this.flipX
@@ -982,6 +1001,7 @@ export class FNFCharacter {
     const offsetScale = s / this.scale;
 
     if (this.anchorBottomCenter) {
+      const animFlipX = this.currentAnim.forceFlipX !== undefined ? this.currentAnim.forceFlipX : this.flipX;
       const fullW = frame.frameWidth * s;
       const fullH = frame.frameHeight * s;
       const drawX = baseX - fullW / 2 - effectiveOffX * offsetScale;
@@ -989,7 +1009,7 @@ export class FNFCharacter {
 
       drawSparrowFrame(ctx, this.atlas, frame, drawX, drawY, {
         scale: s,
-        flipX: this.flipX,
+        flipX: animFlipX,
         center: false,
         pixelArt: this.pixelArt,
       });
