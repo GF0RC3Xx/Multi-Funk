@@ -3976,13 +3976,13 @@ export async function init() {
 
   let costumePreviewDirty = true;
   const costumePreviewBuf = document.createElement('canvas');
-  costumePreviewBuf.width = 460;
-  costumePreviewBuf.height = 460;
+  costumePreviewBuf.width = 300;
+  costumePreviewBuf.height = 300;
   const costumePreviewBufCtx = costumePreviewBuf.getContext('2d', { willReadFrequently: true });
   let costumeBakedPreviewCanvas = null;
   let costumeLastBufKey = '';
 
-  function applyLiveCostumeRecolor(saveImmediately = false) {
+  function applyLiveCostumeRecolor(bakeFullSheet = false) {
     costumePreviewDirty = true;
     const entry = loadedCharCache.get(costumeEditSkinKey);
     if (!entry) return;
@@ -3994,20 +3994,10 @@ export async function init() {
       dst: costumeDstPalette.map((c) => [...c]),
     };
 
-    if (saveImmediately) {
-      if (costumeSaveTimer) {
-        clearTimeout(costumeSaveTimer);
-        costumeSaveTimer = null;
-      }
+    // Only bake the full 4K spritesheet when user releases mouse / confirms / exits!
+    if (bakeFullSheet) {
       applyCostumePaletteToEntry(costumeEditSkinKey, entry);
       savePrefs(prefs);
-    } else {
-      if (costumeSaveTimer) clearTimeout(costumeSaveTimer);
-      costumeSaveTimer = setTimeout(() => {
-        costumeSaveTimer = null;
-        applyCostumePaletteToEntry(costumeEditSkinKey, entry);
-        savePrefs(prefs);
-      }, 280);
     }
   }
 
