@@ -1,4 +1,4 @@
-import { scanSpritesheetPalette, recolorCharacterSheet, getOrBuildColorLut64, recolorImageDataWithLut } from './costume-editor.js';
+import { scanSpritesheetPalette, recolorCharacterSheetAsync, getOrBuildColorLut16, recolorImageDataWithLut } from './costume-editor.js';
 import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
@@ -412,22 +412,62 @@ export async function init() {
     });
   }
 
-  function applyCostumePaletteToEntry(charKey, entry) {
+  let costumeBakeToken = 0;
+
+  async function applyCostumePaletteToEntry(charKey, entry) {
     if (!entry) return;
     captureOriginalCharImage(charKey, entry);
     const orig = originalCharImages.get(charKey);
     if (!orig) return;
     const savedPal = prefs.costumePalettes?.[charKey];
-    if (savedPal && Array.isArray(savedPal.src) && Array.isArray(savedPal.dst) && savedPal.src.length > 0) {
+    const hasChanges = Boolean(
+      savedPal &&
+      Array.isArray(savedPal.src) &&
+      Array.isArray(savedPal.dst) &&
+      savedPal.src.length > 0 &&
+      savedPal.src.some((c, idx) =>
+        savedPal.dst[idx] &&
+        (c[0] !== savedPal.dst[idx][0] || c[1] !== savedPal.dst[idx][1] || c[2] !== savedPal.dst[idx][2])
+      )
+    );
+
+    if (hasChanges) {
+      const token = ++costumeBakeToken;
       if (orig.atlasImg && entry.atlas) {
-        entry.atlas.image = recolorCharacterSheet(orig.atlasImg, savedPal.src, savedPal.dst);
+        const baked = await recolorCharacterSheetAsync(orig.atlasImg, savedPal.src, savedPal.dst);
+        if (token === costumeBakeToken) {
+          const prev = entry.atlas.image;
+          if (prev && prev !== orig.atlasImg && typeof ImageBitmap !== 'undefined' && prev instanceof ImageBitmap) {
+            try { prev.close(); } catch {}
+          }
+          entry.atlas.image = baked;
+        }
       }
       if (orig.animImg && entry.animationRenderer) {
-        entry.animationRenderer.spriteImg = recolorCharacterSheet(orig.animImg, savedPal.src, savedPal.dst);
+        const bakedAnim = await recolorCharacterSheetAsync(orig.animImg, savedPal.src, savedPal.dst);
+        if (token === costumeBakeToken) {
+          const prevAnim = entry.animationRenderer.spriteImg;
+          if (prevAnim && prevAnim !== orig.animImg && typeof ImageBitmap !== 'undefined' && prevAnim instanceof ImageBitmap) {
+            try { prevAnim.close(); } catch {}
+          }
+          entry.animationRenderer.spriteImg = bakedAnim;
+        }
       }
     } else {
-      if (orig.atlasImg && entry.atlas) entry.atlas.image = orig.atlasImg;
-      if (orig.animImg && entry.animationRenderer) entry.animationRenderer.spriteImg = orig.animImg;
+      if (orig.atlasImg && entry.atlas) {
+        const prev = entry.atlas.image;
+        if (prev && prev !== orig.atlasImg && typeof ImageBitmap !== 'undefined' && prev instanceof ImageBitmap) {
+          try { prev.close(); } catch {}
+        }
+        entry.atlas.image = orig.atlasImg;
+      }
+      if (orig.animImg && entry.animationRenderer) {
+        const prevAnim = entry.animationRenderer.spriteImg;
+        if (prevAnim && prevAnim !== orig.animImg && typeof ImageBitmap !== 'undefined' && prevAnim instanceof ImageBitmap) {
+          try { prevAnim.close(); } catch {}
+        }
+        entry.animationRenderer.spriteImg = orig.animImg;
+      }
     }
   }
 
@@ -3957,14 +3997,14 @@ export async function init() {
     const baseImg = orig?.atlasImg || orig?.animImg || entry.atlas?.image;
 
     // Scan the entire spritesheet for dominant distinct colors!
-    const scanned = scanSpritesheetPalette(baseImg, 10);
+    const scanned = scanSpritesheetPalette(baseImg, 18);
     if (!scanned || scanned.length === 0) {
       showStatusBanner('NO COLORS FOUND ON SPRITESHEET', '#FF6B6B', 1.8);
       return;
     }
 
     const existing = prefs.costumePalettes?.[targetKey];
-    if (existing && existing.v === 3 && Array.isArray(existing.src) && existing.src.length === scanned.length && Array.isArray(existing.dst)) {
+    if (existing && existing.v === 4 && Array.isArray(existing.src) && existing.src.length === scanned.length && Array.isArray(existing.dst)) {
       costumeSrcPalette = existing.src.map((c) => [...c]);
       costumeDstPalette = existing.dst.map((c) => [...c]);
     } else {
@@ -3998,7 +4038,7 @@ export async function init() {
       prefs.costumePalettes = {};
     }
     prefs.costumePalettes[costumeEditSkinKey] = {
-      v: 3,
+      v: 4,
       src: costumeSrcPalette.map((c) => [...c]),
       dst: costumeDstPalette.map((c) => [...c]),
     };
@@ -4074,7 +4114,7 @@ export async function init() {
       if (costumePreviewDirty || bufKey !== costumeLastRenderedFrameKey) {
         costumePreviewDirty = false;
         costumeLastRenderedFrameKey = bufKey;
-        const lut = getOrBuildColorLut64(costumeSrcPalette, costumeDstPalette);
+        const lut = getOrBuildColorLut16(costumeSrcPalette, costumeDstPalette);
         recolorImageDataWithLut(rawImgData, costumePreviewOutImgData, lut);
         costumePreviewOutCtx.putImageData(costumePreviewOutImgData, 0, 0);
       }
@@ -4209,29 +4249,29 @@ export async function init() {
 
     drawCostumeCharacterPreview(320, 458, 325, { x: 85, y: 95, w: 470, h: 380 });
 
-    // Detected Palette Swatch Grid (2 rows of 5) below character
-    drawFnfOutlinedText(`DETECTED COLORS (${costumeDstPalette.length}) - CLICK OR Q/E`, 320, 498, 18, '#FFF5CC', 'center');
+    // Detected Palette Swatch Grid (6 columns, up to 18 colors) below character
+    drawFnfOutlinedText(`DETECTED COLORS (${costumeDstPalette.length}) - CLICK OR Q/E`, 320, 492, 18, '#FFF5CC', 'center');
     const count = costumeDstPalette.length;
-    const cols = 5;
-    const swW = 74;
-    const swH = 38;
-    const gapX = 12;
-    const gapY = 12;
+    const cols = 6;
+    const swW = 64;
+    const swH = 30;
+    const gapX = 10;
+    const gapY = 8;
     const gridW = cols * swW + (cols - 1) * gapX;
     const startX = 320 - gridW / 2;
     for (let i = 0; i < count; i++) {
       const col = i % cols;
       const row = Math.floor(i / cols);
       const sx = startX + col * (swW + gapX);
-      const sy = 510 + row * (swH + gapY);
+      const sy = 502 + row * (swH + gapY);
       const c = costumeDstPalette[i];
       const isSel = i === costumeColorIdx;
       ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
       ctx.fillRect(sx, sy, swW, swH);
       ctx.strokeStyle = isSel ? '#FFD838' : '#1E1A10';
-      ctx.lineWidth = isSel ? 4 : 3;
+      ctx.lineWidth = isSel ? 4 : 2.5;
       ctx.strokeRect(sx, sy, swW, swH);
-      drawFnfOutlinedText(String(i + 1), sx + swW / 2, sy + 26, 18, isSel ? '#FFD838' : '#FFFFFF', 'center');
+      drawFnfOutlinedText(String(i + 1), sx + swW / 2, sy + 21, 16, isSel ? '#FFD838' : '#FFFFFF', 'center');
     }
 
     // --- RIGHT PANEL: Hex Import, Copy/Paste, Brightness Slider, Color Wheel, Quick Swatches ---
@@ -4467,20 +4507,20 @@ export async function init() {
         return;
       }
 
-      // Detected Palette Swatch Grid (2x5) under character
+      // Detected Palette Swatch Grid (6x3, up to 18 colors) under character
       const count = costumeDstPalette.length;
-      const cols = 5;
-      const swW = 74;
-      const swH = 38;
-      const gapX = 12;
-      const gapY = 12;
+      const cols = 6;
+      const swW = 64;
+      const swH = 30;
+      const gapX = 10;
+      const gapY = 8;
       const gridW = cols * swW + (cols - 1) * gapX;
       const startX = 320 - gridW / 2;
       for (let i = 0; i < count; i++) {
         const col = i % cols;
         const row = Math.floor(i / cols);
         const sx = startX + col * (swW + gapX);
-        const sy = 510 + row * (swH + gapY);
+        const sy = 502 + row * (swH + gapY);
         if (mx >= sx && mx <= sx + swW && my >= sy && my <= sy + swH) {
           costumeColorIdx = i;
           return;
