@@ -3949,7 +3949,9 @@ export async function init() {
           fallbackAnims: entry.cfg?.defaultJson?.animations || null,
           animationRenderer: entry.animationRenderer || null,
         });
-        costumePreviewChar.playAnim('idle', true);
+        costumePoseList = buildCostumePoseList(costumePreviewChar);
+        costumePoseIdx = 0;
+        costumePreviewChar.playAnim(costumePoseList[0] || 'idle', true);
         costumePreviewKey = targetKey;
         costumeRawFrameCache.clear();
         costumeLastRenderedFrameKey = '';
@@ -3997,14 +3999,14 @@ export async function init() {
     const baseImg = orig?.atlasImg || orig?.animImg || entry.atlas?.image;
 
     // Scan the entire spritesheet for dominant distinct colors!
-    const scanned = scanSpritesheetPalette(baseImg, 18);
+    const scanned = scanSpritesheetPalette(baseImg, 24);
     if (!scanned || scanned.length === 0) {
       showStatusBanner('NO COLORS FOUND ON SPRITESHEET', '#FF6B6B', 1.8);
       return;
     }
 
     const existing = prefs.costumePalettes?.[targetKey];
-    if (existing && existing.v === 8 && Array.isArray(existing.src) && existing.src.length === scanned.length && Array.isArray(existing.dst)) {
+    if (existing && existing.v === 9 && Array.isArray(existing.src) && existing.src.length === scanned.length && Array.isArray(existing.dst)) {
       costumeSrcPalette = existing.src.map((c) => [...c]);
       costumeDstPalette = existing.dst.map((c) => [...c]);
     } else {
@@ -4029,6 +4031,62 @@ export async function init() {
   const costumePreviewOutImgData = costumePreviewOutCtx.createImageData(260, 260);
   const costumeRawFrameCache = new Map();
   let costumeLastRenderedFrameKey = '';
+  let costumePoseList = ['idle'];
+  let costumePoseIdx = 0;
+
+  function buildCostumePoseList(charObj) {
+    if (!charObj) return ['idle'];
+    const preferredOrder = [
+      'idle',
+      'singLEFT',
+      'singDOWN',
+      'singUP',
+      'singRIGHT',
+      'singLEFTmiss',
+      'singDOWNmiss',
+      'singUPmiss',
+      'singRIGHTmiss',
+      'hey',
+      'scared',
+    ];
+    const animKeys = charObj.animations instanceof Map
+      ? Array.from(charObj.animations.keys())
+      : Object.keys(charObj.animations || {});
+    if (animKeys.length === 0) return ['idle'];
+    const ordered = [];
+    for (const k of preferredOrder) {
+      if (animKeys.includes(k)) ordered.push(k);
+    }
+    for (const k of animKeys) {
+      if (!ordered.includes(k) && !k.endsWith('-loop')) ordered.push(k);
+    }
+    return ordered.length > 0 ? ordered : ['idle'];
+  }
+
+  function formatCostumePoseLabel(animName) {
+    const map = {
+      idle: 'IDLE',
+      singLEFT: 'SING LEFT',
+      singDOWN: 'SING DOWN',
+      singUP: 'SING UP',
+      singRIGHT: 'SING RIGHT',
+      singLEFTmiss: 'MISS LEFT',
+      singDOWNmiss: 'MISS DOWN',
+      singUPmiss: 'MISS UP',
+      singRIGHTmiss: 'MISS RIGHT',
+      hey: 'HEY / PEACE',
+      scared: 'SCARED',
+    };
+    return map[animName] || String(animName || 'IDLE').toUpperCase();
+  }
+
+  function cycleCostumePose(step) {
+    if (!costumePreviewChar || costumePoseList.length === 0) return;
+    costumePoseIdx = (costumePoseIdx + step + costumePoseList.length) % costumePoseList.length;
+    const nextAnim = costumePoseList[costumePoseIdx];
+    costumePreviewChar.playAnim(nextAnim, true);
+    costumeLastRenderedFrameKey = '';
+  }
 
   function applyLiveCostumeRecolor(bakeFullSheet = false) {
     costumePreviewDirty = true;
@@ -4038,7 +4096,7 @@ export async function init() {
       prefs.costumePalettes = {};
     }
     prefs.costumePalettes[costumeEditSkinKey] = {
-      v: 8,
+      v: 9,
       src: costumeSrcPalette.map((c) => [...c]),
       dst: costumeDstPalette.map((c) => [...c]),
     };
@@ -4082,7 +4140,8 @@ export async function init() {
     if (!costumePreviewChar) return;
     costumePreviewChar.update(1 / 60);
     if (costumePreviewChar.isAnimFinished?.()) {
-      costumePreviewChar.playAnim('idle', true);
+      const activePose = costumePoseList[costumePoseIdx] || 'idle';
+      costumePreviewChar.playAnim(activePose, true);
     }
 
     const bufW = costumePreviewBuf.width;
@@ -4240,30 +4299,36 @@ export async function init() {
     ctx.save();
     drawFnfOutlinedText('COSTUME EDITOR - ' + skinTitle, CANVAS_WIDTH / 2, 54, 38, '#FFFFFF', 'center');
 
-    // --- LEFT PANEL: Live Character Preview + Scanned Color Swatches ---
+    // --- LEFT PANEL: Live Character Preview + Pose Switcher + Scanned Color Swatches ---
     ctx.fillStyle = 'rgba(30, 26, 16, 0.42)';
-    ctx.fillRect(85, 95, 470, 390);
+    ctx.fillRect(85, 90, 470, 360);
     ctx.strokeStyle = '#FFFFFF';
     ctx.lineWidth = 3;
-    ctx.strokeRect(85, 95, 470, 390);
+    ctx.strokeRect(85, 90, 470, 360);
 
-    drawCostumeCharacterPreview(320, 458, 325, { x: 85, y: 95, w: 470, h: 380 });
+    // Pose Switcher Bar at top of preview box
+    const poseLabel = formatCostumePoseLabel(costumePoseList[costumePoseIdx]);
+    ctx.fillStyle = 'rgba(20, 17, 10, 0.72)';
+    ctx.fillRect(88, 93, 464, 34);
+    drawFnfOutlinedText(`<  POSE: ${poseLabel}  >  (Z / X)`, 320, 116, 17, '#FFD838', 'center');
 
-    // Detected Palette Swatch Grid (6 columns, up to 18 colors) below character
-    drawFnfOutlinedText(`COLORS (${costumeDstPalette.length}) - CLICK BF TO PICK OR Q/E`, 320, 492, 17, '#FFF5CC', 'center');
+    drawCostumeCharacterPreview(320, 442, 300, { x: 85, y: 128, w: 470, h: 320 });
+
+    // Detected Palette Swatch Grid (6 columns, up to 24 colors) below character
+    drawFnfOutlinedText(`COLORS (${costumeDstPalette.length}) - CLICK BF TO PICK OR Q/E`, 320, 472, 16, '#FFF5CC', 'center');
     const count = costumeDstPalette.length;
     const cols = 6;
     const swW = 64;
-    const swH = 30;
+    const swH = 26;
     const gapX = 10;
-    const gapY = 8;
+    const gapY = 6;
     const gridW = cols * swW + (cols - 1) * gapX;
     const startX = 320 - gridW / 2;
     for (let i = 0; i < count; i++) {
       const col = i % cols;
       const row = Math.floor(i / cols);
       const sx = startX + col * (swW + gapX);
-      const sy = 502 + row * (swH + gapY);
+      const sy = 480 + row * (swH + gapY);
       const c = costumeDstPalette[i];
       const isSel = i === costumeColorIdx;
       ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
@@ -4271,7 +4336,7 @@ export async function init() {
       ctx.strokeStyle = isSel ? '#FFD838' : '#1E1A10';
       ctx.lineWidth = isSel ? 4 : 2.5;
       ctx.strokeRect(sx, sy, swW, swH);
-      drawFnfOutlinedText(String(i + 1), sx + swW / 2, sy + 21, 16, isSel ? '#FFD838' : '#FFFFFF', 'center');
+      drawFnfOutlinedText(String(i + 1), sx + swW / 2, sy + 19, 15, isSel ? '#FFD838' : '#FFFFFF', 'center');
     }
 
     // --- RIGHT PANEL: Hex Import, Copy/Paste, Brightness Slider, Color Wheel, Quick Swatches ---
@@ -4425,6 +4490,10 @@ export async function init() {
         costumeColorIdx = (costumeColorIdx + costumeDstPalette.length - 1) % Math.max(1, costumeDstPalette.length);
       } else if (e.code === 'KeyE') {
         costumeColorIdx = (costumeColorIdx + 1) % Math.max(1, costumeDstPalette.length);
+      } else if (e.code === 'KeyZ') {
+        cycleCostumePose(-1);
+      } else if (e.code === 'KeyX') {
+        cycleCostumePose(1);
       } else if (e.code === 'KeyH') {
         promptCostumeHexImport();
       } else if (e.code === 'KeyC') {
@@ -4507,18 +4576,24 @@ export async function init() {
         return;
       }
 
+      // Pose Switcher Bar at top of preview box
+      if (mx >= 85 && mx <= 555 && my >= 90 && my <= 128) {
+        cycleCostumePose(mx < 320 ? -1 : 1);
+        return;
+      }
+
       // Eyedropper: Click directly on BF in the preview box to select/add that exact color!
-      if (mx >= 85 && mx <= 555 && my >= 95 && my <= 475) {
+      if (mx >= 85 && mx <= 555 && my >= 129 && my <= 450) {
         const rawImgData = costumeRawFrameCache.get(costumeLastRenderedFrameKey);
         if (rawImgData) {
-          const maxH = 325;
+          const maxH = 300;
           const bufW = costumePreviewBuf.width;
           const bufH = costumePreviewBuf.height;
           const drawScale = maxH / (bufH - 50);
           const dw = bufW * drawScale;
           const dh = bufH * drawScale;
           const left = 320 - dw / 2;
-          const top = 458 - dh + 20 * drawScale;
+          const top = 442 - dh + 20 * drawScale;
           const bx = Math.floor((mx - left) / drawScale);
           const by = Math.floor((my - top) / drawScale);
           if (bx >= 0 && bx < bufW && by >= 0 && by < bufH) {
@@ -4539,10 +4614,10 @@ export async function init() {
                   bestIdx = i;
                 }
               }
-              if (bestDist <= 30) {
+              if (bestDist <= 28) {
                 costumeColorIdx = bestIdx;
                 showStatusBanner(`PICKED COLOR #${bestIdx + 1} (${rgbToHexStr(pickedRgb)})`, '#FFD838', 1.2);
-              } else if (costumeSrcPalette.length < 18) {
+              } else if (costumeSrcPalette.length < 24) {
                 costumeSrcPalette.push([...pickedRgb]);
                 costumeDstPalette.push([...pickedRgb]);
                 costumeColorIdx = costumeSrcPalette.length - 1;
@@ -4557,20 +4632,20 @@ export async function init() {
         return;
       }
 
-      // Detected Palette Swatch Grid (6x3, up to 18 colors) under character
+      // Detected Palette Swatch Grid (6x4, up to 24 colors) under character
       const count = costumeDstPalette.length;
       const cols = 6;
       const swW = 64;
-      const swH = 30;
+      const swH = 26;
       const gapX = 10;
-      const gapY = 8;
+      const gapY = 6;
       const gridW = cols * swW + (cols - 1) * gapX;
       const startX = 320 - gridW / 2;
       for (let i = 0; i < count; i++) {
         const col = i % cols;
         const row = Math.floor(i / cols);
         const sx = startX + col * (swW + gapX);
-        const sy = 502 + row * (swH + gapY);
+        const sy = 480 + row * (swH + gapY);
         if (mx >= sx && mx <= sx + swW && my >= sy && my <= sy + swH) {
           costumeColorIdx = i;
           return;

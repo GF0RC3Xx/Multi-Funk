@@ -36,13 +36,13 @@ function aaRayDist(px, swatch) {
 /**
  * Scans a character spritesheet for clean interior fill colors.
  */
-export function scanSpritesheetPalette(sourceImage, maxColors = 18) {
+export function scanSpritesheetPalette(sourceImage, maxColors = 24) {
   if (!sourceImage) return [];
   const srcW = sourceImage.naturalWidth || sourceImage.width || 0;
   const srcH = sourceImage.naturalHeight || sourceImage.height || 0;
   if (!srcW || !srcH) return [];
 
-  const scale = Math.min(1, 480 / Math.max(srcW, srcH));
+  const scale = Math.min(1, 1024 / Math.max(srcW, srcH));
   const w = Math.max(1, Math.round(srcW * scale));
   const h = Math.max(1, Math.round(srcH * scale));
 
@@ -71,12 +71,13 @@ export function scanSpritesheetPalette(sourceImage, maxColors = 18) {
       if (data[i + 3] < 250) continue;
       const r = data[i], g = data[i + 1], b = data[i + 2];
 
-      if (
-        !isSameFlatFill(r, g, b, x - 1, y) ||
-        !isSameFlatFill(r, g, b, x + 1, y) ||
-        !isSameFlatFill(r, g, b, x, y - 1) ||
-        !isSameFlatFill(r, g, b, x, y + 1)
-      ) {
+      // Require at least 2 matching cardinal neighbors so thin parts (hat brim, tongue, mic ring) are captured without outline noise
+      let flatNeighbors = 0;
+      if (isSameFlatFill(r, g, b, x - 1, y)) flatNeighbors++;
+      if (isSameFlatFill(r, g, b, x + 1, y)) flatNeighbors++;
+      if (isSameFlatFill(r, g, b, x, y - 1)) flatNeighbors++;
+      if (isSameFlatFill(r, g, b, x, y + 1)) flatNeighbors++;
+      if (flatNeighbors < 2) {
         continue;
       }
 
@@ -112,7 +113,7 @@ export function scanSpritesheetPalette(sourceImage, maxColors = 18) {
   const picked = [];
   for (const cand of candidates) {
     if (picked.length >= maxColors) break;
-    const tooClose = picked.some((p) => rgbDist(p.rgb, cand.rgb) < 36);
+    const tooClose = picked.some((p) => rgbDist(p.rgb, cand.rgb) < 30);
     if (!tooClose) {
       picked.push(cand);
     }
