@@ -14,11 +14,29 @@ function luma(rgb) {
 }
 
 /**
- * Scans a character spritesheet for clean flat fill colors.
- * Groups slight lighting variations of the same part (like hat red + jacket red)
- * into one swatch while keeping distinct colors (like cyan hair vs blue pants) separate.
+ * Perpendicular distance from pixel `px` to the anti-aliasing line segment [0,0,0] -> `swatch`.
+ * An anti-aliased edge pixel between a fill color S and a black outline has the form `t * S` (0 <= t <= 1),
+ * giving distance ~0 to that swatch's anti-alias ray!
  */
-export function scanSpritesheetPalette(sourceImage, maxColors = 16) {
+function aaRayDist(px, swatch) {
+  const sLenSq = swatch[0] * swatch[0] + swatch[1] * swatch[1] + swatch[2] * swatch[2];
+  if (sLenSq < 900) {
+    // Very dark/black swatch: use standard Euclidean distance
+    return { dist: rgbDist(px, swatch), t: 1 };
+  }
+  const dot = px[0] * swatch[0] + px[1] * swatch[1] + px[2] * swatch[2];
+  const t = clamp(dot / sLenSq, 0, 1.15);
+  const projR = swatch[0] * t;
+  const projG = swatch[1] * t;
+  const projB = swatch[2] * t;
+  const dist = Math.hypot(px[0] - projR, px[1] - projG, px[2] - projB);
+  return { dist, t };
+}
+
+/**
+ * Scans a character spritesheet for clean interior fill colors.
+ */
+export function scanSpritesheetPalette(sourceImage, maxColors = 18) {
   if (!sourceImage) return [];
   const srcW = sourceImage.naturalWidth || sourceImage.width || 0;
   const srcH = sourceImage.naturalHeight || sourceImage.height || 0;
@@ -37,7 +55,6 @@ export function scanSpritesheetPalette(sourceImage, maxColors = 16) {
   const data = ctx.getImageData(0, 0, w, h).data;
   const buckets = new Map();
 
-  // Only sample interior flat-fill pixels so anti-aliased edge pixels don't pollute swatches
   const isSameFlatFill = (r, g, b, px, py) => {
     const idx = (py * w + px) * 4;
     if (data[idx + 3] < 250) return false;
@@ -63,9 +80,9 @@ export function scanSpritesheetPalette(sourceImage, maxColors = 16) {
         continue;
       }
 
-      const qr = Math.round(r / 16) * 16;
-      const qg = Math.round(g / 16) * 16;
-      const qb = Math.round(b / 16) * 16;
+      const qr = Math.round(r / 14) * 14;
+      const qg = Math.round(g / 14) * 14;
+      const qb = Math.round(b / 14) * 14;
       const key = `${qr},${qg},${qb}`;
 
       let entry = buckets.get(key);
@@ -81,7 +98,7 @@ export function scanSpritesheetPalette(sourceImage, maxColors = 16) {
   }
 
   const candidates = Array.from(buckets.values())
-    .filter((e) => e.count >= 6)
+    .filter((e) => e.count >= 5)
     .map((e) => ({
       rgb: [
         Math.round(e.rSum / e.count),
@@ -92,17 +109,15 @@ export function scanSpritesheetPalette(sourceImage, maxColors = 16) {
     }))
     .sort((a, b) => b.count - a.count);
 
-  // Merge shades within 42 RGB units (unifies hat red & jacket red, keeps cyan & blue separate)
   const picked = [];
   for (const cand of candidates) {
     if (picked.length >= maxColors) break;
-    const tooClose = picked.some((p) => rgbDist(p.rgb, cand.rgb) < 54);
+    const tooClose = picked.some((p) => rgbDist(p.rgb, cand.rgb) < 36);
     if (!tooClose) {
       picked.push(cand);
     }
   }
 
-  // Sort from brightest to darkest so outlines stay at the end
   picked.sort((a, b) => luma(b.rgb) - luma(a.rgb));
   return picked.map((p) => p.rgb);
 }
@@ -111,9 +126,9 @@ let cachedLutKey = '';
 let cachedLut32 = null;
 
 /**
- * Builds a 32x32x32 3D RGB LUT (~0.5ms) using nearest-palette Voronoi mapping
- * + luminance-ratio shading so anti-aliased edges fade smoothly into black outlines
- * with ZERO Scratch-style color halos!
+ * Builds a 32x32x32 3D RGB LUT (~0.5ms) using Anti-Aliased Ray Projection.
+ * Any pixel blended between a color swatch and black outline (`t * Swatch`)
+ * maps smoothly to `t * TargetColor`, eliminating jagged edge fringes!
  */
 export function getOrBuildColorLut16(sourcePalette, targetPalette) {
   const len = Math.min(sourcePalette?.length || 0, targetPalette?.length || 0);
@@ -136,7 +151,6 @@ export function getOrBuildColorLut16(sourcePalette, targetPalette) {
 
   const lut = new Uint8Array(32 * 32 * 32 * 3);
   const changedSet = new Set(changedIndices);
-  const srcLumas = sourcePalette.slice(0, len).map((c) => Math.max(12, luma(c)));
 
   for (let r5 = 0; r5 < 32; r5++) {
     const r = (r5 << 3) | (r5 >> 2);
@@ -147,18 +161,48 @@ export function getOrBuildColorLut16(sourcePalette, targetPalette) {
         const idx = ((r5 << 10) | (g5 << 5) | b5) * 3;
         const px = [r, g, b];
 
-        // Nearest palette swatch across the full palette (including dark outlines)
+        // Pure black outline pixels stay pure black unless the black swatch itself was edited
+        const pxMax = Math.max(r, g, b);
+        if (pxMax < 18) {
+          let blackIdx = -1;
+          for (let p = 0; p < len; p++) {
+            if (Math.max(sourcePalette[p][0], sourcePalette[p][1], sourcePalette[p][2]) < 28) {
+              blackIdx = p;
+              break;
+            }
+          }
+          if (blackIdx >= 0 && changedSet.has(blackIdx)) {
+            lut[idx] = targetPalette[blackIdx][0];
+            lut[idx + 1] = targetPalette[blackIdx][1];
+            lut[idx + 2] = targetPalette[blackIdx][2];
+          } else {
+            lut[idx] = r;
+            lut[idx + 1] = g;
+            lut[idx + 2] = b;
+          }
+          continue;
+        }
+
+        // Match against each chromatic/light swatch's [Black -> Swatch] anti-alias ray!
         let bestIdx = 0;
-        let bestDist = Infinity;
+        let bestScore = Infinity;
+        let bestT = 1;
+
         for (let p = 0; p < len; p++) {
-          const d = rgbDist(px, sourcePalette[p]);
-          if (d < bestDist) {
-            bestDist = d;
+          const sw = sourcePalette[p];
+          if (Math.max(sw[0], sw[1], sw[2]) < 28) continue; // skip pure black outline from ray competition
+          const { dist, t } = aaRayDist(px, sw);
+          const direct = rgbDist(px, sw);
+          // Favor exact flat fill matches while capturing anti-aliased edge pixels along the ray
+          const score = dist * 0.78 + direct * 0.22;
+          if (score < bestScore) {
+            bestScore = score;
             bestIdx = p;
+            bestT = t;
           }
         }
 
-        if (!changedSet.has(bestIdx)) {
+        if (!changedSet.has(bestIdx) || bestScore > 46) {
           lut[idx] = r;
           lut[idx + 1] = g;
           lut[idx + 2] = b;
@@ -166,15 +210,11 @@ export function getOrBuildColorLut16(sourcePalette, targetPalette) {
         }
 
         const dst = targetPalette[bestIdx];
-        const pxLum = luma(px);
-        const srcLum = srcLumas[bestIdx];
+        const shade = clamp(bestT, 0.08, 1.25);
 
-        // Preserve anti-aliasing & shading falloff into outlines (eliminates red fringes!)
-        const shadeRatio = clamp(pxLum / srcLum, 0.12, 1.35);
-
-        lut[idx] = clamp(Math.round(dst[0] * shadeRatio), 0, 255);
-        lut[idx + 1] = clamp(Math.round(dst[1] * shadeRatio), 0, 255);
-        lut[idx + 2] = clamp(Math.round(dst[2] * shadeRatio), 0, 255);
+        lut[idx] = clamp(Math.round(dst[0] * shade), 0, 255);
+        lut[idx + 1] = clamp(Math.round(dst[1] * shade), 0, 255);
+        lut[idx + 2] = clamp(Math.round(dst[2] * shade), 0, 255);
       }
     }
   }
