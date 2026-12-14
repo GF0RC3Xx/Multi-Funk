@@ -4004,7 +4004,7 @@ export async function init() {
     }
 
     const existing = prefs.costumePalettes?.[targetKey];
-    if (existing && existing.v === 4 && Array.isArray(existing.src) && existing.src.length === scanned.length && Array.isArray(existing.dst)) {
+    if (existing && existing.v === 5 && Array.isArray(existing.src) && existing.src.length === scanned.length && Array.isArray(existing.dst)) {
       costumeSrcPalette = existing.src.map((c) => [...c]);
       costumeDstPalette = existing.dst.map((c) => [...c]);
     } else {
@@ -4038,7 +4038,7 @@ export async function init() {
       prefs.costumePalettes = {};
     }
     prefs.costumePalettes[costumeEditSkinKey] = {
-      v: 4,
+      v: 5,
       src: costumeSrcPalette.map((c) => [...c]),
       dst: costumeDstPalette.map((c) => [...c]),
     };
@@ -4250,7 +4250,7 @@ export async function init() {
     drawCostumeCharacterPreview(320, 458, 325, { x: 85, y: 95, w: 470, h: 380 });
 
     // Detected Palette Swatch Grid (6 columns, up to 18 colors) below character
-    drawFnfOutlinedText(`DETECTED COLORS (${costumeDstPalette.length}) - CLICK OR Q/E`, 320, 492, 18, '#FFF5CC', 'center');
+    drawFnfOutlinedText(`COLORS (${costumeDstPalette.length}) - CLICK BF TO PICK OR Q/E`, 320, 492, 17, '#FFF5CC', 'center');
     const count = costumeDstPalette.length;
     const cols = 6;
     const swW = 64;
@@ -4503,6 +4503,56 @@ export async function init() {
         if (costumeSrcPalette[costumeColorIdx]) {
           setCostumeCurRgb([...costumeSrcPalette[costumeColorIdx]]);
           applyLiveCostumeRecolor(true);
+        }
+        return;
+      }
+
+      // Eyedropper: Click directly on BF in the preview box to select/add that exact color!
+      if (mx >= 85 && mx <= 555 && my >= 95 && my <= 475) {
+        const rawImgData = costumeRawFrameCache.get(costumeLastRenderedFrameKey);
+        if (rawImgData) {
+          const maxH = 325;
+          const bufW = costumePreviewBuf.width;
+          const bufH = costumePreviewBuf.height;
+          const drawScale = maxH / (bufH - 50);
+          const dw = bufW * drawScale;
+          const dh = bufH * drawScale;
+          const left = 320 - dw / 2;
+          const top = 458 - dh + 20 * drawScale;
+          const bx = Math.floor((mx - left) / drawScale);
+          const by = Math.floor((my - top) / drawScale);
+          if (bx >= 0 && bx < bufW && by >= 0 && by < bufH) {
+            const pIdx = (by * bufW + bx) * 4;
+            if (rawImgData.data[pIdx + 3] > 200) {
+              const pickedRgb = [
+                rawImgData.data[pIdx],
+                rawImgData.data[pIdx + 1],
+                rawImgData.data[pIdx + 2],
+              ];
+              let bestIdx = 0;
+              let bestDist = Infinity;
+              for (let i = 0; i < costumeSrcPalette.length; i++) {
+                const s = costumeSrcPalette[i];
+                const d = Math.hypot(s[0] - pickedRgb[0], s[1] - pickedRgb[1], s[2] - pickedRgb[2]);
+                if (d < bestDist) {
+                  bestDist = d;
+                  bestIdx = i;
+                }
+              }
+              if (bestDist <= 30) {
+                costumeColorIdx = bestIdx;
+                showStatusBanner(`PICKED COLOR #${bestIdx + 1} (${rgbToHexStr(pickedRgb)})`, '#FFD838', 1.2);
+              } else if (costumeSrcPalette.length < 18) {
+                costumeSrcPalette.push([...pickedRgb]);
+                costumeDstPalette.push([...pickedRgb]);
+                costumeColorIdx = costumeSrcPalette.length - 1;
+                showStatusBanner(`ADDED COLOR #${costumeColorIdx + 1} (${rgbToHexStr(pickedRgb)})`, '#6BFF95', 1.3);
+              } else {
+                costumeColorIdx = bestIdx;
+                showStatusBanner(`SELECTED NEAREST #${bestIdx + 1}`, '#FFD838', 1.2);
+              }
+            }
+          }
         }
         return;
       }
