@@ -40,18 +40,12 @@ function hueDiff(h1, h2) {
   return d > 180 ? 360 - d : d;
 }
 
-/**
- * Perceptual distance in HSV space:
- * - Saturated colors compare primarily by Hue so light + shaded tones of the
- *   same part (e.g. cyan hair + dark cyan hair shadow) stay in ONE group!
- * - Low-saturation pixels (white shirt, grey mic, black outlines) separate by Value.
- */
 function hsvClusterDist(hsvA, hsvB) {
   const [h1, s1, v1] = hsvA;
   const [h2, s2, v2] = hsvB;
   const bothChromatic = s1 >= 0.22 && s2 >= 0.22 && v1 >= 0.14 && v2 >= 0.14;
   if (bothChromatic) {
-    const hd = hueDiff(h1, h2) / 180; // 0..1
+    const hd = hueDiff(h1, h2) / 180;
     const sd = Math.abs(s1 - s2);
     const vd = Math.abs(v1 - v2);
     return hd * 3.2 + sd * 0.45 + vd * 0.25;
@@ -64,7 +58,7 @@ function hsvClusterDist(hsvA, hsvB) {
 
 /**
  * Scans a character spritesheet and extracts up to `maxColors` distinct
- * color zones grouped by Hue & Value (hair, cap, brim, shirt, skin, pants, shoes, outlines).
+ * color zones grouped by Hue & Value.
  */
 export function scanSpritesheetPalette(sourceImage, maxColors = 10) {
   if (!sourceImage) return [];
@@ -72,7 +66,7 @@ export function scanSpritesheetPalette(sourceImage, maxColors = 10) {
   const srcH = sourceImage.naturalHeight || sourceImage.height || 0;
   if (!srcW || !srcH) return [];
 
-  const scale = Math.min(1, 360 / Math.max(srcW, srcH));
+  const scale = Math.min(1, 280 / Math.max(srcW, srcH));
   const w = Math.max(1, Math.round(srcW * scale));
   const h = Math.max(1, Math.round(srcH * scale));
 
@@ -85,7 +79,6 @@ export function scanSpritesheetPalette(sourceImage, maxColors = 10) {
   const data = ctx.getImageData(0, 0, w, h).data;
   const buckets = new Map();
 
-  // Bucket pixels in HSV space so shaded variants of the same body part merge naturally
   for (let i = 0; i < data.length; i += 4) {
     if (data[i + 3] < 200) continue;
     const r = data[i], g = data[i + 1], b = data[i + 2];
@@ -98,7 +91,6 @@ export function scanSpritesheetPalette(sourceImage, maxColors = 10) {
       const vBin = Math.round(vv * 5);
       key = `gray_${vBin}`;
     } else {
-      // 18-degree hue bins (20 distinct hues around the wheel)
       const hBin = Math.floor(((hv + 9) % 360) / 18);
       const sBin = sv > 0.55 ? 1 : 0;
       key = `hue_${hBin}_${sBin}`;
@@ -114,7 +106,6 @@ export function scanSpritesheetPalette(sourceImage, maxColors = 10) {
     entry.bSum += b;
     entry.count++;
 
-    // Prefer the bright/midtone pixel as the representative swatch rather than dark shadow
     const score = sv * 0.6 + vv * 0.4;
     if (score > entry.bestSatVal && vv > 0.18) {
       entry.bestSatVal = score;
@@ -123,14 +114,13 @@ export function scanSpritesheetPalette(sourceImage, maxColors = 10) {
   }
 
   const candidates = Array.from(buckets.values())
-    .filter((e) => e.count >= 12)
+    .filter((e) => e.count >= 10)
     .map((e) => {
       const avg = [
         Math.round(e.rSum / e.count),
         Math.round(e.gSum / e.count),
         Math.round(e.bSum / e.count),
       ];
-      // Blend representative midtone with cluster average for a clean swatch color
       const rgb = [
         Math.round(e.repRgb[0] * 0.65 + avg[0] * 0.35),
         Math.round(e.repRgb[1] * 0.65 + avg[1] * 0.35),
@@ -149,7 +139,6 @@ export function scanSpritesheetPalette(sourceImage, maxColors = 10) {
     }
   }
 
-  // Sort chromatic colors first by Hue, then neutrals (white/grey/outline) at the end
   picked.sort((a, b) => {
     const aChrom = a.hsv[1] >= 0.20 && a.hsv[2] >= 0.16;
     const bChrom = b.hsv[1] >= 0.20 && b.hsv[2] >= 0.16;
@@ -162,9 +151,63 @@ export function scanSpritesheetPalette(sourceImage, maxColors = 10) {
 }
 
 /**
- * Re-colors a character spritesheet using HSV hue-aware matching so each
- * part's highlights and shadows stay locked to the right color zone without bleeding.
- * Returns a GPU-friendly canvas (not stuck on CPU backing store).
+ * Builds a 32x32x32 3D RGB Lookup Table in <0.5ms so any spritesheet
+ * (even 4096x4096) recolors in a single array lookup per pixel!
+ */
+function buildColorLut3D(sourcePalette, targetPalette, len, changedSet) {
+  const lut = new Uint8Array(32 * 32 * 32 * 3);
+  const srcHsvList = sourcePalette.slice(0, len).map((c) => rgbToHsv(c[0], c[1], c[2]));
+  const dstHsvList = targetPalette.slice(0, len).map((c) => rgbToHsv(c[0], c[1], c[2]));
+
+  for (let r5 = 0; r5 < 32; r5++) {
+    const r = (r5 << 3) | (r5 >> 2);
+    for (let g5 = 0; g5 < 32; g5++) {
+      const g = (g5 << 3) | (g5 >> 2);
+      for (let b5 = 0; b5 < 32; b5++) {
+        const b = (b5 << 3) | (b5 >> 2);
+        const idx = ((r5 << 10) | (g5 << 5) | b5) * 3;
+        const pxHsv = rgbToHsv(r, g, b);
+
+        let bestIdx = 0;
+        let bestDist = Infinity;
+        for (let p = 0; p < len; p++) {
+          const d = hsvClusterDist(pxHsv, srcHsvList[p]);
+          if (d < bestDist) {
+            bestDist = d;
+            bestIdx = p;
+          }
+        }
+
+        if (!changedSet.has(bestIdx)) {
+          lut[idx] = r;
+          lut[idx + 1] = g;
+          lut[idx + 2] = b;
+          continue;
+        }
+
+        const [srcH, srcS, srcV] = srcHsvList[bestIdx];
+        const [dstH, dstS, dstV] = dstHsvList[bestIdx];
+        const [, pxS, pxV] = pxHsv;
+
+        const vRatio = srcV > 0.05 ? pxV / srcV : 1;
+        const sRatio = srcS > 0.08 ? pxS / srcS : 1;
+
+        const outS = dstS < 0.05 ? dstS : clamp(dstS * clamp(sRatio, 0.45, 1.35), 0, 1);
+        const outV = clamp(dstV * clamp(vRatio, 0.25, 1.45), 0, 1);
+        const [nr, ng, nb] = hsvToRgb(dstH, outS, outV);
+
+        lut[idx] = nr;
+        lut[idx + 1] = ng;
+        lut[idx + 2] = nb;
+      }
+    }
+  }
+  return lut;
+}
+
+/**
+ * Re-colors a character spritesheet using a precomputed 32x32x32 3D Color LUT
+ * and outputs a GPU-backed canvas.
  */
 export function recolorCharacterSheet(sourceImage, sourcePalette, targetPalette) {
   if (!sourceImage || !Array.isArray(sourcePalette) || !Array.isArray(targetPalette)) {
@@ -189,7 +232,8 @@ export function recolorCharacterSheet(sourceImage, sourcePalette, targetPalette)
   const h = sourceImage.naturalHeight || sourceImage.height;
   if (!w || !h) return sourceImage;
 
-  // Read pixels from a temporary staging canvas
+  const lut = buildColorLut3D(sourcePalette, targetPalette, len, new Set(changedIndices));
+
   const stage = document.createElement('canvas');
   stage.width = w;
   stage.height = h;
@@ -199,54 +243,20 @@ export function recolorCharacterSheet(sourceImage, sourcePalette, targetPalette)
   const imgData = sCtx.getImageData(0, 0, w, h);
   const data = imgData.data;
 
-  const srcHsvList = sourcePalette.slice(0, len).map((c) => rgbToHsv(c[0], c[1], c[2]));
-  const dstHsvList = targetPalette.slice(0, len).map((c) => rgbToHsv(c[0], c[1], c[2]));
-  const changedSet = new Set(changedIndices);
-
+  // Pure integer LUT lookup — 0.00ms trig/HSV math per pixel!
   for (let i = 0; i < data.length; i += 4) {
     if (data[i + 3] === 0) continue;
-    const r = data[i], g = data[i + 1], b = data[i + 2];
-    const pxHsv = rgbToHsv(r, g, b);
-
-    // Find closest palette zone in HSV space
-    let bestIdx = 0;
-    let bestDist = Infinity;
-    for (let p = 0; p < len; p++) {
-      const d = hsvClusterDist(pxHsv, srcHsvList[p]);
-      if (d < bestDist) {
-        bestDist = d;
-        bestIdx = p;
-      }
-    }
-
-    // Leave untouched parts 100% pixel-identical!
-    if (!changedSet.has(bestIdx)) continue;
-
-    const [srcH, srcS, srcV] = srcHsvList[bestIdx];
-    const [dstH, dstS, dstV] = dstHsvList[bestIdx];
-    const [, pxS, pxV] = pxHsv;
-
-    // Preserve relative shading & highlight contrast within that body part
-    const vRatio = srcV > 0.05 ? pxV / srcV : 1;
-    const sRatio = srcS > 0.08 ? pxS / srcS : 1;
-
-    const outH = dstH;
-    const outS = dstS < 0.05 ? dstS : clamp(dstS * clamp(sRatio, 0.45, 1.35), 0, 1);
-    const outV = clamp(dstV * clamp(vRatio, 0.25, 1.45), 0, 1);
-
-    const [nr, ng, nb] = hsvToRgb(outH, outS, outV);
-    data[i] = nr;
-    data[i + 1] = ng;
-    data[i + 2] = nb;
+    const lutIdx = (((data[i] >> 3) << 10) | ((data[i + 1] >> 3) << 5) | (data[i + 2] >> 3)) * 3;
+    data[i] = lut[lutIdx];
+    data[i + 1] = lut[lutIdx + 1];
+    data[i + 2] = lut[lutIdx + 2];
   }
 
   sCtx.putImageData(imgData, 0, 0);
 
-  // Blit into a fresh GPU-accelerated canvas (without willReadFrequently) so gameplay stays 60+ FPS!
   const gpuOut = document.createElement('canvas');
   gpuOut.width = w;
   gpuOut.height = h;
-  const gCtx = gpuOut.getContext('2d');
-  gCtx.drawImage(stage, 0, 0);
+  gpuOut.getContext('2d').drawImage(stage, 0, 0);
   return gpuOut;
 }

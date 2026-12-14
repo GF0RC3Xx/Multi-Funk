@@ -3976,11 +3976,10 @@ export async function init() {
 
   let costumePreviewDirty = true;
   const costumePreviewBuf = document.createElement('canvas');
-  costumePreviewBuf.width = 300;
-  costumePreviewBuf.height = 300;
+  costumePreviewBuf.width = 260;
+  costumePreviewBuf.height = 260;
   const costumePreviewBufCtx = costumePreviewBuf.getContext('2d', { willReadFrequently: true });
-  let costumeBakedPreviewCanvas = null;
-  let costumeLastBufKey = '';
+  const costumeFrameCache = new Map();
 
   function applyLiveCostumeRecolor(bakeFullSheet = false) {
     costumePreviewDirty = true;
@@ -4043,10 +4042,12 @@ export async function init() {
     const bufKey = `${costumePreviewKey}_${animName}_${frameIdx}_${gameState}`;
 
     if (gameState === 'costume_editor') {
-      // Render uncolored frame into small buffer & recolor ONLY the 460x460 buffer at 60 FPS!
-      if (costumePreviewDirty || bufKey !== costumeLastBufKey || !costumeBakedPreviewCanvas) {
-        costumeLastBufKey = bufKey;
+      if (costumePreviewDirty) {
+        costumeFrameCache.clear();
         costumePreviewDirty = false;
+      }
+      let cachedFrameCanvas = costumeFrameCache.get(bufKey);
+      if (!cachedFrameCanvas) {
         const entry = loadedCharCache.get(costumePreviewKey);
         const orig = originalCharImages.get(costumePreviewKey);
         const prevAtlasImg = entry?.atlas?.image;
@@ -4055,12 +4056,13 @@ export async function init() {
         if (orig?.animImg && entry?.animationRenderer) entry.animationRenderer.spriteImg = orig.animImg;
 
         costumePreviewBufCtx.clearRect(0, 0, bufW, bufH);
-        drawCharCenteredAt(costumePreviewBufCtx, costumePreviewChar, bufW / 2, bufH - 22, bufH - 55);
+        drawCharCenteredAt(costumePreviewBufCtx, costumePreviewChar, bufW / 2, bufH - 20, bufH - 50);
 
         if (entry?.atlas && prevAtlasImg) entry.atlas.image = prevAtlasImg;
         if (entry?.animationRenderer && prevAnimImg) entry.animationRenderer.spriteImg = prevAnimImg;
 
-        costumeBakedPreviewCanvas = recolorCharacterSheet(costumePreviewBuf, costumeSrcPalette, costumeDstPalette);
+        cachedFrameCanvas = recolorCharacterSheet(costumePreviewBuf, costumeSrcPalette, costumeDstPalette);
+        costumeFrameCache.set(bufKey, cachedFrameCanvas);
       }
 
       ctx.save();
@@ -4069,10 +4071,10 @@ export async function init() {
         ctx.rect(boxRect.x + 2, boxRect.y + 2, boxRect.w - 4, boxRect.h - 4);
         ctx.clip();
       }
-      const drawScale = maxH / (bufH - 55);
+      const drawScale = maxH / (bufH - 50);
       const dw = bufW * drawScale;
       const dh = bufH * drawScale;
-      ctx.drawImage(costumeBakedPreviewCanvas, cx - dw / 2, bottomY - dh + 22 * drawScale, dw, dh);
+      ctx.drawImage(cachedFrameCanvas, cx - dw / 2, bottomY - dh + 20 * drawScale, dw, dh);
       ctx.restore();
     } else {
       ctx.save();
