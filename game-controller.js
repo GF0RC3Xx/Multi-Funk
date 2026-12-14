@@ -3997,14 +3997,14 @@ export async function init() {
     const baseImg = orig?.atlasImg || orig?.animImg || entry.atlas?.image;
 
     // Scan the entire spritesheet for dominant distinct colors!
-    const scanned = scanSpritesheetPalette(baseImg, 18);
+    const scanned = scanSpritesheetPalette(baseImg, 16);
     if (!scanned || scanned.length === 0) {
       showStatusBanner('NO COLORS FOUND ON SPRITESHEET', '#FF6B6B', 1.8);
       return;
     }
 
     const existing = prefs.costumePalettes?.[targetKey];
-    if (existing && existing.v === 6 && Array.isArray(existing.src) && existing.src.length === scanned.length && Array.isArray(existing.dst)) {
+    if (existing && existing.v === 7 && Array.isArray(existing.src) && existing.src.length === scanned.length && Array.isArray(existing.dst)) {
       costumeSrcPalette = existing.src.map((c) => [...c]);
       costumeDstPalette = existing.dst.map((c) => [...c]);
     } else {
@@ -4038,7 +4038,7 @@ export async function init() {
       prefs.costumePalettes = {};
     }
     prefs.costumePalettes[costumeEditSkinKey] = {
-      v: 6,
+      v: 7,
       src: costumeSrcPalette.map((c) => [...c]),
       dst: costumeDstPalette.map((c) => [...c]),
     };

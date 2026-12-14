@@ -96,7 +96,7 @@ export function scanSpritesheetPalette(sourceImage, maxColors = 16) {
   const picked = [];
   for (const cand of candidates) {
     if (picked.length >= maxColors) break;
-    const tooClose = picked.some((p) => rgbDist(p.rgb, cand.rgb) < 42);
+    const tooClose = picked.some((p) => rgbDist(p.rgb, cand.rgb) < 54);
     if (!tooClose) {
       picked.push(cand);
     }
