@@ -1,4 +1,4 @@
-﻿import { scanSpritesheetPalette, recolorCharacterSheetAsync, getOrBuildColorLut16, recolorImageDataWithLut } from './costume-editor.js';
+import { scanSpritesheetPalette, recolorCharacterSheetAsync, getOrBuildColorLut16, recolorImageDataWithLut } from './costume-editor.js';
 import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
@@ -988,7 +988,7 @@ export async function init() {
   let gfActsAsOpponent = false;
   let activeSongMeta = SONG_CATALOG[0];
   const skySkinKeys = ['sky_classic', 'sky_redux', 'sky_manifest'];
-    const boyfriendSkinKeys = ['boyfriend', 'bf26', 'bf-christmas', 'bf-car', 'bf-pixel', 'bfmii', 'boxing_bf', 'sky_classic', 'sky_redux', 'sky_manifest'];
+    const boyfriendSkinKeys = ['boyfriend', 'bf26', 'bf-christmas', 'bf-car', 'bf-pixel', 'bfmii', 'boxing_bf', 'sky_classic', 'sky_redux', 'sky_manifest', ...Object.keys(CHARACTER_REGISTRY).filter((k) => CHARACTER_REGISTRY[k]?.isBobfriendClone)];
 
   async function setStageCast(bfKey, gfKey, oppKey, hideSeparateOpponent = false, bfPartnerKey = null, oppPartnerKey = null) {
     if (
@@ -1476,6 +1476,7 @@ export async function init() {
   }
 
   function exitFreeplayScreen() {
+    closeBofCharSelectMenu();
     if (!onlineSongPickMode) {
       enterMainMenu();
       return;
@@ -1745,6 +1746,2929 @@ export async function init() {
     return 'Access Denied';
   };
 
+  function showModToast(message, accentColor = '#A855F7') {
+    if (typeof showStatusBanner === 'function') showStatusBanner(message, accentColor, 3.2);
+    const existing = document.getElementById('mf-secret-mod-toast');
+    if (existing) existing.remove();
+    const toast = document.createElement('div');
+    toast.id = 'mf-secret-mod-toast'; toast.textContent = message;
+    Object.assign(toast.style, {
+      position: 'fixed', top: '22px', right: '24px', zIndex: '99999',
+      padding: '12px 20px', borderRadius: '10px', background: 'rgba(15, 23, 42, 0.94)',
+      color: '#F8FAFC', border: `2px solid ${accentColor}`, boxShadow: '0 10px 28px rgba(0, 0, 0, 0.55)',
+      fontFamily: '"Fredoka", "Segoe UI", system-ui, sans-serif', fontWeight: '700', fontSize: '15px',
+      letterSpacing: '0.4px', opacity: '0', transform: 'translateY(-12px)',
+      transition: 'opacity 0.22s ease, transform 0.22s ease', pointerEvents: 'none',
+    });
+    document.body.appendChild(toast);
+    requestAnimationFrame(() => { toast.style.opacity = '1'; toast.style.transform = 'translateY(0)'; });
+    setTimeout(() => { toast.style.opacity = '0'; toast.style.transform = 'translateY(-12px)'; setTimeout(() => toast.remove(), 260); }, 3400);
+  }
+
+  window.secretM0d = async function secretM0d(modName = 'Bobfriend') {
+    const cleanModName = String(modName || 'Bobfriend').trim() || 'Bobfriend';
+    const modSlug = cleanModName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'bobfriend';
+    const charKey = `secret_${modSlug}`;
+
+    window.__secretModMasterAudio = window.__secretModMasterAudio || new Map();
+    window.__secretModMasterAudio.clear();
+    if (window.__bobfriendChromaticCache) window.__bobfriendChromaticCache.clear();
+
+    const baseBf = await ensureCharacterLoaded('boyfriend');
+    const origBfImg = originalCharImages.get('boyfriend')?.atlasImg || baseBf?.atlas?.image;
+
+    const buildPurpleSheet = (srcImg) => {
+      if (!srcImg) return null;
+      const w = srcImg.naturalWidth || srcImg.width || 0; const h = srcImg.naturalHeight || srcImg.height || 0;
+      if (!w || !h) return srcImg;
+      const out = document.createElement('canvas'); out.width = w; out.height = h;
+      const octx = out.getContext('2d', { willReadFrequently: true }); octx.imageSmoothingEnabled = true; octx.drawImage(srcImg, 0, 0, w, h);
+      const stripH = 512; const hSector = 266 / 60; const satMult = 1.18;
+      for (let y0 = 0; y0 < h; y0 += stripH) {
+        const curH = Math.min(stripH, h - y0); const imgData = octx.getImageData(0, y0, w, curH); const d = imgData.data;
+        for (let i = 0; i < d.length; i += 4) {
+          if (d[i + 3] === 0) continue;
+          const r = d[i], g = d[i + 1], b = d[i + 2];
+          if (b > r + 16 && b >= g - 28 && b > 50) {
+            const rn = r / 255, gn = g / 255, bn = b / 255;
+            const lum = (Math.max(rn, gn, bn) + Math.min(rn, gn, bn)) * 0.5;
+            const delta = Math.max(rn, gn, bn) - Math.min(rn, gn, bn);
+            const sat = delta === 0 ? 0 : delta / (1 - Math.abs(2 * lum - 1));
+            const newSat = Math.min(1, sat * satMult); const c = (1 - Math.abs(2 * lum - 1)) * newSat;
+            const x = c * (1 - Math.abs((hSector % 2) - 1)); const m = lum - c * 0.5;
+            let r1 = 0, g1 = 0, b1 = 0;
+            if (hSector < 1) { r1 = c; g1 = x; } else if (hSector < 2) { r1 = x; g1 = c; }
+            else if (hSector < 3) { g1 = c; b1 = x; } else if (hSector < 4) { x = g1 = x; b1 = c; }
+            else if (hSector < 5) { r1 = x; b1 = c; } else { r1 = c; b1 = x; }
+            d[i] = Math.max(0, Math.min(255, Math.round((r1 + m) * 255)));
+            d[i + 1] = Math.max(0, Math.min(255, Math.round((g1 + m) * 255)));
+            d[i + 2] = Math.max(0, Math.min(255, Math.round((b1 + m) * 255)));
+          }
+        }
+        octx.putImageData(imgData, 0, y0);
+      }
+      return out;
+    };
+
+    const purpleSheet = buildPurpleSheet(origBfImg);
+    if (iconImages.boyfriend) iconImages[charKey] = buildPurpleSheet(iconImages.boyfriend) || iconImages.boyfriend;
+
+    // 1. Register Bobfriend (inherits standard BF offsets for player side)
+    CHARACTER_REGISTRY[charKey] = { ...CHARACTER_REGISTRY.boyfriend, label: cleanModName, color: 'rgb(168, 85, 247)', isBobfriendClone: true };
+    const clonedJson = JSON.parse(JSON.stringify(baseBf.json));
+    loadedCharCache.set(charKey, {
+      json: clonedJson,
+      atlas: { frames: (baseBf.atlas.frames || []).map((f) => ({ ...f })), image: purpleSheet, cache: new Map(), trimmedCache: new Map(), useTrimmedCache: false },
+      pixel: false, cfg: CHARACTER_REGISTRY[charKey], animationRenderer: null,
+    });
+    originalCharImages.set(charKey, { atlasImg: purpleSheet, animImg: null });
+
+    // 2. Dynamic Opponent/Player Offset & Left/Right Synchronizer (immutable base values)
+    const applyBfSideOffsets = (charEntry, isOpponentSlot, swapLeftRight = false) => {
+      if (!charEntry || !charEntry.json || !Array.isArray(charEntry.json.animations)) return;
+      const frames = charEntry.atlas?.frames || [];
+      const getFrameW = (prefix) => {
+        if (!prefix) return null;
+        for (const f of frames) {
+          const fn = f.name || f.filename || '';
+          if (fn.startsWith(prefix)) {
+            return Number(f.frameWidth ?? f.sourceSize?.w ?? f.w ?? f.width ?? 0) || null;
+          }
+        }
+        return null;
+      };
+
+      const anims = charEntry.json.animations;
+      for (const anim of anims) {
+        if (!Array.isArray(anim._baseOffsets) && Array.isArray(anim.offsets)) {
+          anim._baseOffsets = [...anim.offsets];
+        }
+        if (typeof anim._baseName !== 'string' && typeof anim.name === 'string') {
+          anim._baseName = anim.name;
+        }
+      }
+
+      // Always reset cleanly to immutable player-side base first
+      const effectiveBaseOffsets = new Map();
+      for (const anim of anims) {
+        if (typeof anim._baseName === 'string') anim.name = anim._baseName;
+        if (Array.isArray(anim._baseOffsets)) {
+          effectiveBaseOffsets.set(anim, [...anim._baseOffsets]);
+        }
+      }
+
+      // Swap LEFT and RIGHT (both prefix name and base offset) ONLY when in opponent slot
+      if (isOpponentSlot && swapLeftRight) {
+        const swapPair = (keyA, keyB) => {
+          const a = anims.find((x) => (x.anim || x.name) === keyA);
+          const b = anims.find((x) => (x.anim || x.name) === keyB);
+          if (!a || !b) return;
+          const tmpName = a.name; a.name = b.name; b.name = tmpName;
+          const tmpOff = effectiveBaseOffsets.get(a);
+          effectiveBaseOffsets.set(a, effectiveBaseOffsets.get(b));
+          effectiveBaseOffsets.set(b, tmpOff);
+        };
+        swapPair('singLEFT', 'singRIGHT');
+        swapPair('singLEFTmiss', 'singRIGHTmiss');
+      }
+
+      const idleAnim = anims.find((a) => (a.anim || a.name) === 'idle') || anims[0];
+      const idleBase = effectiveBaseOffsets.get(idleAnim) || [-5, 0];
+      const idleOrigX = idleBase[0];
+      const idleW = getFrameW(idleAnim?.name) || 411;
+
+      for (const anim of anims) {
+        const base = effectiveBaseOffsets.get(anim);
+        if (!Array.isArray(base) || base.length < 2) continue;
+        if (!isOpponentSlot) {
+          anim.offsets[0] = base[0];
+          anim.offsets[1] = base[1];
+        } else {
+          const animW = getFrameW(anim.name) || idleW;
+          anim.offsets[0] = Math.round(idleOrigX + (animW - idleW) - (base[0] - idleOrigX));
+          anim.offsets[1] = base[1];
+        }
+      }
+    };
+
+    const syncAllBobfriendSideOffsets = (p1Id, p2Id) => {
+      const bfEntry = loadedCharCache.get('boyfriend');
+      if (bfEntry) applyBfSideOffsets(bfEntry, p2Id === 'boyfriend', false);
+      const bobEntry = loadedCharCache.get(charKey);
+      if (bobEntry) applyBfSideOffsets(bobEntry, p2Id === charKey, true);
+    };
+
+    // Start Bobfriend in player-side base offsets; sync automatically whenever a chart/character loads
+    applyBfSideOffsets(loadedCharCache.get(charKey), false, true);
+
+    if (typeof ensureCharacterLoaded === 'function') {
+      const baseEnsureCharacterLoaded = window.__origEnsureCharacterLoaded || ensureCharacterLoaded;
+      window.__origEnsureCharacterLoaded = baseEnsureCharacterLoaded;
+      ensureCharacterLoaded = async function patchedEnsureCharacterLoaded(charId, ...rest) {
+        const entry = await baseEnsureCharacterLoaded.call(this, charId, ...rest);
+        if ((charId === 'boyfriend' || charId === charKey) && entry) {
+          const p2 = (typeof activeSongMeta !== 'undefined' && activeSongMeta?.opp)
+            || (typeof currentChart !== 'undefined' && currentChart?.player2)
+            || '';
+          const p1 = (typeof activeSongMeta !== 'undefined' && activeSongMeta?.bf)
+            || (typeof currentChart !== 'undefined' && currentChart?.player1)
+            || '';
+          syncAllBobfriendSideOffsets(p1, p2);
+        }
+        return entry;
+      };
+    }
+    window.__syncBobfriendSideOffsets = syncAllBobfriendSideOffsets;
+// =========================================================================
+    // BOBFRIEND VOCAL SHAPER + PHASE-LOCKED WSOLA PITCH SHIFTER (ZERO ROBOT BUZZ)
+    // =========================================================================
+    const applyBiquad = (data, sr, type, freq, Q, gainDb) => {
+      const w0 = (2 * Math.PI * freq) / sr;
+      const cosW = Math.cos(w0);
+      const sinW = Math.sin(w0);
+      const alpha = sinW / (2 * Q);
+      const A = Math.pow(10, gainDb / 40);
+      let b0 = 1, b1 = 0, b2 = 0, a0 = 1, a1 = 0, a2 = 0;
+
+      if (type === 'peaking') {
+        b0 = 1 + alpha * A; b1 = -2 * cosW; b2 = 1 - alpha * A;
+        a0 = 1 + alpha / A; a1 = -2 * cosW; a2 = 1 - alpha / A;
+      } else if (type === 'lowpass') {
+        b0 = (1 - cosW) / 2; b1 = 1 - cosW; b2 = (1 - cosW) / 2;
+        a0 = 1 + alpha; a1 = -2 * cosW; a2 = 1 - alpha;
+      } else if (type === 'highpass') {
+        b0 = (1 + cosW) / 2; b1 = -(1 + cosW); b2 = (1 + cosW) / 2;
+        a0 = 1 + alpha; a1 = -2 * cosW; a2 = 1 - alpha;
+      }
+
+      b0 /= a0; b1 /= a0; b2 /= a0; a1 /= a0; a2 /= a0;
+      let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+      for (let i = 0; i < data.length; i++) {
+        const x0 = data[i];
+        const y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+        x2 = x1; x1 = x0; y2 = y1; y1 = y0;
+        data[i] = y0;
+      }
+    };
+
+    const processBobfriendSignal = (samples, sr) => {
+      applyBiquad(samples, sr, 'highpass', 110, 0.75, 0);
+      applyBiquad(samples, sr, 'peaking', 295, 1.25, 4.2);  // Warm chest body
+      applyBiquad(samples, sr, 'peaking', 630, 1.35, -4.5); // Cut boxy nasal mud
+      applyBiquad(samples, sr, 'peaking', 1850, 1.3, 4.8);  // Crisp syllable bite
+      applyBiquad(samples, sr, 'peaking', 3400, 1.1, 3.0);  // Presence sheen
+      applyBiquad(samples, sr, 'lowpass', 8200, 0.75, 0);
+
+      for (let i = 0; i < samples.length; i++) {
+        const x = samples[i];
+        samples[i] = Math.tanh((x + 0.12 * x * x) * 1.24) * 0.96;
+      }
+      return samples;
+    };
+
+    const buildCustomBobfriendChromatic = (bfBuf) => {
+      if (!bfBuf) return null;
+      const src = bfBuf.getChannelData(0);
+      const sr = bfBuf.sampleRate;
+      const outBuf = audioCtx.createBuffer(1, src.length, sr);
+      const dst = outBuf.getChannelData(0);
+      dst.set(src);
+      processBobfriendSignal(dst, sr);
+      return outBuf;
+    };
+
+    // Phase-locked WSOLA pitch shifter: locks every grain's pitch cycle to prevent robotic phase cancellation!
+    const renderBobfriendFromRealBfStem = (realBfBuf, srcStartSec, durSec, semitoneShift = 0) => {
+      const sr = realBfBuf.sampleRate;
+      const src = realBfBuf.getChannelData(0);
+      const outLen = Math.max(1, Math.floor(durSec * sr));
+      const slice = new Float32Array(outLen);
+      const srcStartIdx = Math.max(0, Math.floor(srcStartSec * sr));
+
+      if (Math.abs(semitoneShift) < 0.01) {
+        const copyLen = Math.min(outLen, Math.max(0, src.length - srcStartIdx));
+        for (let i = 0; i < copyLen; i++) {
+          slice[i] = src[srcStartIdx + i];
+        }
+      } else {
+        const ratio = Math.pow(2, semitoneShift / 12);
+        const norm = new Float32Array(outLen);
+        const winSize = Math.max(512, Math.round(0.036 * sr));
+        const hopSize = Math.floor(winSize / 2);
+        const searchRad = Math.round(0.007 * sr);
+        const hann = new Float32Array(winSize);
+        for (let k = 0; k < winSize; k++) hann[k] = 0.5 * (1 - Math.cos((2 * Math.PI * k) / (winSize - 1)));
+        const sampleAt = (pos) => {
+          if (pos < 0 || pos >= src.length - 1) return 0;
+          const idx0 = Math.floor(pos);
+          return src[idx0] * (1 - (pos - idx0)) + src[idx0 + 1] * (pos - idx0);
+        };
+        for (let outPos = 0; outPos < outLen; outPos += hopSize) {
+          const nominalOrigin = srcStartIdx + outPos;
+          let bestDelta = 0;
+          if (outPos > 0) {
+            const cmpLen = Math.min(hopSize, outLen - outPos);
+            let bestScore = -1e9;
+            for (let delta = -searchRad; delta <= searchRad; delta += 2) {
+              const candOrigin = nominalOrigin + delta;
+              if (candOrigin < 0 || candOrigin + cmpLen * ratio >= src.length - 1) continue;
+              let dot = 0, energyCand = 1e-9, energyTail = 1e-9;
+              for (let k = 0; k < cmpLen; k += 2) {
+                const tailVal = slice[outPos + k];
+                const candVal = sampleAt(candOrigin + k * ratio);
+                dot += tailVal * candVal; energyCand += candVal * candVal; energyTail += tailVal * tailVal;
+              }
+              const score = dot / Math.sqrt(energyCand * energyTail);
+              if (score > bestScore) { bestScore = score; bestDelta = delta; }
+            }
+          }
+          const alignedOrigin = nominalOrigin + bestDelta;
+          for (let k = 0; k < winSize; k++) {
+            const dstIdx = outPos + k;
+            if (dstIdx >= outLen) break;
+            slice[dstIdx] += sampleAt(alignedOrigin + k * ratio) * hann[k];
+            norm[dstIdx] += hann[k];
+          }
+        }
+        for (let i = 0; i < outLen; i++) if (norm[i] > 1e-4) slice[i] /= norm[i];
+      }
+
+      const fadeSamples = Math.min(Math.floor(0.012 * sr), Math.floor(outLen * 0.25));
+      for (let i = 0; i < fadeSamples; i++) {
+        slice[i] *= i / fadeSamples;
+        slice[outLen - 1 - i] *= i / fadeSamples;
+      }
+
+      return processBobfriendSignal(slice, sr);
+    };
+
+    const loadDadChromaticScale = async () => {
+      if (window.__dadChromaticLoaded && window.__dadChromaticCache?.size > 0) return;
+      window.__dadChromaticLoaded = true;
+      window.__dadChromaticCache = new Map();
+
+      const candidates = [
+        { url: './sounds/chromatics/dad/DAD (EXTENDED) CHROMATIC SCALE.mp3', fallbackStartMidi: 36 },
+        { url: './sounds/chromatics/dad/DAD CHROMATIC SCALE.mp3', fallbackStartMidi: 48 },
+      ];
+
+      for (const cand of candidates) {
+        try {
+          const res = await fetch(cand.url);
+          if (!res.ok) continue;
+          const decoded = await audioCtx.decodeAudioData(await res.arrayBuffer());
+          const ch = decoded.getChannelData(0);
+          const sr = decoded.sampleRate;
+
+          // Compute 10ms RMS envelope so MP3 background noise doesn't merge notes together
+          const win = Math.max(1, Math.floor(0.01 * sr));
+          const numFrames = Math.floor(ch.length / win);
+          const env = new Float32Array(numFrames);
+          let maxRms = 0;
+          for (let f = 0; f < numFrames; f++) {
+            let sum = 0;
+            const off = f * win;
+            for (let k = 0; k < win; k++) {
+              const v = ch[off + k];
+              sum += v * v;
+            }
+            const rms = Math.sqrt(sum / win);
+            env[f] = rms;
+            if (rms > maxRms) maxRms = rms;
+          }
+
+          if (maxRms < 0.001) continue;
+
+          // Adaptive threshold at 12% of the file's peak RMS
+          const thresh = maxRms * 0.12;
+          const minSilenceFrames = 5; // 50ms gap
+          const minNoteFrames = 8;    // 80ms minimum note
+          const segments = [];
+          let inNote = false;
+          let startFrame = 0;
+          let silenceFrames = 0;
+
+          for (let f = 0; f < numFrames; f++) {
+            if (env[f] >= thresh) {
+              if (!inNote) {
+                inNote = true;
+                startFrame = Math.max(0, f - 1);
+              }
+              silenceFrames = 0;
+            } else if (inNote) {
+              silenceFrames++;
+              if (silenceFrames >= minSilenceFrames) {
+                const endFrame = f - silenceFrames + 1;
+                if (endFrame - startFrame >= minNoteFrames) {
+                  segments.push([startFrame * win, Math.min(ch.length, endFrame * win)]);
+                }
+                inNote = false;
+                silenceFrames = 0;
+              }
+            }
+          }
+          if (inNote && numFrames - startFrame >= minNoteFrames) {
+            segments.push([startFrame * win, ch.length]);
+          }
+
+          const baseMidi = segments.length >= 30 ? 36 : cand.fallbackStartMidi;
+          segments.forEach(([s, e], idx) => {
+            const len = e - s;
+            let peak = 0;
+            for (let k = 0; k < len; k++) {
+              const a = Math.abs(ch[s + k]);
+              if (a > peak) peak = a;
+            }
+            // Normalize every Dad chromatic note to 0.95 peak so it matches BF_*.wav loudness!
+            const normGain = peak > 0.001 ? Math.min(8.0, 0.62 / peak) : 1.0;
+            const noteBuf = audioCtx.createBuffer(1, len, sr);
+            const out = noteBuf.getChannelData(0);
+            for (let k = 0; k < len; k++) {
+              out[k] = Math.max(-0.98, Math.min(0.98, ch[s + k] * normGain));
+            }
+            window.__dadChromaticCache.set(baseMidi + idx, noteBuf);
+          });
+
+          if (window.__dadChromaticCache.size > 0) {
+            console.log(`[BoF Mod] Loaded Dad chromatic scale (${window.__dadChromaticCache.size} normalized notes from ${cand.url})`);
+            break;
+          }
+        } catch {}
+      }
+    };
+
+    const loadChromaticMidis = async (midis) => {
+      window.__bfChromaticCache = window.__bfChromaticCache || new Map();
+      window.__bobfriendChromaticCache = window.__bobfriendChromaticCache || new Map();
+      await loadDadChromaticScale();
+      await Promise.all(midis.map(async (midi) => {
+        if (!window.__bfChromaticCache.has(midi)) {
+          try {
+            const res = await fetch(`./sounds/chromatics/bf/BF_${midi}_${midi}_${midi}.wav`);
+            if (!res.ok) throw new Error();
+            const decoded = await audioCtx.decodeAudioData(await res.arrayBuffer());
+            window.__bfChromaticCache.set(midi, decoded);
+          } catch {
+            window.__bfChromaticCache.set(midi, null);
+          }
+        }
+        const bfSample = window.__bfChromaticCache.get(midi);
+        if (bfSample && !window.__bobfriendChromaticCache.has(midi)) {
+          window.__bobfriendChromaticCache.set(midi, buildCustomBobfriendChromatic(bfSample));
+        }
+      }));
+    };
+
+    const stampChromaticSamples = (events, outArr, sampleRate, totalSamples, options = {}) => {
+      const { voiceType = 'bf', basePitchJitter = 1.0 } = options;
+      const isBob = voiceType === 'bobfriend';
+      const isDad = voiceType === 'dad';
+      const cache = (isBob && window.__bobfriendChromaticCache?.size)
+        ? window.__bobfriendChromaticCache
+        : ((isDad && window.__dadChromaticCache?.size)
+          ? window.__dadChromaticCache
+          : window.__bfChromaticCache);
+
+      const laneVowelOffsetsMs = [0, 14, 28, 8];
+      const lanePitchNudge = [0.996, 0.992, 1.005, 1.002];
+
+      for (let idx = 0; idx < events.length; idx++) {
+        const ev = events[idx];
+        let sampleBuf = cache.get(ev.midi);
+        let finalJitter = basePitchJitter;
+        if (!sampleBuf) {
+          let nearest = -1; let minDist = 999;
+          for (const [loadedMidi, buf] of cache.entries()) {
+            if (buf && Math.abs(loadedMidi - ev.midi) < minDist) { minDist = Math.abs(loadedMidi - ev.midi); nearest = loadedMidi; }
+          }
+          if (nearest !== -1) {
+            sampleBuf = cache.get(nearest);
+            finalJitter = basePitchJitter * Math.pow(2, (ev.midi - nearest) / 12);
+          } else continue;
+        }
+        const srcData = sampleBuf.getChannelData(0); const srcRate = sampleBuf.sampleRate;
+        const startSample = Math.max(0, Math.floor(ev.time * sampleRate));
+        const noteDur = Math.max(ev.dur + 0.05, 0.145);
+        const len = Math.min(totalSamples - startSample, Math.floor(noteDur * sampleRate));
+        const laneIdx = (ev.lane ?? (idx % 4)) & 3;
+        const baseRatio = (srcRate / sampleRate) * finalJitter * (isBob ? lanePitchNudge[laneIdx] : 1.0);
+
+        let trimOffset = 0;
+        while (trimOffset < srcData.length - 1 && Math.abs(srcData[trimOffset]) < 0.008) trimOffset++;
+        if (isBob) {
+          const extraOffset = Math.floor((laneVowelOffsetsMs[laneIdx] / 1000) * srcRate);
+          if (trimOffset + extraOffset < srcData.length * 0.45) trimOffset += extraOffset;
+        }
+
+        const gain = ev.gain ?? 0.95;
+        const hasVibrato = noteDur >= 0.21;
+
+        let srcCursor = trimOffset;
+        for (let s = 0; s < len; s++) {
+          const tLocal = s / sampleRate;
+          const attackMod = isBob
+            ? (tLocal < 0.015 ? (1.024 - 0.024 * (tLocal / 0.015)) : 1.0)
+            : (tLocal < 0.016 ? (1.018 - 0.018 * (tLocal / 0.016)) : 1.0);
+          const vibMod = (hasVibrato && tLocal > 0.065)
+            ? (1.0 + (isBob ? 0.0068 : 0.0065) * Math.sin(2 * Math.PI * (isBob ? 5.8 : 6.1) * (tLocal - 0.065)))
+            : 1.0;
+
+          const idx0 = Math.floor(srcCursor);
+          if (idx0 >= srcData.length - 1) break;
+          const sampleVal = srcData[idx0] * (1 - (srcCursor - idx0)) + srcData[idx0 + 1] * (srcCursor - idx0);
+          const attack = Math.min(1, s / (sampleRate * 0.004));
+          const release = Math.min(1, (len - s) / (sampleRate * 0.022));
+          const envVal = sampleVal * gain * attack * release;
+
+          const outIdx = startSample + s;
+          const mixed = outArr[outIdx] + envVal;
+          outArr[outIdx] = Math.abs(mixed) <= 0.82
+            ? mixed
+            : Math.sign(mixed) * (0.82 + 0.16 * Math.tanh((Math.abs(mixed) - 0.82) / 0.16));
+
+          srcCursor += baseRatio * attackMod * vibMod;
+        }
+      }
+    };
+
+    const getDiff = (args) => {
+      const match = args.find(a => typeof a === 'string' && /easy|normal|hard|erect|nightmare/i.test(a));
+      return (match || 'hard').toLowerCase();
+    };
+
+    const buildDifficultyNotes = (masterNotes, stepSec, diff) => {
+      if (diff === 'hard' || masterNotes.length === 0) {
+        return masterNotes.map(n => [...n]);
+      }
+
+      const stepMs = stepSec * 1000;
+      const result = [];
+      let prevLane = -1;
+      let lastEndTime = -9999;
+
+      for (let i = 0; i < masterNotes.length; i++) {
+        const [timeMs, rawLane, rawSustainMs] = masterNotes[i];
+        const stepInBar = Math.round(timeMs / stepMs) % 16;
+
+        if (timeMs < lastEndTime - stepMs * 0.25) continue;
+
+        if (diff === 'normal') {
+          const isAllowedStep = (stepInBar % 2 === 0) || (stepInBar === 7) || (stepInBar === 15);
+          if (!isAllowedStep) continue;
+        } else {
+          const isAllowedStep = (stepInBar % 4 === 0) || (stepInBar === 10 && masterNotes.length >= 10);
+          if (!isAllowedStep) continue;
+        }
+
+        const nextNote = masterNotes[i + 1];
+        const nextGap = nextNote ? (nextNote[0] - timeMs) : 9999;
+        const hasFastBurst = nextGap <= stepMs * 1.15;
+        const hasImmediateJack = nextNote && nextNote[1] === rawLane && nextGap <= stepMs * 2.1;
+
+        let lane = rawLane;
+        if (lane === prevLane) {
+          lane = (lane + (lane <= 1 ? 1 : -1) + 4) % 4;
+        }
+
+        let sustainMs = 0;
+        if (rawSustainMs > 0) {
+          sustainMs = Math.min(rawSustainMs, stepMs * 3);
+        } else if ((hasFastBurst || hasImmediateJack) && stepInBar % 4 === 0) {
+          sustainMs = stepMs * 2;
+        }
+
+        result.push([timeMs, lane, sustainMs, '']);
+        prevLane = lane;
+        lastEndTime = timeMs + sustainMs + stepMs * 0.5;
+      }
+
+      return result;
+    };
+
+    const ALL_CHRO_MIDIS = [48, 50, 52, 53, 55, 56, 57, 58, 59, 60, 62, 63, 64, 65, 67, 68, 69, 70, 71, 72, 74, 75, 76, 77, 79];
+
+    // =========================================================================
+    // SONG 1: "8-Bit" (160 BPM NES Arcade Battle)
+    // =========================================================================
+    const generate8BitSongPackage = async (...args) => {
+      const diff = getDiff(args);
+      if (diff === 'erect' || diff === 'nightmare') {
+        return generate8BitErectSongPackage(...args);
+      }
+
+      const bpm = 160; const stepSec = 60 / bpm / 4; const stepMs = stepSec * 1000;
+      const totalSections = 56;
+      const totalDuration = totalSections * 16 * stepSec + 2.2;
+
+      const bob8BitMelodies = [
+        [48, 48, 51, 53, 55, 53, 51, 48, 51, 53, 55, 58, 55, 53, 51, 48],
+        [56, 55, 51, 48, 56, 58, 60, 58, 56, 55, 51, 53, 55, 53, 51, 48],
+        [58, 55, 53, 50, 58, 60, 62, 60, 58, 55, 58, 62, 60, 58, 55, 53],
+        [55, 53, 50, 47, 55, 59, 62, 59, 55, 59, 62, 65, 62, 59, 55, 50],
+      ];
+      const bf8BitMelodies = [
+        [67, 67, 70, 72, 75, 72, 70, 67, 70, 72, 75, 79, 75, 72, 70, 67],
+        [68, 67, 63, 60, 68, 70, 72, 70, 68, 67, 63, 65, 67, 65, 63, 60],
+        [70, 67, 65, 62, 70, 72, 74, 72, 70, 67, 70, 74, 72, 70, 67, 65],
+        [67, 65, 62, 59, 67, 71, 74, 71, 67, 71, 74, 77, 74, 71, 67, 62],
+      ];
+
+      const laneTemplates = [
+        [0, 1, 2, 3, 2, 1, 0, 2, 1, 3, 2, 0, 1, 2, 3, 1],
+        [3, 2, 1, 0, 1, 2, 3, 1, 2, 0, 1, 3, 2, 1, 0, 2],
+        [0, 2, 1, 3, 0, 2, 3, 1, 2, 0, 3, 1, 2, 3, 1, 0],
+        [1, 3, 2, 0, 2, 3, 1, 0, 3, 1, 2, 0, 1, 0, 2, 3],
+      ];
+
+      const rawSections = [];
+      const masterOppEvents = []; const masterBfEvents = [];
+
+      for (let sec = 0; sec < totalSections; sec++) {
+        const isDuetBridge = sec >= 32 && sec < 40;
+        const isClimax = sec >= 40 && sec < 52;
+        const mustHit = isClimax ? (sec % 2 === 0) : (sec % 2 === 1);
+        const masterSectionNotes = []; const baseStep = sec * 16;
+        const chordIdx = Math.floor(sec / 2) % 4;
+        const pat = laneTemplates[(sec + chordIdx) % laneTemplates.length];
+
+        for (let s = 0; s < 16; s++) {
+          const timeSec = (baseStep + s) * stepSec; const timeMs = timeSec * 1000;
+          const isActiveStep = !(s >= 14 && sec % 4 !== 3 && sec < 44) &&
+            (((sec >= 12 && sec < 24 && sec % 2 === 1) || isClimax) || !(s % 2 === 1 && s !== 7 && s !== 11));
+          if (!isActiveStep) continue;
+
+          const lane = pat[s % 16];
+          const hardSustain = (s === 12 && sec % 2 === 0 && sec < 48) ? 3 : 0;
+          const durSec = Math.max(0.09, hardSustain * stepSec);
+
+          if (mustHit) {
+            masterBfEvents.push({ time: timeSec, dur: durSec, midi: bf8BitMelodies[chordIdx][s], lane, gain: 0.92 });
+            if (isDuetBridge && s % 4 === 0) {
+              masterOppEvents.push({ time: timeSec, dur: stepSec * 2, midi: bob8BitMelodies[chordIdx][s], lane, gain: 0.65 });
+            }
+          } else {
+            masterOppEvents.push({ time: timeSec, dur: durSec, midi: bob8BitMelodies[chordIdx][s], lane, gain: 0.96 });
+          }
+
+          masterSectionNotes.push([timeMs, lane, hardSustain * stepMs, '']);
+          if (hardSustain > 0) s += hardSustain;
+        }
+        rawSections.push({ mustHitSection: mustHit, sectionBeats: 4, sectionNotes: buildDifficultyNotes(masterSectionNotes, stepSec, diff) });
+      }
+
+      const chart = parseAnyChart({ song: { song: '8-Bit', bpm, speed: diff === 'easy' ? 1.9 : (diff === 'normal' ? 2.3 : 2.85), notes: rawSections }, events: [] }, null, diff, '8-Bit', false);
+      chart.events = [];
+
+      let stems = window.__secretModMasterAudio.get('8bit');
+      if (!stems) {
+        await loadChromaticMidis(ALL_CHRO_MIDIS);
+        const sampleRate = 22050; const totalSamples = Math.ceil(totalDuration * sampleRate);
+        const instBuf = audioCtx.createBuffer(1, totalSamples, sampleRate);
+        const pVoxBuf = audioCtx.createBuffer(1, totalSamples, sampleRate);
+        const oVoxBuf = audioCtx.createBuffer(1, totalSamples, sampleRate);
+        const instData = instBuf.getChannelData(0);
+
+        const nesRoots = [130.81, 103.83, 116.54, 98.00];
+        const nesArps = [
+          [523.25, 622.25, 783.99, 1046.50, 783.99, 622.25, 698.46, 783.99],
+          [415.30, 523.25, 622.25, 830.61, 622.25, 523.25, 587.33, 622.25],
+          [466.16, 587.33, 698.46, 932.33, 698.46, 587.33, 622.25, 698.46],
+          [392.00, 493.88, 587.33, 783.99, 587.33, 493.88, 523.25, 587.33],
+        ];
+
+        for (let i = 0; i < totalSamples; i++) {
+          const t = i / sampleRate; const stepFloat = t / stepSec;
+          const stepIdx = Math.floor(stepFloat); const stepFrac = stepFloat - stepIdx;
+          const curSec = Math.floor(stepIdx / 16); const barStep = stepIdx % 16;
+          const chordIdx = Math.floor(curSec / 2) % 4;
+          const isIntro = curSec < 4; const isBridge = curSec >= 32 && curSec < 40;
+
+          const root = nesRoots[chordIdx];
+          const bMult = (barStep % 4 === 2 || barStep === 14) ? 1.5 : ((barStep === 7 || barStep === 15) ? 2.0 : 1.0);
+          const bPhase = (root * bMult * t) % 1;
+          const triBass = (4 * Math.abs(bPhase - 0.5) - 1) * (isIntro ? 0.08 : 0.17) * Math.max(0.2, 1 - stepFrac * 0.45);
+
+          const aFreq = nesArps[chordIdx][stepIdx % 8] * (curSec >= 40 ? 2.0 : 1.0);
+          const pulseLead = (((aFreq * t) % 1) < 0.25 ? 1 : -1) * 0.068 * Math.max(0, 1 - stepFrac * 1.35);
+
+          let drum = 0;
+          if (!isIntro && !isBridge) {
+            if (barStep % 4 === 0 && stepFrac < 0.65) {
+              drum += Math.sin(2 * Math.PI * (145 * Math.exp(-stepFrac * 15) + 40) * stepFrac * stepSec) * 0.30 * Math.exp(-stepFrac * 7.5);
+            }
+            if ((barStep === 4 || barStep === 12) && stepFrac < 0.75) {
+              drum += (((Math.sin(i * 12.9898) * 43758.5453) % 1) * 2 - 1) * 0.20 * Math.exp(-stepFrac * 9);
+            }
+            if (barStep % 2 === 1) {
+              drum += (((Math.sin(i * 78.233) * 29413.123) % 1) * 2 - 1) * 0.045 * Math.exp(-stepFrac * 24);
+            }
+          }
+          instData[i] = Math.max(-0.95, Math.min(0.95, triBass + pulseLead + drum));
+        }
+
+        stampChromaticSamples(masterBfEvents, pVoxBuf.getChannelData(0), sampleRate, totalSamples, { voiceType: 'bf' });
+        stampChromaticSamples(masterOppEvents, oVoxBuf.getChannelData(0), sampleRate, totalSamples, { voiceType: 'bobfriend' });
+        stems = { instBuf, pVoxBuf, oVoxBuf };
+        window.__secretModMasterAudio.set('8bit', stems);
+      }
+
+      return { chart, instBuf: stems.instBuf, pVoxBuf: stems.pVoxBuf, oVoxBuf: stems.oVoxBuf, effectiveDiff: diff };
+    };
+
+    // =========================================================================
+    // SONG 1B: "8-Bit (Erect)" (176 BPM High-Voltage Erect Remix + BF Solos)
+    // =========================================================================
+    const generate8BitErectSongPackage = async (...args) => {
+      const requestedDiff = getDiff(args);
+      const diff = requestedDiff === 'nightmare' ? 'nightmare' : 'erect';
+      const bpm = 176; const stepSec = 60 / bpm / 4; const stepMs = stepSec * 1000;
+      const totalSections = 64;
+      const totalDuration = totalSections * 16 * stepSec + 2.4;
+
+      const oppHooks = [
+        [48, 48, 51, 53, 55, 53, 51, 48, 51, 53, 55, 58, 55, 53, 51, 48],
+        [56, 60, 63, 65, 68, 67, 63, 60, 56, 58, 60, 63, 65, 63, 60, 58],
+        [58, 62, 65, 67, 70, 67, 65, 62, 58, 62, 65, 70, 69, 67, 65, 62],
+        [55, 59, 62, 65, 67, 65, 62, 59, 62, 65, 67, 71, 67, 65, 62, 59],
+      ];
+      const bfHooks = [
+        [67, 67, 70, 72, 75, 72, 70, 67, 70, 72, 75, 79, 75, 72, 70, 67],
+        [68, 72, 75, 77, 79, 77, 75, 72, 68, 70, 72, 75, 77, 75, 72, 70],
+        [70, 74, 77, 79, 82, 79, 77, 74, 70, 74, 77, 82, 81, 79, 77, 74],
+        [67, 71, 74, 77, 79, 77, 74, 71, 74, 77, 79, 83, 79, 77, 74, 71],
+      ];
+      const bfSoloLicks = [
+        [72, 75, 77, 79, 82, 79, 77, 75, 72, 74, 75, 79, 82, 84, 82, 79],
+        [75, 74, 72, 70, 72, 75, 79, 77, 75, 77, 79, 82, 79, 75, 72, 70],
+        [67, 70, 72, 75, 77, 79, 82, 84, 82, 79, 77, 75, 79, 77, 75, 72],
+        [72, 75, 79, 82, 84, 82, 79, 82, 84, 82, 79, 77, 75, 74, 72, 75],
+      ];
+
+      const erectPatterns = [
+        [0, 2, 1, 3, 2, 0, 3, 1, 0, 1, 2, 3, 2, 1, 0, 2],
+        [0, 0, 2, 3, 1, 1, 3, 2, 0, 2, 1, 3, 3, 2, 1, 0],
+        [3, 1, 2, 0, 3, 2, 1, 0, 1, 3, 0, 2, 1, 2, 3, 0],
+        [0, 3, 1, 2, 0, 2, 1, 3, 2, 0, 3, 1, 0, 1, 2, 3],
+      ];
+      const bfSoloPatterns = [
+        [0, 1, 2, 3, 2, 3, 1, 2, 0, 2, 3, 1, 3, 2, 1, 0],
+        [3, 2, 1, 0, 1, 2, 3, 2, 3, 1, 2, 0, 1, 3, 2, 3],
+        [0, 2, 3, 1, 0, 2, 3, 1, 2, 3, 1, 0, 2, 1, 3, 2],
+        [1, 3, 2, 0, 3, 1, 2, 0, 1, 2, 3, 2, 3, 1, 0, 3],
+      ];
+
+      const rawSections = [];
+      const masterOppEvents = []; const masterBfEvents = [];
+
+      for (let sec = 0; sec < totalSections; sec++) {
+        const isIntro = sec < 4;
+        const isBfSolo1 = sec >= 24 && sec < 28;
+        const isBfSolo2 = sec >= 52 && sec < 60;
+        const isAnyBfSolo = isBfSolo1 || isBfSolo2;
+        const isErectDrop = (sec >= 28 && sec < 44) || isBfSolo2;
+        const isRapidTrade = (sec >= 44 && sec < 52);
+        const isOutro = sec >= 60;
+
+        const baseMustHit = isAnyBfSolo ? true : (sec % 2 === 1);
+        const sectionNotes = []; const baseStep = sec * 16;
+        const chordIdx = Math.floor(sec / 2) % 4;
+        const oppMelody = oppHooks[chordIdx];
+        const bfMelody = isAnyBfSolo ? bfSoloLicks[sec % 4] : bfHooks[chordIdx];
+        const pat = isAnyBfSolo ? bfSoloPatterns[sec % 4] : erectPatterns[(sec + Math.floor(sec / 4)) % 4];
+
+        for (let s = 0; s < 16; s++) {
+          const mustHit = isAnyBfSolo ? true : (isRapidTrade ? ((s < 8) ? !baseMustHit : baseMustHit) : baseMustHit);
+          const timeSec = (baseStep + s) * stepSec; const timeMs = timeSec * 1000;
+
+          let playStep = false;
+          if (isIntro) playStep = (s % 2 === 0 && s < 14) || (sec % 2 === 1 && (s === 7 || s === 11));
+          else if (isBfSolo1) playStep = (s % 2 === 0) || (s === 3 || s === 5 || s === 11 || (sec === 27 && s >= 8 && s < 15));
+          else if (isBfSolo2) playStep = (s !== 15) || (sec === 55 || sec === 59);
+          else if (isErectDrop) playStep = (s !== 15) || (sec % 2 === 1);
+          else if (isOutro) playStep = (s % 2 === 0 && sec < 62) || (sec === 62 && s === 0);
+          else playStep = (s % 2 === 0) || (s === 3 || s === 7 || s === 11 || (sec % 2 === 1 && s >= 12));
+
+          if (!playStep) continue;
+
+          const isErectAllowed = (diff === 'nightmare') || (s % 2 === 0) || (s === 3 || s === 7 || s === 11) || ((isErectDrop || isBfSolo1) && (s === 1 || s === 5 || s === 9 || s === 13));
+          const lane = pat[s % 16];
+          const addChordAccent = (isErectDrop || isBfSolo2) && (s === 0 || s === 8) && (sec % 2 === 1);
+          const accentLane = (lane + 2) % 4;
+
+          let sustainSteps = 0;
+          if (isBfSolo1 && s === 12 && sec % 2 === 0) sustainSteps = 3;
+          else if (isBfSolo2 && s === 12 && sec === 55) sustainSteps = 3;
+          else if (!isErectDrop && !isAnyBfSolo && s === 12 && sec % 2 === 0) sustainSteps = 3;
+          else if (sec === 62 && s === 0) sustainSteps = 8;
+
+          const durSec = Math.max(0.08, sustainSteps * stepSec);
+          if (mustHit) {
+            const noteMidi = bfMelody[s % 16];
+            masterBfEvents.push({ time: timeSec, dur: durSec, midi: noteMidi, lane, gain: isAnyBfSolo ? 0.95 : 0.90 });
+            if (addChordAccent) masterBfEvents.push({ time: timeSec, dur: 0.09, midi: noteMidi - 5, lane: accentLane, gain: 0.50 });
+          } else {
+            const noteMidi = oppMelody[s % 16];
+            masterOppEvents.push({ time: timeSec, dur: durSec, midi: noteMidi, lane, gain: 0.96 });
+            if (addChordAccent) masterOppEvents.push({ time: timeSec, dur: 0.09, midi: noteMidi - 5, lane: accentLane, gain: 0.52 });
+          }
+
+          if (isErectAllowed) {
+            sectionNotes.push([timeMs, lane, sustainSteps * stepMs, '']);
+            if (addChordAccent && (diff === 'nightmare' || sec % 4 === 3)) sectionNotes.push([timeMs, accentLane, 0, '']);
+          }
+          if (sustainSteps > 0) s += sustainSteps;
+        }
+        rawSections.push({ mustHitSection: baseMustHit, sectionBeats: 4, sectionNotes });
+      }
+
+      const chart = parseAnyChart({ song: { song: '8-Bit (Erect)', bpm, speed: diff === 'nightmare' ? 3.45 : 3.15, notes: rawSections }, events: [] }, null, diff, '8-Bit (Erect)', true);
+      chart.events = [];
+
+      let stems = window.__secretModMasterAudio.get('8bit_erect');
+      if (!stems) {
+        await loadChromaticMidis(ALL_CHRO_MIDIS);
+        const sampleRate = 22050; const totalSamples = Math.ceil(totalDuration * sampleRate);
+        const instBuf = audioCtx.createBuffer(1, totalSamples, sampleRate);
+        const pVoxBuf = audioCtx.createBuffer(1, totalSamples, sampleRate);
+        const oVoxBuf = audioCtx.createBuffer(1, totalSamples, sampleRate);
+        const instData = instBuf.getChannelData(0);
+
+        const chordRoots = [65.41, 51.91, 58.27, 49.00];
+        const leadMelodyHz = [
+          [523.25, 0, 622.25, 698.46, 783.99, 0, 698.46, 622.25, 698.46, 783.99, 932.33, 0, 783.99, 698.46, 622.25, 587.33],
+          [415.30, 0, 523.25, 622.25, 830.61, 0, 783.99, 622.25, 523.25, 587.33, 622.25, 0, 698.46, 622.25, 523.25, 466.16],
+          [466.16, 0, 587.33, 698.46, 932.33, 0, 783.99, 698.46, 587.33, 698.46, 932.33, 0, 880.00, 783.99, 698.46, 587.33],
+          [392.00, 0, 493.88, 587.33, 783.99, 0, 698.46, 587.33, 587.33, 698.46, 783.99, 0, 987.77, 783.99, 698.46, 587.33],
+        ];
+        const erectArps = [
+          [523.25, 622.25, 783.99, 1046.50, 783.99, 622.25, 698.46, 783.99],
+          [415.30, 523.25, 622.25, 830.61, 1046.50, 830.61, 622.25, 523.25],
+          [466.16, 587.33, 698.46, 932.33, 1174.66, 932.33, 698.46, 587.33],
+          [392.00, 493.88, 587.33, 783.99, 987.77, 783.99, 587.33, 493.88],
+        ];
+
+        for (let i = 0; i < totalSamples; i++) {
+          const t = i / sampleRate; const stepFloat = t / stepSec;
+          const stepIdx = Math.floor(stepFloat); const stepFrac = stepFloat - stepIdx;
+          const curSec = Math.floor(stepIdx / 16); const barStep = stepIdx % 16;
+          const chordIdx = Math.floor(curSec / 2) % 4;
+
+          const isIntro = curSec < 4;
+          const isBfSolo1 = curSec >= 24 && curSec < 28;
+          const isBfSolo2 = curSec >= 52 && curSec < 60;
+          const isErectDrop = (curSec >= 28 && curSec < 44) || isBfSolo2;
+          const isRapidTrade = curSec >= 44 && curSec < 52;
+          const isOutro = curSec >= 60;
+
+          const rootFreq = chordRoots[chordIdx];
+          const octaveJump = (!isBfSolo1 && (barStep % 4 === 2 || barStep === 7 || barStep === 15)) ? 2.0 : 1.0;
+          const bassFreq = rootFreq * octaveJump;
+          const bassEnv = Math.max(0, 1 - stepFrac * (isBfSolo1 ? 0.45 : 0.65));
+          const rawSquare = Math.sin(2 * Math.PI * bassFreq * t) >= 0 ? 1 : -1;
+          const subSine = Math.sin(2 * Math.PI * rootFreq * t);
+          const bassGain = isIntro ? 0.065 : (isBfSolo1 ? 0.11 : (isErectDrop ? 0.17 : 0.14));
+          const bassWave = (rawSquare * (isBfSolo1 ? 0.30 : 0.55) + subSine * 0.70) * bassGain * bassEnv * (isOutro ? Math.max(0, 1 - (curSec - 60) * 0.35) : 1);
+
+          const leadHz = leadMelodyHz[chordIdx][barStep];
+          let leadWave = 0;
+          if (leadHz > 0 && !isBfSolo1 && !isOutro) {
+            const vibrato = 1 + 0.004 * Math.sin(2 * Math.PI * 6.5 * t);
+            const duty = 0.25 + 0.15 * Math.sin(2 * Math.PI * 2.0 * t);
+            const pulse = (((leadHz * vibrato * t) % 1) < duty) ? 1 : -1;
+            leadWave = pulse * (isErectDrop ? 0.072 : 0.052) * Math.max(0, 1 - stepFrac * 0.75);
+          }
+
+          const arpSpeed = (isErectDrop || isRapidTrade) ? 2 : 1;
+          const arpIdx = Math.floor(stepFloat * arpSpeed) % 8;
+          const arpLocal = (stepFloat * arpSpeed) - Math.floor(stepFloat * arpSpeed);
+          const arpFreq = erectArps[chordIdx][arpIdx] * (isBfSolo2 ? 2.0 : 1.0);
+          const arpWave = Math.sin(2 * Math.PI * arpFreq * t) * (isBfSolo1 ? 0.042 : 0.052) * Math.max(0, 1 - arpLocal * 1.35);
+
+          let fxWave = 0;
+          if (curSec >= 26 && curSec < 28) {
+            const riseProgress = ((curSec - 26) * 16 + barStep + stepFrac) / 32;
+            fxWave = Math.sin(2 * Math.PI * (220 + Math.pow(riseProgress, 2.2) * 1650) * t) * 0.085 * riseProgress;
+          }
+
+          let drum = 0;
+          if ((!isIntro || curSec === 3) && !isOutro) {
+            const isKick = isBfSolo1 ? (barStep === 0 || barStep === 10) : ((barStep % 4 === 0) || ((isErectDrop || isRapidTrade) && (barStep === 10 || barStep === 14)));
+            if (isKick && stepFrac < 0.7) {
+              const kTime = stepFrac * stepSec;
+              drum += Math.tanh(Math.sin(2 * Math.PI * (165 * Math.exp(-kTime * 36) + 42) * kTime) * 2.2) * 0.34 * Math.exp(-kTime * 11);
+            }
+            const isSnare = isBfSolo1 ? (barStep === 8 || (curSec === 27 && barStep >= 12 && barStep % 2 === 0)) : ((barStep === 4 || barStep === 12) || ((curSec === 3 || curSec === 27) && barStep >= 8 && barStep % 2 === 0) || ((curSec === 3 || curSec === 27) && barStep >= 12));
+            if (isSnare && stepFrac < 0.8) {
+              const noise = ((Math.sin(i * 12.9898 + stepIdx) * 43758.5453) % 1) * 2 - 1;
+              drum += (noise * 0.75 + Math.sin(2 * Math.PI * 195 * stepFrac * stepSec) * 0.35) * 0.25 * Math.exp(-stepFrac * 8.5);
+            }
+            const hatAccent = isBfSolo1 ? 0.03 : ((barStep % 2 === 1) ? 0.075 : 0.035);
+            drum += (((Math.sin(i * 78.233) * 29413.123) % 1) * 2 - 1) * hatAccent * Math.exp(-stepFrac * 22);
+          }
+
+          instData[i] = Math.max(-0.95, Math.min(0.95, bassWave + leadWave + arpWave + fxWave + drum));
+        }
+
+        stampChromaticSamples(masterBfEvents, pVoxBuf.getChannelData(0), sampleRate, totalSamples, { voiceType: 'bf' });
+        stampChromaticSamples(masterOppEvents, oVoxBuf.getChannelData(0), sampleRate, totalSamples, { voiceType: 'bobfriend' });
+        stems = { instBuf, pVoxBuf, oVoxBuf };
+        window.__secretModMasterAudio.set('8bit_erect', stems);
+      }
+
+      return { chart, instBuf: stems.instBuf, pVoxBuf: stems.pVoxBuf, oVoxBuf: stems.oVoxBuf, effectiveDiff: diff };
+    };
+
+    // =========================================================================
+    // SONG 2: "HD" (164 BPM Smooth Future-Bass / Synthpop + Erect Routing)
+    // =========================================================================
+    const generateHdSongPackage = async (...args) => {
+      const diff = getDiff(args);
+      if (diff === 'erect' || diff === 'nightmare') {
+        return generateHdErectSongPackage(...args);
+      }
+
+      const bpm = 164; const stepSec = 60 / bpm / 4; const stepMs = stepSec * 1000;
+      const totalSections = 64;
+      const totalDuration = totalSections * 16 * stepSec + 2.4;
+
+      const bobHdMelodies = [
+        [50, 53, 57, 60, 62, 60, 57, 53, 50, 52, 53, 57, 60, 57, 53, 50],
+        [46, 50, 53, 57, 58, 57, 53, 50, 53, 57, 58, 62, 60, 57, 53, 50],
+        [53, 57, 60, 64, 65, 64, 60, 57, 53, 55, 57, 60, 62, 60, 57, 53],
+        [48, 53, 55, 60, 62, 60, 55, 53, 55, 57, 60, 64, 62, 60, 57, 55],
+      ];
+      const bfHdMelodies = [
+        [62, 65, 69, 72, 74, 72, 69, 65, 62, 64, 65, 69, 72, 69, 65, 62],
+        [58, 62, 65, 69, 70, 69, 65, 62, 65, 69, 70, 74, 72, 69, 65, 62],
+        [65, 69, 72, 76, 77, 76, 72, 69, 65, 67, 69, 72, 74, 72, 69, 65],
+        [60, 65, 67, 72, 74, 72, 67, 65, 67, 69, 72, 76, 74, 72, 69, 67],
+      ];
+
+      const hdPatterns = [
+        [0, 1, 3, 2, 0, 2, 1, 3, 2, 0, 3, 1, 0, 1, 2, 3],
+        [3, 2, 0, 1, 3, 1, 2, 0, 1, 3, 0, 2, 3, 2, 1, 0],
+        [0, 3, 2, 1, 0, 1, 2, 3, 1, 2, 0, 3, 2, 0, 1, 3],
+        [2, 0, 1, 3, 2, 3, 1, 0, 3, 1, 0, 2, 1, 3, 2, 0],
+      ];
+
+      const rawSections = [];
+      const masterOppEvents = []; const masterBfEvents = [];
+
+      for (let sec = 0; sec < totalSections; sec++) {
+        const isBridge = sec >= 40 && sec < 48;
+        const isFinale = sec >= 48 && sec < 60;
+        const mustHit = isFinale ? (sec % 2 === 0) : (sec % 2 === 1);
+        const masterSectionNotes = []; const baseStep = sec * 16;
+        const chordIdx = Math.floor(sec / 2) % 4;
+        const pat = hdPatterns[(sec + chordIdx) % hdPatterns.length];
+
+        for (let s = 0; s < 16; s++) {
+          const timeSec = (baseStep + s) * stepSec; const timeMs = timeSec * 1000;
+          const isActiveStep = !(s >= 14 && sec % 4 !== 3) &&
+            ((sec >= 8 && (sec % 4 === 2 || sec % 4 === 3)) || isFinale || !(s % 2 === 1 && s !== 7 && s !== 11));
+          if (!isActiveStep) continue;
+
+          const lane = pat[s % 16];
+          const hardSustain = (s === 12 && sec % 2 === 0) ? 3 : ((isBridge && s === 6) ? 2 : 0);
+          const durSec = Math.max(0.10, hardSustain * stepSec);
+
+          if (mustHit) {
+            masterBfEvents.push({ time: timeSec, dur: durSec, midi: bfHdMelodies[chordIdx][s], lane, gain: 0.92 });
+            if (isFinale && s % 8 === 0) {
+              masterOppEvents.push({ time: timeSec, dur: stepSec * 3, midi: bobHdMelodies[chordIdx][s], lane, gain: 0.62 });
+            }
+          } else {
+            masterOppEvents.push({ time: timeSec, dur: durSec, midi: bobHdMelodies[chordIdx][s], lane, gain: 0.96 });
+          }
+
+          masterSectionNotes.push([timeMs, lane, hardSustain * stepMs, '']);
+          if (hardSustain > 0) s += hardSustain;
+        }
+        rawSections.push({ mustHitSection: mustHit, sectionBeats: 4, sectionNotes: buildDifficultyNotes(masterSectionNotes, stepSec, diff) });
+      }
+
+      const chart = parseAnyChart({ song: { song: 'HD', bpm, speed: diff === 'easy' ? 1.95 : (diff === 'normal' ? 2.4 : 2.95), notes: rawSections }, events: [] }, null, diff, 'HD', false);
+      chart.events = [];
+
+      let stems = window.__secretModMasterAudio.get('hd');
+      if (!stems) {
+        await loadChromaticMidis(ALL_CHRO_MIDIS);
+        const sampleRate = 22050; const totalSamples = Math.ceil(totalDuration * sampleRate);
+        const instBuf = audioCtx.createBuffer(1, totalSamples, sampleRate);
+        const pVoxBuf = audioCtx.createBuffer(1, totalSamples, sampleRate);
+        const oVoxBuf = audioCtx.createBuffer(1, totalSamples, sampleRate);
+        const instData = instBuf.getChannelData(0);
+
+        const subRoots = [73.42, 58.27, 87.31, 65.41];
+        const chordTriads = [
+          [293.66, 349.23, 440.00, 523.25],
+          [233.08, 293.66, 349.23, 440.00],
+          [349.23, 440.00, 523.25, 659.25],
+          [261.63, 349.23, 392.00, 523.25],
+        ];
+        const bellArps = [
+          [587.33, 698.46, 880.00, 1046.50, 880.00, 698.46, 659.25, 880.00],
+          [466.16, 587.33, 698.46, 880.00, 698.46, 587.33, 523.25, 698.46],
+          [698.46, 880.00, 1046.50, 1318.51, 1046.50, 880.00, 783.99, 1046.50],
+          [523.25, 698.46, 783.99, 1046.50, 783.99, 698.46, 659.25, 783.99],
+        ];
+
+        for (let i = 0; i < totalSamples; i++) {
+          const t = i / sampleRate; const stepFloat = t / stepSec;
+          const stepIdx = Math.floor(stepFloat); const stepFrac = stepFloat - stepIdx;
+          const curSec = Math.floor(stepIdx / 16); const barStep = stepIdx % 16;
+          const chordIdx = Math.floor(curSec / 2) % 4;
+          const isIntro = curSec < 8; const isBridge = curSec >= 40 && curSec < 48;
+
+          const subRoot = subRoots[chordIdx];
+          const slideMult = (barStep === 14 || barStep === 15) ? (1.0 + 0.5 * stepFrac) : 1.0;
+          const subEnv = isIntro ? 0.06 : (isBridge ? 0.10 : 0.20);
+          const subWave = Math.tanh(Math.sin(2 * Math.PI * subRoot * slideMult * t) * 1.6) * subEnv * Math.max(0.25, 1 - (barStep % 4) * 0.14);
+
+          const beatFrac = (stepFloat % 4) / 4;
+          const sidechainPump = isBridge ? 0.85 : (0.28 + 0.72 * Math.min(1, beatFrac * 1.8));
+          const notes = chordTriads[chordIdx];
+          let padSum = 0;
+          for (let n = 0; n < notes.length; n++) {
+            const f = notes[n];
+            const sawA = 2 * ((f * 0.996 * t) - Math.floor(0.5 + f * 0.996 * t));
+            const sawB = 2 * ((f * 1.004 * t) - Math.floor(0.5 + f * 1.004 * t));
+            padSum += (sawA + sawB) * 0.5;
+          }
+          const padWave = (padSum / notes.length) * (isIntro ? 0.045 : 0.075) * sidechainPump;
+
+          const bFreq = bellArps[chordIdx][stepIdx % 8];
+          const bellEnv = Math.exp(-stepFrac * 3.2);
+          const bellWave = (Math.sin(2 * Math.PI * bFreq * t) + 0.35 * Math.sin(2 * Math.PI * bFreq * 2 * t)) * 0.052 * bellEnv;
+
+          let drum = 0;
+          if (!isIntro && !isBridge) {
+            const isKick = (barStep === 0 || barStep === 6 || barStep === 8 || barStep === 14);
+            if (isKick && stepFrac < 0.75) {
+              const kTime = stepFrac * stepSec;
+              drum += Math.sin(2 * Math.PI * (150 * Math.exp(-kTime * 34) + 44) * kTime) * 0.34 * Math.exp(-kTime * 10);
+            }
+            if ((barStep === 4 || barStep === 12) && stepFrac < 0.8) {
+              const snapNoise = (((Math.sin(i * 12.9898) * 43758.5453) % 1) * 2 - 1) * 0.7;
+              const snapClick = Math.sin(2 * Math.PI * 240 * stepFrac * stepSec) * 0.5;
+              drum += (snapNoise + snapClick) * 0.22 * Math.exp(-stepFrac * 9.5);
+            }
+            const isHat = (barStep % 2 === 0) || (barStep === 15);
+            if (isHat) {
+              drum += (((Math.sin(i * 78.233) * 29413.123) % 1) * 2 - 1) * 0.055 * Math.exp(-stepFrac * 24);
+            }
+          }
+
+          instData[i] = Math.max(-0.95, Math.min(0.95, subWave + padWave + bellWave + drum));
+        }
+
+        stampChromaticSamples(masterBfEvents, pVoxBuf.getChannelData(0), sampleRate, totalSamples, { voiceType: 'bf' });
+        stampChromaticSamples(masterOppEvents, oVoxBuf.getChannelData(0), sampleRate, totalSamples, { voiceType: 'bobfriend' });
+        stems = { instBuf, pVoxBuf, oVoxBuf };
+        window.__secretModMasterAudio.set('hd', stems);
+      }
+
+      return { chart, instBuf: stems.instBuf, pVoxBuf: stems.pVoxBuf, oVoxBuf: stems.oVoxBuf, effectiveDiff: diff };
+    };
+
+    // =========================================================================
+    // SONG 2B: "HD (Erect)" (178 BPM Liquid DnB / Future-Bass Erect Remix)
+    // =========================================================================
+    const generateHdErectSongPackage = async (...args) => {
+      const requestedDiff = getDiff(args);
+      const diff = requestedDiff === 'nightmare' ? 'nightmare' : 'erect';
+      const bpm = 178; const stepSec = 60 / bpm / 4; const stepMs = stepSec * 1000;
+      const totalSections = 68;
+      const totalDuration = totalSections * 16 * stepSec + 2.4;
+
+      const bobHdErect = [
+        [50, 53, 57, 60, 62, 65, 62, 60, 57, 53, 57, 60, 62, 60, 57, 53],
+        [46, 50, 53, 57, 58, 62, 58, 57, 53, 50, 53, 58, 62, 60, 57, 53],
+        [53, 57, 60, 64, 65, 69, 65, 64, 60, 57, 60, 64, 65, 64, 60, 57],
+        [48, 53, 55, 60, 62, 67, 64, 62, 60, 57, 60, 64, 67, 64, 62, 57],
+      ];
+      const bfHdErect = [
+        [62, 65, 69, 72, 74, 77, 74, 72, 69, 65, 69, 72, 74, 72, 69, 65],
+        [58, 62, 65, 69, 70, 74, 70, 69, 65, 62, 65, 70, 74, 72, 69, 65],
+        [65, 69, 72, 76, 77, 81, 77, 76, 72, 69, 72, 76, 77, 76, 72, 69],
+        [60, 65, 67, 72, 74, 79, 76, 74, 72, 69, 72, 76, 79, 76, 74, 69],
+      ];
+
+      const erectPatterns = [
+        [0, 2, 3, 1, 0, 2, 1, 3, 2, 0, 1, 3, 2, 1, 0, 2],
+        [3, 1, 0, 2, 3, 1, 2, 0, 1, 3, 2, 0, 1, 2, 3, 1],
+        [0, 3, 1, 2, 3, 0, 2, 1, 0, 2, 3, 1, 2, 3, 1, 0],
+        [1, 0, 2, 3, 2, 1, 3, 0, 3, 2, 0, 1, 0, 1, 2, 3],
+      ];
+
+      const rawSections = [];
+      const masterOppEvents = []; const masterBfEvents = [];
+
+      for (let sec = 0; sec < totalSections; sec++) {
+        const isBfSolo = (sec >= 28 && sec < 32) || (sec >= 56 && sec < 64);
+        const isDnbDrop = (sec >= 32 && sec < 56) || (sec >= 56 && sec < 64);
+        const isOutro = sec >= 64;
+        const mustHit = isBfSolo ? true : (sec % 2 === 1);
+        const sectionNotes = []; const baseStep = sec * 16;
+        const chordIdx = Math.floor(sec / 2) % 4;
+        const pat = erectPatterns[(sec + chordIdx) % erectPatterns.length];
+
+        for (let s = 0; s < 16; s++) {
+          const timeSec = (baseStep + s) * stepSec; const timeMs = timeSec * 1000;
+          const playStep = isOutro ? (s % 4 === 0 && sec < 66) : (isDnbDrop ? (s !== 15 || sec % 2 === 1) : (s % 2 === 0 || s === 3 || s === 7 || s === 11));
+          if (!playStep) continue;
+
+          const isErectAllowed = (diff === 'nightmare') || (s % 2 === 0) || (s === 3 || s === 7 || s === 11) || (isDnbDrop && (s === 5 || s === 13));
+          const lane = pat[s % 16];
+          const sustainSteps = (!isDnbDrop && s === 12 && sec % 2 === 0) ? 3 : 0;
+          const durSec = Math.max(0.09, sustainSteps * stepSec);
+
+          if (mustHit) {
+            masterBfEvents.push({ time: timeSec, dur: durSec, midi: bfHdErect[chordIdx][s], lane, gain: 0.93 });
+          } else {
+            masterOppEvents.push({ time: timeSec, dur: durSec, midi: bobHdErect[chordIdx][s], lane, gain: 0.96 });
+          }
+
+          if (isErectAllowed) {
+            sectionNotes.push([timeMs, lane, sustainSteps * stepMs, '']);
+          }
+          if (sustainSteps > 0) s += sustainSteps;
+        }
+        rawSections.push({ mustHitSection: mustHit, sectionBeats: 4, sectionNotes });
+      }
+
+      const chart = parseAnyChart({ song: { song: 'HD (Erect)', bpm, speed: diff === 'nightmare' ? 3.5 : 3.2, notes: rawSections }, events: [] }, null, diff, 'HD (Erect)', true);
+      chart.events = [];
+
+      let stems = window.__secretModMasterAudio.get('hd_erect');
+      if (!stems) {
+        await loadChromaticMidis(ALL_CHRO_MIDIS);
+        const sampleRate = 22050; const totalSamples = Math.ceil(totalDuration * sampleRate);
+        const instBuf = audioCtx.createBuffer(1, totalSamples, sampleRate);
+        const pVoxBuf = audioCtx.createBuffer(1, totalSamples, sampleRate);
+        const oVoxBuf = audioCtx.createBuffer(1, totalSamples, sampleRate);
+        const instData = instBuf.getChannelData(0);
+
+        const subRoots = [73.42, 58.27, 87.31, 65.41];
+        const chordTriads = [
+          [293.66, 349.23, 440.00, 523.25],
+          [233.08, 293.66, 349.23, 440.00],
+          [349.23, 440.00, 523.25, 659.25],
+          [261.63, 349.23, 392.00, 523.25],
+        ];
+        const bellArps = [
+          [587.33, 698.46, 880.00, 1046.50, 880.00, 698.46, 659.25, 880.00],
+          [466.16, 587.33, 698.46, 880.00, 698.46, 587.33, 523.25, 698.46],
+          [698.46, 880.00, 1046.50, 1318.51, 1046.50, 880.00, 783.99, 1046.50],
+          [523.25, 698.46, 783.99, 1046.50, 783.99, 698.46, 659.25, 783.99],
+        ];
+
+        for (let i = 0; i < totalSamples; i++) {
+          const t = i / sampleRate; const stepFloat = t / stepSec;
+          const stepIdx = Math.floor(stepFloat); const stepFrac = stepFloat - stepIdx;
+          const curSec = Math.floor(stepIdx / 16); const barStep = stepIdx % 16;
+          const chordIdx = Math.floor(curSec / 2) % 4;
+          const isDnbDrop = (curSec >= 32 && curSec < 64);
+          const isOutro = curSec >= 64;
+
+          const subRoot = subRoots[chordIdx];
+          const reeseA = 2 * ((subRoot * 0.995 * t) - Math.floor(0.5 + subRoot * 0.995 * t));
+          const reeseB = 2 * ((subRoot * 1.005 * t) - Math.floor(0.5 + subRoot * 1.005 * t));
+          const subSine = Math.sin(2 * Math.PI * subRoot * t);
+          const bassWave = (subSine * 0.72 + (reeseA + reeseB) * 0.14) * (isOutro ? 0.08 : 0.21);
+
+          const beatFrac = (stepFloat % 4) / 4;
+          const pump = 0.25 + 0.75 * Math.min(1, beatFrac * 2.0);
+          const notes = chordTriads[chordIdx];
+          let padSum = 0;
+          for (let n = 0; n < notes.length; n++) {
+            const f = notes[n];
+            padSum += (2 * ((f * 0.995 * t) - Math.floor(0.5 + f * 0.995 * t)) + 2 * ((f * 1.005 * t) - Math.floor(0.5 + f * 1.005 * t))) * 0.5;
+          }
+          const padWave = (padSum / notes.length) * (isDnbDrop ? 0.085 : 0.055) * pump;
+
+          const arpSpeed = isDnbDrop ? 2 : 1;
+          const bFreq = bellArps[chordIdx][Math.floor(stepFloat * arpSpeed) % 8];
+          const bLocal = (stepFloat * arpSpeed) - Math.floor(stepFloat * arpSpeed);
+          const bellWave = Math.sin(2 * Math.PI * bFreq * t) * 0.055 * Math.exp(-bLocal * 2.8);
+
+          let drum = 0;
+          if (!isOutro) {
+            const isKick = isDnbDrop ? (barStep === 0 || barStep === 10) : (barStep === 0 || barStep === 8);
+            if (isKick && stepFrac < 0.7) {
+              const kTime = stepFrac * stepSec;
+              drum += Math.sin(2 * Math.PI * (165 * Math.exp(-kTime * 38) + 45) * kTime) * 0.36 * Math.exp(-kTime * 11);
+            }
+            if ((barStep === 4 || barStep === 12) && stepFrac < 0.8) {
+              const noise = (((Math.sin(i * 12.9898) * 43758.5453) % 1) * 2 - 1) * 0.72;
+              const punch = Math.sin(2 * Math.PI * 210 * stepFrac * stepSec) * 0.45;
+              drum += (noise + punch) * 0.26 * Math.exp(-stepFrac * 8.5);
+            }
+            const hatGain = (barStep % 2 === 1) ? 0.068 : 0.032;
+            drum += (((Math.sin(i * 78.233) * 29413.123) % 1) * 2 - 1) * hatGain * Math.exp(-stepFrac * 22);
+          }
+
+          instData[i] = Math.max(-0.95, Math.min(0.95, bassWave + padWave + bellWave + drum));
+        }
+
+        stampChromaticSamples(masterBfEvents, pVoxBuf.getChannelData(0), sampleRate, totalSamples, { voiceType: 'bf' });
+        stampChromaticSamples(masterOppEvents, oVoxBuf.getChannelData(0), sampleRate, totalSamples, { voiceType: 'bobfriend' });
+        stems = { instBuf, pVoxBuf, oVoxBuf };
+        window.__secretModMasterAudio.set('hd_erect', stems);
+      }
+
+      return { chart, instBuf: stems.instBuf, pVoxBuf: stems.pVoxBuf, oVoxBuf: stems.oVoxBuf, effectiveDiff: diff };
+    };
+
+    // =========================================================================
+    // SONG 3: "4K" (200 BPM Hardcore Rave / Acid Trance Showdown)
+    // =========================================================================
+    const generate4kSongPackage = async (...args) => {
+      const diff = getDiff(args);
+      const bpm = 200; const stepSec = 60 / bpm / 4; const stepMs = stepSec * 1000;
+      const totalSections = 96;
+      const totalDuration = totalSections * 16 * stepSec + 2.4;
+
+      const bob4kMelodies = [
+        [48, 51, 55, 51, 48, 53, 55, 58, 55, 53, 51, 48, 55, 53, 51, 48],
+        [49, 53, 56, 53, 49, 55, 56, 60, 56, 55, 53, 49, 56, 55, 53, 49],
+        [46, 49, 53, 49, 46, 51, 53, 56, 53, 51, 49, 46, 53, 51, 49, 46],
+        [47, 50, 55, 50, 47, 53, 55, 59, 55, 53, 50, 47, 59, 55, 53, 50],
+      ];
+      const bf4kMelodies = [
+        [67, 70, 75, 70, 67, 72, 75, 79, 75, 72, 70, 67, 75, 72, 70, 67],
+        [68, 72, 77, 72, 68, 73, 77, 80, 77, 73, 72, 68, 77, 73, 72, 68],
+        [65, 68, 73, 68, 65, 70, 73, 77, 73, 70, 68, 65, 73, 70, 68, 65],
+        [67, 71, 74, 71, 67, 74, 77, 83, 79, 77, 74, 71, 83, 79, 77, 74],
+      ];
+
+      const rawSections = [];
+      const masterOppEvents = []; const masterBfEvents = [];
+
+      for (let sec = 0; sec < totalSections; sec++) {
+        const isDrop = (sec >= 32 && sec < 64) || (sec >= 80 && sec < 96);
+        const isBreak = sec >= 64 && sec < 80;
+        const mustHit = sec % 2 === 1;
+        const masterSectionNotes = []; const baseStep = sec * 16;
+        const chordIdx = Math.floor(sec / 4) % 4;
+
+        for (let s = 0; s < 16; s++) {
+          const timeSec = (baseStep + s) * stepSec; const timeMs = timeSec * 1000;
+          const isActiveStep = isBreak
+            ? (s % 4 === 0 || s === 10 || s === 14)
+            : (isDrop || !(s % 2 === 1 && s !== 7 && s !== 15));
+          if (!isActiveStep) continue;
+
+          let lane = (s * 7 + sec * 5 + Math.floor(s / 2)) % 4;
+          if (s % 4 === 0) lane = (sec + Math.floor(s / 4)) % 4;
+
+          const hardSustain = (isBreak && s % 8 === 0) ? 4 : ((s === 12 && sec % 4 === 0 && !isDrop) ? 3 : 0);
+          const durSec = Math.max(0.08, hardSustain * stepSec);
+
+          if (mustHit) {
+            masterBfEvents.push({ time: timeSec, dur: durSec, midi: bf4kMelodies[chordIdx][s], lane, gain: 0.92 });
+            if (isBreak && s === 0) {
+              masterOppEvents.push({ time: timeSec, dur: stepSec * 4, midi: bob4kMelodies[chordIdx][0], lane, gain: 0.68 });
+            }
+          } else {
+            masterOppEvents.push({ time: timeSec, dur: durSec, midi: bob4kMelodies[chordIdx][s], lane, gain: 0.96 });
+          }
+
+          masterSectionNotes.push([timeMs, lane, hardSustain * stepMs, '']);
+          if (hardSustain > 0) s += hardSustain;
+        }
+        rawSections.push({ mustHitSection: mustHit, sectionBeats: 4, sectionNotes: buildDifficultyNotes(masterSectionNotes, stepSec, diff) });
+      }
+
+      const chart = parseAnyChart({ song: { song: '4K', bpm, speed: diff === 'easy' ? 2.15 : (diff === 'normal' ? 2.7 : 3.4), notes: rawSections }, events: [] }, null, diff, '4K', false);
+      chart.events = [];
+
+      let stems = window.__secretModMasterAudio.get('4k');
+      if (!stems) {
+        await loadChromaticMidis(ALL_CHRO_MIDIS);
+        const sampleRate = 22050; const totalSamples = Math.ceil(totalDuration * sampleRate);
+        const instBuf = audioCtx.createBuffer(1, totalSamples, sampleRate);
+        const pVoxBuf = audioCtx.createBuffer(1, totalSamples, sampleRate);
+        const oVoxBuf = audioCtx.createBuffer(1, totalSamples, sampleRate);
+        const instData = instBuf.getChannelData(0);
+
+        const acidChords = [
+          [130.81, 155.56, 196.00, 261.63, 311.13, 392.00],
+          [138.59, 174.61, 207.65, 277.18, 349.23, 415.30],
+          [116.54, 138.59, 174.61, 233.08, 277.18, 349.23],
+          [123.47, 146.83, 196.00, 246.94, 293.66, 392.00],
+        ];
+
+        for (let i = 0; i < totalSamples; i++) {
+          const t = i / sampleRate; const stepFloat = t / stepSec;
+          const stepIdx = Math.floor(stepFloat); const stepFrac = stepFloat - stepIdx;
+          const curSec = Math.floor(stepIdx / 16); const barStep = stepIdx % 16;
+          const chordIdx = Math.floor(curSec / 4) % 4;
+
+          const isDrop = (curSec >= 32 && curSec < 64) || (curSec >= 80 && curSec < 96);
+          const isBreak = curSec >= 64 && curSec < 80;
+          const isIntro = curSec < 16;
+
+          let drum = 0;
+          if (!isIntro && !isBreak) {
+            if (barStep % 4 === 0) {
+              const kLocal = stepFrac * stepSec;
+              drum += Math.tanh(Math.sin(2 * Math.PI * (230 * Math.exp(-kLocal * 44) + 46) * kLocal) * Math.exp(-kLocal * 14) * 4.8) * 0.42;
+            }
+            if (barStep % 4 === 2) {
+              drum += (((Math.sin(i * 78.233) * 29413.123) % 1) * 2 - 1) * 0.14 * Math.exp(-stepFrac * 12);
+            }
+            if (isDrop && (barStep === 4 || barStep === 12) && stepFrac < 0.8) {
+              drum += (((Math.sin(i * 12.9898) * 43758.5453) % 1) * 2 - 1) * 0.24 * Math.exp(-stepFrac * 9);
+            }
+          }
+
+          const arpSpeed = isDrop ? 2 : 1;
+          const arpStep = Math.floor(stepFloat * arpSpeed);
+          const aFreq = acidChords[chordIdx][(arpStep * 3 + curSec) % 6];
+          const aLocal = (stepFloat * arpSpeed) - arpStep;
+          const saw = 2 * ((aFreq * t) - Math.floor(0.5 + aFreq * t));
+          const resFilter = Math.sin(2 * Math.PI * aFreq * 3 * t) * Math.exp(-aLocal * 4);
+          const acidWave = Math.tanh((saw + resFilter * 0.65) * 1.8) * Math.max(0, 1 - aLocal * 2.1) * (isDrop ? 0.11 : (isBreak ? 0.045 : 0.075));
+
+          let stabWave = 0;
+          if (isDrop && (barStep === 0 || barStep === 6 || barStep === 12)) {
+            const stabRoot = acidChords[chordIdx][3];
+            const stabEnv = Math.exp(-stepFrac * 5.5);
+            stabWave = (Math.sin(2 * Math.PI * stabRoot * t) + Math.sin(2 * Math.PI * stabRoot * 1.5 * t)) * 0.06 * stabEnv;
+          }
+
+          instData[i] = Math.max(-0.95, Math.min(0.95, drum + acidWave + stabWave));
+        }
+
+        stampChromaticSamples(masterBfEvents, pVoxBuf.getChannelData(0), sampleRate, totalSamples, { voiceType: 'bf' });
+        stampChromaticSamples(masterOppEvents, oVoxBuf.getChannelData(0), sampleRate, totalSamples, { voiceType: 'bobfriend' });
+        stems = { instBuf, pVoxBuf, oVoxBuf };
+        window.__secretModMasterAudio.set('4k', stems);
+      }
+
+      return { chart, instBuf: stems.instBuf, pVoxBuf: stems.pVoxBuf, oVoxBuf: stems.oVoxBuf, effectiveDiff: diff };
+    };
+
+    // =========================================================================
+    // SONG 4: "Bopeebo (BoF Mix)"
+    // Opponent = boyfriend (native left/right + foot-anchored opponent offsets!)
+    // Player   = Bobfriend (WSOLA phase-locked natural vocal shift + BoF Mix riffs!)
+    // =========================================================================
+    const generateBopeeboBofSongPackage = async (...args) => {
+      const diff = getDiff(args);
+      const bpm = 100;
+      const barMs = 2400; // 4 beats at 100 BPM
+      const totalSections = 32;
+      const selectedDiffKey = diff === 'easy' ? 'easy' : (diff === 'normal' ? 'normal' : 'hard');
+
+      const RAW_BOPEEBO_NOTES = {
+        easy: [
+          [0,6,0],[600,7,1125],[2400,2,0],[3000,3,1125],
+          [4800,5,412.5],[5400,4,375],[6000,7,525],[7200,1,412.5],[7800,0,375],[8400,3,525],
+          [9600,5,637.5],[10500,4,0],[10800,5,525],[12000,1,637.5],[12900,0,0],[13200,1,525],
+          [14400,7,487.5],[15300,4,0],[15600,6,525],[16800,3,487.5],[17700,0,0],[18000,2,525],
+          [19200,4,450],[19800,5,825],[21600,0,450],[22200,1,825],
+          [24000,5,450],[24600,4,825],[26400,1,450],[27000,0,825],
+          [28800,6,412.5],[29400,4,1125],[31200,2,412.5],[31800,0,1125],
+          [33300,6,0],[33600,4,450],[34500,6,0],[34800,5,675],[35700,2,0],[36000,0,450],[36900,2,0],[37200,1,675],
+          [38400,6,525],[39000,7,412.5],[39600,4,525],[40800,2,525],[41400,3,412.5],[42000,0,525],
+          [43200,5,0],[43800,6,0],[44400,5,375],[45000,6,0],[45600,1,0],[46200,2,0],[46800,1,375],[47400,2,0],
+          [48000,6,525],[48600,7,412.5],[49200,4,525],[50400,2,525],[51000,3,412.5],[51600,0,525],
+          [52800,7,1875],[55200,3,1875],
+          [57600,6,412.5],[58200,4,1125],[60000,2,412.5],[60600,0,1125],
+          [62400,4,450],[63300,6,0],[63600,5,675],[64800,0,450],[65700,2,0],[66000,1,675],
+          [67200,6,412.5],[67800,4,450],[68400,5,525],[69600,2,412.5],[70200,0,450],[70800,1,525],
+          [71700,6,0],[72000,4,450],[72900,6,0],[73200,5,675],[74100,2,0],[74400,0,450],[75300,2,0],[75600,1,675],
+        ],
+        normal: [
+          [0,6,0],[600,7,525],[1200,7,525],[2400,2,0],[3000,3,525],[3600,3,525],
+          [4800,5,412.5],[5400,4,375],[6000,7,525],[7200,1,412.5],[7800,0,375],[8400,3,525],
+          [9600,5,637.5],[10500,4,0],[10800,5,525],[12000,1,637.5],[12900,0,0],[13200,1,525],
+          [14400,7,0],[14700,5,0],[15300,4,0],[15600,6,525],[16800,3,0],[17100,1,0],[17700,0,0],[18000,2,525],
+          [19200,4,450],[19800,5,825],[21600,0,450],[22200,1,825],
+          [24000,5,0],[24300,7,0],[24600,4,825],[26400,1,0],[26700,3,0],[27000,0,825],
+          [28800,6,412.5],[29400,4,1125],[31200,2,412.5],[31800,0,1125],
+          [33300,6,0],[33600,4,450],[34500,6,0],[34800,5,675],[35700,2,0],[36000,0,450],[36900,2,0],[37200,1,675],
+          [38400,6,525],[39000,7,412.5],[39600,4,525],[40800,2,525],[41400,3,412.5],[42000,0,525],
+          [43200,5,0],[43800,6,0],[44400,5,0],[44700,5,0],[45000,6,0],[45600,1,0],[46200,2,0],[46800,1,0],[47100,1,0],[47400,2,0],
+          [48000,6,525],[48600,7,412.5],[49200,4,525],[50400,2,525],[51000,3,412.5],[51600,0,525],
+          [52800,7,1875],[55200,3,1875],
+          [57600,6,0],[57900,7,0],[58200,4,1125],[60000,2,0],[60300,3,0],[60600,0,1125],
+          [62100,6,0],[62400,4,450],[63300,6,0],[63600,5,675],[64500,2,0],[64800,0,450],[65700,2,0],[66000,1,675],
+          [67200,6,412.5],[67800,4,0],[68100,7,0],[68400,5,525],[69600,2,412.5],[70200,0,0],[70500,3,0],[70800,1,525],
+          [71700,6,0],[72000,4,450],[72900,6,0],[73200,5,675],[74100,2,0],[74400,0,450],[75300,2,0],[75600,1,675],
+        ],
+        hard: [
+          [0,6,0],[600,7,525],[1200,7,525],[2400,2,0],[3000,3,525],[3600,3,525],
+          [4800,5,412.5],[5400,4,375],[6000,7,525],[7200,1,412.5],[7800,0,375],[8400,3,525],
+          [9600,5,262.5],[10200,7,0],[10500,4,0],[10800,5,525],[12000,1,262.5],[12600,3,0],[12900,0,0],[13200,1,525],
+          [14400,7,0],[14700,5,0],[15300,4,0],[15600,6,525],[16800,3,0],[17100,1,0],[17700,0,0],[18000,2,525],
+          [19200,4,0],[19500,7,0],[19800,5,825],[21600,0,0],[21900,3,0],[22200,1,825],
+          [24000,5,0],[24300,7,0],[24600,4,825],[26400,1,0],[26700,3,0],[27000,0,825],
+          [28800,6,0],[29100,7,0],[29400,4,1125],[31200,2,0],[31500,3,0],[31800,0,1125],
+          [33300,6,0],[33600,4,0],[33900,7,0],[34500,6,0],[34575,4,0],[34800,5,675],
+          [35700,2,0],[36000,0,0],[36300,3,0],[36900,2,0],[36975,0,0],[37200,1,675],
+          [38400,6,525],[39000,7,412.5],[39600,4,525],[40800,2,525],[41400,3,412.5],[42000,0,525],
+          [43200,5,0],[43800,6,0],[44400,5,0],[44550,5,0],[44700,5,0],[45000,6,0],
+          [45600,1,0],[46200,2,0],[46800,1,0],[46950,1,0],[47100,1,0],[47400,2,0],
+          [48000,6,525],[48600,7,412.5],[49200,4,525],[50400,2,525],[51000,3,412.5],[51600,0,525],
+          [52800,7,1875],[55200,3,1875],
+          [57600,6,0],[57900,7,0],[58200,4,1125],[60000,2,0],[60300,3,0],[60600,0,1125],
+          [62100,6,0],[62400,4,0],[62700,7,0],[63300,6,0],[63375,4,0],[63600,5,675],
+          [64500,2,0],[64800,0,0],[65100,3,0],[65700,2,0],[65775,0,0],[66000,1,675],
+          [67200,6,0],[67500,7,0],[67800,4,0],[68100,6,0],[68400,5,525],
+          [69600,2,0],[69900,3,0],[70200,0,0],[70500,2,0],[70800,1,525],
+          [71700,6,0],[72000,4,0],[72300,7,0],[72900,6,0],[72975,4,0],[73200,5,675],
+          [74100,2,0],[74400,0,0],[74700,3,0],[75300,2,0],[75375,0,0],[75600,1,675],
+        ],
+      };
+
+      const BOF_PITCH_TABLE = [
+        [55, 58, 62, 65], [55, 58, 60, 62], [55, 58, 60, 63], [57, 60, 62, 65],
+        [55, 58, 62, 65], [55, 58, 62, 67], [57, 60, 62, 65], [55, 58, 60, 62],
+        [55, 58, 62, 65], [55, 58, 60, 63], [55, 58, 62, 65], [58, 60, 62, 65],
+        [55, 58, 62, 65], [55, 58, 60, 63], [57, 60, 62, 65], [55, 58, 62, 65],
+      ];
+
+      const BOF_REMIX_BARS = {
+        9: [
+          { t: 21600, dir: 2, l: 0, midi: 62 },
+          { t: 21900, dir: 3, l: 0, midi: 65 },
+          { t: 22200, dir: 1, l: 300, midi: 58 },
+          { t: 22800, dir: 0, l: 0, midi: 55 },
+          { t: 23100, dir: 2, l: 0, midi: 62 },
+          { t: 23400, dir: 3, l: 375, midi: 65 },
+        ],
+        15: [
+          { t: 35700, dir: 2, l: 0, midi: 62 },
+          { t: 36000, dir: 3, l: 0, midi: 65 },
+          { t: 36300, dir: 1, l: 0, midi: 58 },
+          { t: 36600, dir: 2, l: 0, midi: 60 },
+          { t: 36900, dir: 0, l: 0, midi: 55 },
+          { t: 37050, dir: 2, l: 0, midi: 62 },
+          { t: 37200, dir: 3, l: 675, midi: 65 },
+        ],
+        19: [
+          { t: 45600, dir: 1, l: 0, midi: 58 },
+          { t: 45900, dir: 2, l: 0, midi: 60 },
+          { t: 46200, dir: 3, l: 0, midi: 63 },
+          { t: 46500, dir: 2, l: 0, midi: 60 },
+          { t: 46800, dir: 1, l: 0, midi: 58 },
+          { t: 46950, dir: 2, l: 0, midi: 60 },
+          { t: 47100, dir: 3, l: 0, midi: 63 },
+          { t: 47400, dir: 2, l: 375, midi: 62 },
+        ],
+        25: [
+          { t: 60000, dir: 2, l: 0, midi: 62 },
+          { t: 60300, dir: 3, l: 0, midi: 65 },
+          { t: 60600, dir: 1, l: 450, midi: 58 },
+          { t: 61200, dir: 0, l: 0, midi: 55 },
+          { t: 61500, dir: 2, l: 0, midi: 62 },
+          { t: 61800, dir: 3, l: 450, midi: 65 },
+        ],
+        29: [
+          { t: 69600, dir: 2, l: 0, midi: 62 },
+          { t: 69900, dir: 3, l: 0, midi: 65 },
+          { t: 70200, dir: 1, l: 0, midi: 60 },
+          { t: 70500, dir: 2, l: 0, midi: 62 },
+          { t: 70800, dir: 0, l: 0, midi: 57 },
+          { t: 71100, dir: 2, l: 0, midi: 62 },
+          { t: 71400, dir: 3, l: 450, midi: 67 },
+        ],
+      };
+
+      const HARMONY_ALONGSIDE_BF_BARS = new Set([6, 12, 16, 20, 22, 26, 30]);
+
+      const buildChartAndBobfriendEvents = (diffKey) => {
+        const noteList = RAW_BOPEEBO_NOTES[diffKey];
+        const sections = [];
+        const bobRemixEvents = [];
+        const allBobFallbackEvents = [];
+        const fallbackBfEvents = [];
+
+        for (let sec = 0; sec < totalSections; sec++) {
+          const secStart = sec * barMs;
+          const secEnd = secStart + barMs;
+          const isHarmonyBar = HARMONY_ALONGSIDE_BF_BARS.has(sec);
+          const mustHit = (sec % 2 === 1) || isHarmonyBar;
+          const pairIdx = Math.floor(sec / 2) % BOF_PITCH_TABLE.length;
+          const secNotes = [];
+
+          if (sec % 2 === 0) {
+            for (const [origTMs, dRaw, lMs] of noteList) {
+              if (dRaw >= 4) continue;
+              const tMs = origTMs - barMs;
+              if (tMs < secStart || tMs >= secEnd) continue;
+
+              const bfDir = dRaw;
+              const oppChartLane = mustHit ? (bfDir + 4) : bfDir;
+              secNotes.push([tMs, oppChartLane, lMs, '']);
+
+              const timeSec = tMs / 1000;
+              const durSec = Math.max(0.11, lMs > 0 ? lMs / 1000 : 0.14);
+              const baseMidi = BOF_PITCH_TABLE[pairIdx][bfDir];
+              fallbackBfEvents.push({ time: timeSec, dur: durSec, midi: baseMidi + 12, lane: bfDir, gain: 0.92 });
+
+              if (isHarmonyBar) {
+                const playerChartLane = mustHit ? bfDir : (bfDir + 4);
+                secNotes.push([tMs, playerChartLane, lMs, '']);
+                allBobFallbackEvents.push({ time: timeSec, dur: durSec, midi: baseMidi, lane: bfDir, gain: 0.95 });
+              }
+            }
+          }
+
+          if (sec % 2 === 1) {
+            const remixRiff = BOF_REMIX_BARS[sec];
+            if (remixRiff && diffKey !== 'easy') {
+              const stepFilter = diffKey === 'normal'
+                ? remixRiff.filter((_, idx) => idx % 2 === 0 || idx === remixRiff.length - 1)
+                : remixRiff;
+              for (const rn of stepFilter) {
+                const playerChartLane = mustHit ? rn.dir : (rn.dir + 4);
+                secNotes.push([rn.t, playerChartLane, rn.l, '']);
+                const ev = {
+                  time: rn.t / 1000,
+                  dur: Math.max(0.11, rn.l > 0 ? rn.l / 1000 : 0.14),
+                  midi: rn.midi,
+                  lane: rn.dir,
+                  gain: 0.98,
+                };
+                bobRemixEvents.push(ev);
+                allBobFallbackEvents.push(ev);
+              }
+            } else {
+              for (const [origTMs, dRaw, lMs] of noteList) {
+                if (dRaw < 4) continue;
+                const tMs = origTMs + barMs;
+                if (tMs < secStart || tMs >= secEnd) continue;
+
+                const dir = dRaw % 4;
+                const playerChartLane = mustHit ? dir : (dir + 4);
+                secNotes.push([tMs, playerChartLane, lMs, '']);
+                allBobFallbackEvents.push({
+                  time: tMs / 1000,
+                  dur: Math.max(0.11, lMs > 0 ? lMs / 1000 : 0.14),
+                  midi: BOF_PITCH_TABLE[pairIdx][dir],
+                  lane: dir,
+                  gain: 0.98,
+                });
+              }
+            }
+          }
+
+          secNotes.sort((a, b) => a[0] - b[0]);
+          sections.push({
+            mustHitSection: mustHit,
+            sectionBeats: 4,
+            sectionNotes: secNotes,
+          });
+        }
+
+        return { sections, bobRemixEvents, allBobFallbackEvents, fallbackBfEvents };
+      };
+
+      const { sections: activeSections } = buildChartAndBobfriendEvents(selectedDiffKey);
+      const { bobRemixEvents: masterBobRemixEvents, allBobFallbackEvents, fallbackBfEvents: masterFallbackBfEvents } = buildChartAndBobfriendEvents('hard');
+
+      // Apply opponent offsets immediately to cached boyfriend entry before chart load
+      const cachedBf = loadedCharCache.get('boyfriend');
+      if (cachedBf) applyBfSideOffsets(cachedBf, true);
+
+      const speedMap = { easy: 1.35, normal: 1.55, hard: 1.8 };
+      const chart = parseAnyChart({
+        song: {
+          song: 'Bopeebo (BoF Mix)',
+          bpm,
+          speed: speedMap[selectedDiffKey] || 1.8,
+          player1: charKey,
+          player2: 'dad',
+          gfVersion: 'gf',
+          notes: activeSections,
+        },
+        events: [],
+      }, null, selectedDiffKey, 'Bopeebo (BoF Mix)', false);
+      chart.player1 = charKey;
+      chart.player2 = 'dad';
+
+      const heyTimes = [1800, 4200, 6600, 9000, 11400, 13800, 16200, 18600, 21000, 23400, 25800, 26100, 28200, 30600, 33000, 35400, 37800, 40200, 42600, 49800, 52200, 54600, 57000, 59400, 61800, 64200, 64500, 66600, 69000, 71400, 73800, 76200];
+      chart.events = heyTimes.flatMap((t) => [
+        { time: t, name: 'Play Animation', val1: 'hey', val2: 'bf' },
+        { time: t, name: 'Play Animation', val1: 'hey', val2: 'dad' },
+      ]);
+
+      let stems = window.__secretModMasterAudio.get('bopeebo_bof');
+      if (!stems) {
+        await loadChromaticMidis(ALL_CHRO_MIDIS);
+
+        const fetchAudio = async (paths) => {
+          for (const p of paths) {
+            try {
+              const res = await fetch(p);
+              if (res.ok) return await audioCtx.decodeAudioData(await res.arrayBuffer());
+            } catch {}
+          }
+          return null;
+        };
+
+        const realBfVox = await fetchAudio(['./songs/bopeebo/Voices-bf.ogg', 'songs/bopeebo/Voices-bf.ogg']);
+        const realDadVox = await fetchAudio(['./songs/bopeebo/Voices-dad.ogg', 'songs/bopeebo/Voices-dad.ogg']);
+
+        const sampleRate = realBfVox?.sampleRate || realDadVox?.sampleRate || 44100;
+        const durationSec = Math.max(78.5, realBfVox?.duration || 78.5, realDadVox?.duration || 78.5);
+        const totalSamples = Math.ceil(durationSec * sampleRate);
+
+        const instBuf = audioCtx.createBuffer(1, totalSamples, sampleRate);
+        const pVoxBuf = audioCtx.createBuffer(1, totalSamples, sampleRate);
+        const oVoxBuf = audioCtx.createBuffer(1, totalSamples, sampleRate);
+
+        const instData = instBuf.getChannelData(0);
+        const pVoxData = pVoxBuf.getChannelData(0);
+        const oVoxData = oVoxBuf.getChannelData(0);
+
+        const stepSec = 60 / bpm / 4;
+        const bassRoots = [116.54, 116.54, 155.56, 174.61, 98.00, 155.56, 174.61, 116.54];
+        const rhodesChords = [
+          [233.08, 293.66, 349.23, 440.00],
+          [233.08, 293.66, 349.23, 440.00],
+          [311.13, 392.00, 466.16, 587.33],
+          [349.23, 440.00, 523.25, 622.25],
+          [196.00, 233.08, 293.66, 349.23],
+          [311.13, 392.00, 466.16, 587.33],
+          [349.23, 440.00, 523.25, 622.25],
+          [233.08, 293.66, 349.23, 440.00],
+        ];
+
+        for (let i = 0; i < totalSamples; i++) {
+          const t = i / sampleRate;
+          const stepFloat = t / stepSec;
+          const stepIdx = Math.floor(stepFloat);
+          const stepFrac = stepFloat - stepIdx;
+          const curBar = Math.floor(stepIdx / 16);
+          const barStep = stepIdx % 16;
+          const chordIdx = Math.floor(curBar / 2) % 8;
+
+          const root = bassRoots[chordIdx];
+          const isBassHit = (barStep === 0 || barStep === 3 || barStep === 6 || barStep === 8 || barStep === 10 || barStep === 14 || barStep === 15);
+          const bMult = (barStep === 14 || barStep === 15) ? 2.0 : ((barStep === 6 || barStep === 10) ? 1.5 : 1.0);
+          const bassEnv = isBassHit ? Math.exp(-stepFrac * 2.1) : 0.14;
+          const bassWave = Math.tanh((Math.sin(2 * Math.PI * root * bMult * t) * 1.4 + Math.sin(2 * Math.PI * root * bMult * 2 * t) * 0.35)) * 0.22 * bassEnv;
+
+          const chord = rhodesChords[chordIdx];
+          const isStab = (barStep === 0 || barStep === 6 || barStep === 12);
+          const stabAge = barStep < 6 ? (barStep + stepFrac) : (barStep < 12 ? (barStep - 6 + stepFrac) : (barStep - 12 + stepFrac));
+          const chordEnv = Math.exp(-stabAge * 0.42) * (isStab ? 1.0 : 0.78);
+          let epSum = 0;
+          for (let c = 0; c < chord.length; c++) {
+            const f = chord[c];
+            epSum += Math.sin(2 * Math.PI * f * t) + 0.25 * Math.sin(2 * Math.PI * f * 2 * t);
+          }
+          const epWave = (epSum / chord.length) * 0.082 * chordEnv;
+
+          let drum = 0;
+          if (barStep === 0 || barStep === 7 || barStep === 10) {
+            const kt = stepFrac * stepSec;
+            drum += Math.sin(2 * Math.PI * (142 * Math.exp(-kt * 32) + 46) * kt) * 0.36 * Math.exp(-kt * 8.5);
+          }
+          if ((barStep === 4 || barStep === 12) && stepFrac < 0.85) {
+            const snareNoise = (((Math.sin(i * 12.9898) * 43758.5453) % 1) * 2 - 1) * 0.72;
+            const snareBody = Math.sin(2 * Math.PI * 190 * stepFrac * stepSec) * 0.42;
+            drum += (snareNoise + snareBody) * 0.23 * Math.exp(-stepFrac * 8.0);
+          }
+          const isRemixBar = Boolean(BOF_REMIX_BARS[curBar]);
+          const hatGain = isRemixBar ? (barStep % 2 === 1 ? 0.068 : 0.04) : (barStep % 2 === 0 ? 0.052 : 0.028);
+          drum += (((Math.sin(i * 78.233) * 29413.123) % 1) * 2 - 1) * hatGain * Math.exp(-stepFrac * 21);
+
+          instData[i] = Math.max(-0.95, Math.min(0.95, bassWave + epWave + drum));
+        }
+
+        if (realDadVox) {
+          // 1. Opponent Daddy Dearest: Voices-dad.ogg already leads on bar 0 (0:00), so copy with 0s shift
+          const dSrc = realDadVox.getChannelData(0);
+          const copyLen = Math.min(totalSamples, dSrc.length);
+          for (let i = 0; i < copyLen; i++) {
+            oVoxData[i] = dSrc[i];
+          }
+        } else if (realBfVox) {
+          const src = realBfVox.getChannelData(0);
+          const shiftSamples = Math.round(2.4 * sampleRate);
+          const copyLen = Math.min(totalSamples, Math.max(0, src.length - shiftSamples));
+          for (let i = 0; i < copyLen; i++) {
+            oVoxData[i] = src[i + shiftSamples];
+          }
+        }
+
+        if (realBfVox) {
+
+          // 2. Player Bobfriend: 100% unpitched native Voices-bf.ogg + BoF EQ on standard bars
+          const barSec = barMs / 1000;
+          const mixSliceIntoPlayer = (destStartSec, sliceData, gain = 1.0) => {
+            const destIdx = Math.floor(destStartSec * sampleRate);
+            const len = Math.min(totalSamples - destIdx, sliceData.length);
+            for (let i = 0; i < len; i++) {
+              pVoxData[destIdx + i] = Math.max(-0.96, Math.min(0.96, pVoxData[destIdx + i] + sliceData[i] * gain));
+            }
+          };
+
+          for (let sec = 0; sec < totalSections; sec++) {
+            const destTimeSec = sec * barSec;
+            if (sec % 2 === 1 && !BOF_REMIX_BARS[sec]) {
+              mixSliceIntoPlayer(destTimeSec, renderBobfriendFromRealBfStem(realBfVox, sec * barSec, barSec + 0.15, 0), 1.0);
+            }
+            if (HARMONY_ALONGSIDE_BF_BARS.has(sec)) {
+              mixSliceIntoPlayer(destTimeSec, renderBobfriendFromRealBfStem(realBfVox, (sec + 1) * barSec, barSec + 0.15, 0), 0.96);
+            }
+          }
+
+          // 3. Stamp Bobfriend's custom BoF Mix remix riffs (bars 9, 15, 19, 25, 29) using his standard BF_*.wav chromatics
+          stampChromaticSamples(masterBobRemixEvents, pVoxData, sampleRate, totalSamples, { voiceType: 'bobfriend' });
+        } else {
+          stampChromaticSamples(masterFallbackBfEvents, oVoxData, sampleRate, totalSamples, { voiceType: 'bf' });
+          stampChromaticSamples(allBobFallbackEvents, pVoxData, sampleRate, totalSamples, { voiceType: 'bobfriend' });
+        }
+
+        stems = { instBuf, pVoxBuf, oVoxBuf };
+        window.__secretModMasterAudio.set('bopeebo_bof', stems);
+      }
+
+      return { chart, instBuf: stems.instBuf, pVoxBuf: stems.pVoxBuf, oVoxBuf: stems.oVoxBuf, effectiveDiff: selectedDiffKey };
+    };
+
+    // =========================================================================
+    // Fresh (BoF Mix) - 120 BPM (Week 1 Track 2)
+    // Opponent = Daddy Dearest (real Voices-dad.ogg + Inst.ogg beatbox intro)
+    // Player   = Bobfriend (real Inst.ogg beatboxing + BoF Mix beat & solo riffs!)
+    // =========================================================================
+    const generateFreshBofSongPackage = async (...args) => {
+      const diff = getDiff(args);
+      const bpm = 120;
+      const barMs = 2000; // 4 beats at 120 BPM
+      const totalSections = 40; // 80.0s full track
+      const selectedDiffKey = diff === 'easy' ? 'easy' : (diff === 'normal' ? 'normal' : 'hard');
+
+      let freshJson = null;
+      for (const p of ['./charts/fresh/fresh-chart.json', 'charts/fresh/fresh-chart.json']) {
+        try {
+          const res = await fetch(p);
+          if (res.ok) { freshJson = await res.json(); break; }
+        } catch {}
+      }
+
+      // Custom BoF Mix solo riffs on vocal bars (8250ms - 71999ms)
+      // Bars 28-31 (56000ms - 63999ms) form an extended 4-bar BoF Solo backed by a Daddy Dearest chorus!
+      const FRESH_BOF_REMIX_BARS = {
+        5: [
+          { t: 10250, dir: 0, l: 0, midi: 55 },
+          { t: 10500, dir: 1, l: 0, midi: 58 },
+          { t: 10750, dir: 2, l: 0, midi: 60 },
+          { t: 11000, dir: 3, l: 250, midi: 63 },
+          { t: 11375, dir: 2, l: 0, midi: 60 },
+          { t: 11500, dir: 1, l: 0, midi: 58 },
+          { t: 11750, dir: 3, l: 250, midi: 65 },
+        ],
+        15: [
+          { t: 30000, dir: 1, l: 0, midi: 58 },
+          { t: 30250, dir: 2, l: 0, midi: 60 },
+          { t: 30500, dir: 3, l: 0, midi: 63 },
+          { t: 30750, dir: 2, l: 0, midi: 60 },
+          { t: 31000, dir: 0, l: 0, midi: 55 },
+          { t: 31125, dir: 2, l: 0, midi: 60 },
+          { t: 31250, dir: 3, l: 0, midi: 63 },
+          { t: 31500, dir: 1, l: 375, midi: 65 },
+        ],
+        23: [
+          { t: 46250, dir: 2, l: 0, midi: 60 },
+          { t: 46500, dir: 3, l: 0, midi: 63 },
+          { t: 46750, dir: 1, l: 0, midi: 58 },
+          { t: 47000, dir: 2, l: 0, midi: 62 },
+          { t: 47250, dir: 3, l: 0, midi: 65 },
+          { t: 47500, dir: 1, l: 0, midi: 60 },
+          { t: 47750, dir: 3, l: 250, midi: 67 },
+        ],
+        // === 4-BAR BOF SOLO + DADDY DEAREST CHORUS (Bars 28-31: 56000ms - 63999ms) ===
+        28: [
+          { t: 56000, dir: 0, l: 0, midi: 55 },
+          { t: 56250, dir: 1, l: 0, midi: 58 },
+          { t: 56500, dir: 2, l: 0, midi: 60 },
+          { t: 56750, dir: 3, l: 0, midi: 63 },
+          { t: 57000, dir: 2, l: 0, midi: 62 },
+          { t: 57250, dir: 3, l: 0, midi: 65 },
+          { t: 57500, dir: 1, l: 0, midi: 60 },
+          { t: 57750, dir: 3, l: 250, midi: 67 },
+        ],
+        29: [
+          { t: 58000, dir: 1, l: 0, midi: 58 },
+          { t: 58250, dir: 3, l: 0, midi: 63 },
+          { t: 58500, dir: 2, l: 0, midi: 60 },
+          { t: 58750, dir: 0, l: 0, midi: 55 },
+          { t: 59000, dir: 2, l: 0, midi: 62 },
+          { t: 59250, dir: 3, l: 0, midi: 65 },
+          { t: 59500, dir: 1, l: 375, midi: 67 },
+        ],
+        30: [
+          { t: 60000, dir: 3, l: 0, midi: 67 },
+          { t: 60250, dir: 2, l: 0, midi: 65 },
+          { t: 60500, dir: 1, l: 0, midi: 63 },
+          { t: 60750, dir: 0, l: 0, midi: 60 },
+          { t: 61000, dir: 1, l: 0, midi: 62 },
+          { t: 61125, dir: 2, l: 0, midi: 63 },
+          { t: 61250, dir: 3, l: 0, midi: 65 },
+          { t: 61500, dir: 2, l: 375, midi: 67 },
+        ],
+        31: [
+          { t: 62000, dir: 0, l: 0, midi: 58 },
+          { t: 62250, dir: 2, l: 0, midi: 62 },
+          { t: 62500, dir: 3, l: 0, midi: 65 },
+          { t: 62750, dir: 1, l: 0, midi: 60 },
+          { t: 63000, dir: 2, l: 0, midi: 63 },
+          { t: 63250, dir: 3, l: 0, midi: 67 },
+          { t: 63500, dir: 3, l: 375, midi: 70 },
+        ],
+      };
+
+      const SOLO_CHORUS_BARS = new Set([28, 29, 30, 31]);
+
+      const FRESH_PITCH_TABLE = [
+        [55, 58, 60, 63], [55, 58, 62, 65], [53, 56, 60, 63], [55, 58, 60, 65],
+      ];
+
+      const camEvents = Array.isArray(freshJson?.events) ? freshJson.events : [];
+      const getMustHitAtBar = (secIdx) => {
+        if (SOLO_CHORUS_BARS.has(secIdx)) return true; // Keep camera focused on Bobfriend during his 4-bar solo
+        const barTime = secIdx * barMs + 10;
+        let focusChar = secIdx % 2 === 1 ? 0 : 1;
+        for (const ev of camEvents) {
+          if (ev && ev.e === 'FocusCamera' && Number(ev.t) <= barTime) {
+            focusChar = Number(ev.v?.char ?? focusChar);
+          }
+        }
+        return focusChar === 0;
+      };
+
+      const buildFreshSectionsAndEvents = (diffKey) => {
+        const rawNotes = Array.isArray(freshJson?.notes?.[diffKey]) ? freshJson.notes[diffKey] : [];
+        const sections = [];
+        const bobRemixEvents = [];
+        const allBobFallbackEvents = [];
+        const fallbackDadEvents = [];
+
+        for (let sec = 0; sec < totalSections; sec++) {
+          const secStart = sec * barMs;
+          const secEnd = secStart + barMs;
+          const mustHit = getMustHitAtBar(sec);
+          const isSoloBar = SOLO_CHORUS_BARS.has(sec);
+          const secNotes = [];
+          const palette = FRESH_PITCH_TABLE[sec % FRESH_PITCH_TABLE.length];
+
+          // 1. Daddy Dearest notes (d >= 4)
+                    if (isSoloBar) {
+            // During bars 28-31 (56s-64s), Daddy Dearest duets simultaneously with BoF's solo!
+            const bofSoloRiff = FRESH_BOF_REMIX_BARS[sec] || [];
+            const duetFilter = diffKey === 'easy'
+              ? bofSoloRiff.filter((_, idx) => idx % 2 === 0)
+              : (diffKey === 'normal'
+                ? bofSoloRiff.filter((_, idx) => idx % 2 === 0 || idx === bofSoloRiff.length - 1)
+                : bofSoloRiff);
+            for (const rn of duetFilter) {
+              const oppChartLane = mustHit ? (rn.dir + 4) : rn.dir;
+              secNotes.push([rn.t, oppChartLane, rn.l, '']);
+              fallbackDadEvents.push({
+                time: rn.t / 1000,
+                dur: Math.max(0.11, rn.l > 0 ? rn.l / 1000 : 0.14),
+                midi: rn.midi - 12,
+                lane: rn.dir,
+                gain: 0.66,
+              });
+            }
+          } else {
+            for (const n of rawNotes) {
+              const tMs = Number(n.t);
+              const dRaw = Number(n.d);
+              const lMs = Number(n.l || 0);
+              if (dRaw < 4 || tMs < secStart || tMs >= secEnd) continue;
+
+              const dadDir = dRaw % 4;
+              const oppChartLane = mustHit ? (dadDir + 4) : dadDir;
+              secNotes.push([tMs, oppChartLane, lMs, '']);
+              if (tMs >= 8250 && tMs < 72000) {
+                fallbackDadEvents.push({
+                  time: tMs / 1000,
+                  dur: Math.max(0.10, lMs > 0 ? lMs / 1000 : 0.13),
+                  midi: palette[dadDir] - 12,
+                  lane: dadDir,
+                  gain: 0.92,
+                });
+              }
+            }
+          }
+
+          // 2. Player Bobfriend notes (d < 4)
+          const remixRiff = FRESH_BOF_REMIX_BARS[sec];
+          if (remixRiff && (diffKey !== 'easy' || isSoloBar)) {
+            const stepFilter = diffKey === 'easy'
+              ? remixRiff.filter((_, idx) => idx % 2 === 0)
+              : (diffKey === 'normal'
+                ? remixRiff.filter((_, idx) => idx % 2 === 0 || idx === remixRiff.length - 1)
+                : remixRiff);
+            for (const rn of stepFilter) {
+              const playerChartLane = mustHit ? rn.dir : (rn.dir + 4);
+              secNotes.push([rn.t, playerChartLane, rn.l, '']);
+              const ev = {
+                time: rn.t / 1000,
+                dur: Math.max(0.10, rn.l > 0 ? rn.l / 1000 : 0.13),
+                midi: rn.midi,
+                lane: rn.dir,
+                gain: 0.98,
+              };
+              bobRemixEvents.push(ev);
+              allBobFallbackEvents.push(ev);
+            }
+          } else {
+            for (const n of rawNotes) {
+              const tMs = Number(n.t);
+              const dRaw = Number(n.d);
+              const lMs = Number(n.l || 0);
+              if (dRaw >= 4 || tMs < secStart || tMs >= secEnd) continue;
+
+              const dir = dRaw % 4;
+              const playerChartLane = mustHit ? dir : (dir + 4);
+              secNotes.push([tMs, playerChartLane, lMs, '']);
+              if (tMs >= 8250 && tMs < 72000) {
+                allBobFallbackEvents.push({
+                  time: tMs / 1000,
+                  dur: Math.max(0.10, lMs > 0 ? lMs / 1000 : 0.13),
+                  midi: palette[dir],
+                  lane: dir,
+                  gain: 0.98,
+                });
+              }
+            }
+          }
+
+          secNotes.sort((a, b) => a[0] - b[0]);
+          sections.push({
+            mustHitSection: mustHit,
+            sectionBeats: 4,
+            sectionNotes: secNotes,
+          });
+        }
+
+        return { sections, bobRemixEvents, allBobFallbackEvents, fallbackDadEvents };
+      };
+
+      const { sections: activeSections } = buildFreshSectionsAndEvents(selectedDiffKey);
+      const { bobRemixEvents: masterBobRemixEvents, allBobFallbackEvents, fallbackDadEvents: masterFallbackDadEvents } = buildFreshSectionsAndEvents('hard');
+
+      const speedMap = { easy: 1.5, normal: 1.75, hard: 2.0 };
+      const chart = parseAnyChart({
+        song: {
+          song: 'Fresh (BoF Mix)',
+          bpm,
+          speed: speedMap[selectedDiffKey] || 2.0,
+          player1: charKey,
+          player2: 'dad',
+          gfVersion: 'gf',
+          notes: activeSections,
+        },
+        events: [],
+      }, null, selectedDiffKey, 'Fresh (BoF Mix)', false);
+      chart.player1 = charKey;
+      chart.player2 = 'dad';
+
+      let stems = window.__secretModMasterAudio.get('fresh_bof');
+      if (!stems) {
+        await loadChromaticMidis(ALL_CHRO_MIDIS);
+
+        const fetchAudio = async (paths) => {
+          for (const p of paths) {
+            try {
+              const res = await fetch(p);
+              if (res.ok) return await audioCtx.decodeAudioData(await res.arrayBuffer());
+            } catch {}
+          }
+          return null;
+        };
+
+        const realBfVox = await fetchAudio(['./songs/fresh/Voices-bf.ogg', 'songs/fresh/Voices-bf.ogg']);
+        const realDadVox = await fetchAudio(['./songs/fresh/Voices-dad.ogg', 'songs/fresh/Voices-dad.ogg']);
+
+        const sampleRate = realBfVox?.sampleRate || realDadVox?.sampleRate || 44100;
+        const durationSec = Math.max(80.5, realBfVox?.duration || 80.5, realDadVox?.duration || 80.5);
+        const totalSamples = Math.ceil(durationSec * sampleRate);
+
+        const instBuf = audioCtx.createBuffer(1, totalSamples, sampleRate);
+        const pVoxBuf = audioCtx.createBuffer(1, totalSamples, sampleRate);
+        const oVoxBuf = audioCtx.createBuffer(1, totalSamples, sampleRate);
+
+        const instData = instBuf.getChannelData(0);
+        const pVoxData = pVoxBuf.getChannelData(0);
+        const oVoxData = oVoxBuf.getChannelData(0);
+
+        // 1. Synthesize the original BoF Mix acapella beatbox for BOTH intro (0-8249ms) AND outro (72000ms+)!
+        const beatboxNotes = (Array.isArray(freshJson?.notes?.hard) ? freshJson.notes.hard : [])
+          .filter((n) => Number(n.t) < 8250 || Number(n.t) >= 72000);
+
+        for (const n of beatboxNotes) {
+          const tMs = Number(n.t);
+          const dRaw = Number(n.d);
+          const isDad = dRaw >= 4;
+          const dir = dRaw % 4;
+          const startIdx = Math.floor((tMs / 1000) * sampleRate);
+          const hitLen = Math.floor(0.14 * sampleRate);
+
+          for (let k = 0; k < hitLen && (startIdx + k) < totalSamples; k++) {
+            const kt = k / sampleRate;
+            const noise = (((Math.sin((startIdx + k) * (isDad ? 41.7 : 73.9)) * 43758.5453) % 1) * 2 - 1);
+            let s = 0;
+
+            if (isDad) {
+              if (dir === 1) {
+                s = Math.sin(2 * Math.PI * (126 * Math.exp(-kt * 32) + 40) * kt) * 0.52 * Math.exp(-kt * 15)
+                  + Math.tanh(Math.sin(2 * Math.PI * 52 * kt) * 2.2) * 0.14 * Math.exp(-kt * 18);
+              } else if (dir === 0) {
+                s = (noise * 0.72 + Math.sin(2 * Math.PI * (175 * Math.exp(-kt * 24) + 88) * kt) * 0.38) * 0.42 * Math.exp(-kt * 24);
+              } else if (dir === 2) {
+                s = (Math.sin(2 * Math.PI * (220 * Math.exp(-kt * 28) + 105) * kt) * 0.45 + noise * 0.35) * 0.38 * Math.exp(-kt * 22);
+              } else {
+                s = noise * 0.30 * Math.exp(-kt * 42);
+              }
+            } else {
+              if (dir === 1) {
+                s = Math.sin(2 * Math.PI * (172 * Math.exp(-kt * 42) + 52) * kt) * 0.48 * Math.exp(-kt * 20);
+              } else if (dir === 0) {
+                s = (noise * 0.78 + Math.sin(2 * Math.PI * 245 * kt) * 0.34) * 0.38 * Math.exp(-kt * 28);
+              } else if (dir === 2) {
+                s = (Math.sin(2 * Math.PI * (310 * Math.exp(-kt * 35) + 135) * kt) * 0.42 + noise * 0.25) * 0.34 * Math.exp(-kt * 26);
+              } else {
+                s = noise * 0.28 * Math.exp(-kt * 50);
+              }
+            }
+
+            instData[startIdx + k] = Math.max(-0.95, Math.min(0.95, instData[startIdx + k] + s));
+          }
+        }
+
+        // 2. Synth & drum groove runs from 8.25s up to 72.0s (drops out at 72.0s for the outro beatbox!)
+        const dropStartIdx = Math.floor(8.25 * sampleRate);
+        const outroStartIdx = Math.floor(72.0 * sampleRate);
+        const stepSec = 60 / bpm / 4;
+        const bassRoots = [98.00, 116.54, 130.81, 87.31];
+        const synthChords = [
+          [196.00, 233.08, 293.66, 349.23],
+          [233.08, 293.66, 349.23, 415.30],
+          [261.63, 311.13, 392.00, 466.16],
+          [174.61, 220.00, 261.63, 311.13],
+        ];
+
+        for (let i = dropStartIdx; i < outroStartIdx && i < totalSamples; i++) {
+          const t = i / sampleRate;
+          const grooveT = t - 8.25;
+          const stepFloat = grooveT / stepSec;
+          const stepIdx = Math.floor(stepFloat);
+          const stepFrac = stepFloat - stepIdx;
+          const curBar = Math.floor(t / 2.0);
+          const barStep = stepIdx % 16;
+          const chordIdx = Math.floor(stepIdx / 16) % 4;
+          const isRemixBar = Boolean(FRESH_BOF_REMIX_BARS[curBar]);
+          const isSoloBar = SOLO_CHORUS_BARS.has(curBar);
+
+          const root = bassRoots[chordIdx];
+          const isBassHit = (barStep === 0 || barStep === 2 || barStep === 3 || barStep === 6 || barStep === 8 || barStep === 11 || barStep === 14);
+          const octaveJump = (barStep === 3 || barStep === 11 || barStep === 14) ? 2.0 : 1.0;
+          const bassEnv = isBassHit ? Math.exp(-stepFrac * 2.4) : 0.12;
+          const bassWave = Math.tanh(
+            Math.sin(2 * Math.PI * root * octaveJump * t) * 1.55 +
+            Math.sin(2 * Math.PI * root * octaveJump * 2 * t) * 0.4
+          ) * (isSoloBar ? 0.25 : 0.23) * bassEnv;
+
+          const chord = synthChords[chordIdx];
+          const isStab = (barStep === 0 || barStep === 6 || barStep === 10 || barStep === 14);
+          const stabDecay = isStab ? Math.exp(-stepFrac * 1.4) : Math.exp(-stepFrac * 3.2) * 0.45;
+          let padSum = 0;
+          for (let c = 0; c < chord.length; c++) {
+            const f = chord[c];
+            padSum += Math.sin(2 * Math.PI * f * t) + 0.22 * Math.sin(2 * Math.PI * f * 2 * t);
+          }
+          // Slightly pull back synth pads during the 4-bar BoF Solo so BoF + DD Chorus cut through clearly
+          const padWave = (padSum / chord.length) * (isSoloBar ? 0.055 : 0.085) * stabDecay;
+
+          let drum = 0;
+          if (barStep === 0 || barStep === 3 || barStep === 7 || barStep === 8 || barStep === 10 || (isRemixBar && barStep === 15)) {
+            const kt = stepFrac * stepSec;
+            drum += Math.sin(2 * Math.PI * (155 * Math.exp(-kt * 36) + 48) * kt) * 0.38 * Math.exp(-kt * 9.0);
+          }
+          if ((barStep === 4 || barStep === 12 || (isRemixBar && barStep === 14)) && stepFrac < 0.85) {
+            const snareNoise = (((Math.sin(i * 19.137) * 43758.5453) % 1) * 2 - 1) * 0.78;
+            const snareSnap = Math.sin(2 * Math.PI * 210 * stepFrac * stepSec) * 0.45;
+            drum += (snareNoise + snareSnap) * 0.25 * Math.exp(-stepFrac * 8.5);
+          }
+          const hatGain = isRemixBar ? (barStep % 2 === 1 ? 0.075 : 0.045) : (barStep % 2 === 0 ? 0.055 : 0.032);
+          drum += (((Math.sin(i * 91.713) * 29413.123) % 1) * 2 - 1) * hatGain * Math.exp(-stepFrac * 22);
+
+          instData[i] = Math.max(-0.95, Math.min(0.95, bassWave + padWave + drum));
+        }
+
+        // 3. Opponent Daddy Dearest vocals: 8.20s -> 72.0s (with warm chorus backing during bars 28-31 solo!)
+        if (realDadVox) {
+          const dSrc = realDadVox.getChannelData(0);
+          const voxStartIdx = Math.floor(8.20 * sampleRate);
+          const soloStartIdx = Math.floor(56.0 * sampleRate);
+          const soloEndIdx = Math.floor(64.0 * sampleRate);
+          const copyEnd = Math.min(totalSamples, dSrc.length, outroStartIdx);
+
+          for (let i = voxStartIdx; i < copyEnd; i++) {
+            if (i < soloStartIdx || i >= soloEndIdx) {
+              oVoxData[i] = dSrc[i];
+            }
+          }
+          // Stamp Daddy Dearest singing a simultaneous duet harmony alongside Bobfriend (56s-64s)
+          const dadDuetEvents = masterFallbackDadEvents.filter((ev) => ev.time >= 56.0 && ev.time < 64.0);
+          stampChromaticSamples(
+            dadDuetEvents.map((ev) => ({ ...ev, gain: 0.68 })),
+            oVoxData,
+            sampleRate,
+            totalSamples,
+            { voiceType: 'dad' }
+          );
+          stampChromaticSamples(
+            dadDuetEvents.map((ev) => ({ ...ev, midi: ev.midi + 7, gain: 0.34 })),
+            oVoxData,
+            sampleRate,
+            totalSamples,
+            { voiceType: 'dad', basePitchJitter: 1.002 }
+          );
+        } else {
+          stampChromaticSamples(masterFallbackDadEvents, oVoxData, sampleRate, totalSamples, { voiceType: 'dad' });
+        }
+
+        // 4. Player Bobfriend vocals: 8.20s -> 72.0s (with 4-bar solo on bars 28-31, and zero singing after 72.0s!)
+        if (realBfVox) {
+          const barSec = barMs / 1000;
+          const mixSliceIntoPlayer = (destStartSec, sliceData, gain = 1.0) => {
+            const destIdx = Math.floor(destStartSec * sampleRate);
+            const len = Math.min(outroStartIdx - destIdx, totalSamples - destIdx, sliceData.length);
+            for (let i = 0; i < len; i++) {
+              pVoxData[destIdx + i] = Math.max(-0.96, Math.min(0.96, pVoxData[destIdx + i] + sliceData[i] * gain));
+            }
+          };
+
+          mixSliceIntoPlayer(8.20, renderBobfriendFromRealBfStem(realBfVox, 8.20, 1.92, 0), 1.0);
+          for (let sec = 5; sec < 36; sec++) {
+            if (!FRESH_BOF_REMIX_BARS[sec]) {
+              const destTimeSec = sec * barSec;
+              mixSliceIntoPlayer(destTimeSec, renderBobfriendFromRealBfStem(realBfVox, destTimeSec, barSec + 0.12, 0), 1.0);
+            }
+          }
+
+          stampChromaticSamples(masterBobRemixEvents, pVoxData, sampleRate, totalSamples, { voiceType: 'bobfriend' });
+        } else {
+          stampChromaticSamples(allBobFallbackEvents, pVoxData, sampleRate, totalSamples, { voiceType: 'bobfriend' });
+        }
+
+        stems = { instBuf, pVoxBuf, oVoxBuf };
+        window.__secretModMasterAudio.set('fresh_bof', stems);
+      }
+
+      return { chart, instBuf: stems.instBuf, pVoxBuf: stems.pVoxBuf, oVoxBuf: stems.oVoxBuf, effectiveDiff: selectedDiffKey };
+    };
+
+    // =========================================================================
+    // Dadbattle (BoF Mix) - 180 BPM (Week 1 Track 3 Finale)
+    // Opponent = Daddy Dearest (real Voices-dad.ogg + Dad chromatic duet finale)
+    // Player   = Bobfriend (high-speed BoF Mix riffs + rock/synth-bass inst)
+    // =========================================================================
+    const generateDadbattleBofSongPackage = async (...args) => {
+      const yieldToBrowser = () => new Promise((resolve) => setTimeout(resolve, 0));
+      const diff = getDiff(args);
+      const selectedDiffKey = diff === 'easy' ? 'easy' : (diff === 'normal' ? 'normal' : 'hard');
+
+      let dbJson = null;
+      for (const p of ['./charts/dadbattle/dadbattle-chart.json', 'charts/dadbattle/dadbattle-chart.json']) {
+        try {
+          const res = await fetch(p);
+          if (res.ok) { dbJson = await res.json(); break; }
+        } catch {}
+      }
+
+      let dbMeta = null;
+      for (const p of ['./charts/dadbattle/dadbattle-metadata.json', 'charts/dadbattle/dadbattle-metadata.json']) {
+        try {
+          const res = await fetch(p);
+          if (res.ok) { dbMeta = await res.json(); break; }
+        } catch {}
+      }
+
+      const bpm = Number(dbMeta?.timeChanges?.[0]?.bpm) || 180;
+      const beatMs = 60000 / bpm;       // 333.3333ms at 180 BPM
+      const barMs = beatMs * 4;         // 1333.3333ms at 180 BPM
+      const stepMs = beatMs / 4;        // 83.3333ms (16th note)
+
+      const baseSections = 64;
+      const totalSections = 104;
+
+      const camEvents = Array.isArray(dbJson?.events) ? dbJson.events : [];
+      const getMustHitAtBar = (secIdx) => {
+        if (secIdx >= 64 && secIdx <= 67) return false;
+        if (secIdx >= 68 && secIdx <= 71) return true;
+        if (secIdx >= 72 && secIdx <= 79) return Math.floor((secIdx - 72) / 2) % 2 === 1;
+        if (secIdx >= 80 && secIdx <= 83) return false;
+        if (secIdx >= 84 && secIdx <= 87) return true;
+        if (secIdx >= 88 && secIdx <= 95) return (secIdx % 2 === 1);
+        if (secIdx >= 96) return true;
+
+        const barMidTime = secIdx * barMs + beatMs;
+        let focusChar = secIdx === 0 ? 0 : 1;
+        for (const ev of camEvents) {
+          if (ev && ev.e === 'FocusCamera' && Number(ev.t) <= barMidTime + 5) {
+            const rawChar = (typeof ev.v === 'object' && ev.v !== null) ? ev.v.char : ev.v;
+            if (rawChar !== undefined && rawChar !== null) focusChar = Number(rawChar);
+          }
+        }
+        return focusChar === 0;
+      };
+
+      const FM_SCALE = [
+        [53, 56, 60, 65],
+        [53, 56, 61, 65],
+        [56, 60, 63, 65],
+        [55, 58, 60, 64],
+      ];
+
+      const buildCompleteMixPlan = () => {
+        const bofBars = new Map();
+        const dadBars = new Map();
+        const muteBfRanges = [];
+
+        const putBars = (target, obj, pitchOffset = 0) => {
+          for (const [k, arr] of Object.entries(obj)) {
+            const sec = Number(k);
+            const s0 = sec * barMs;
+            target.set(sec, arr.map((p) => ({
+              t: s0 + p.step * stepMs,
+              dir: p.dir,
+              l: p.l > 0 ? p.l * stepMs : 0,
+              midi: p.midi + pitchOffset,
+            })));
+          }
+        };
+
+        // Main Song BoF Mix Sections
+        putBars(bofBars, {
+          14: [
+            { step: 0, dir: 1, midi: 56, l: 0 }, { step: 2, dir: 0, midi: 53, l: 0 },
+            { step: 3, dir: 3, midi: 65, l: 0 }, { step: 4, dir: 1, midi: 60, l: 0 },
+            { step: 6, dir: 2, midi: 63, l: 0 }, { step: 8, dir: 3, midi: 65, l: 2 },
+            { step: 12, dir: 2, midi: 63, l: 0 }, { step: 14, dir: 3, midi: 67, l: 2 },
+          ],
+          15: [
+            { step: 0, dir: 0, midi: 60, l: 0 }, { step: 1, dir: 1, midi: 63, l: 0 },
+            { step: 2, dir: 2, midi: 64, l: 0 }, { step: 3, dir: 3, midi: 67, l: 0 },
+            { step: 4, dir: 3, midi: 67, l: 0 }, { step: 5, dir: 2, midi: 64, l: 0 },
+            { step: 6, dir: 3, midi: 67, l: 0 }, { step: 7, dir: 2, midi: 64, l: 0 },
+            { step: 8, dir: 3, midi: 65, l: 4 },
+          ],
+        });
+        muteBfRanges.push([(14 * barMs - 30) / 1000, (16 * barMs - 20) / 1000]);
+
+        putBars(bofBars, {
+          20: [
+            { step: 2, dir: 0, midi: 53, l: 0 }, { step: 4, dir: 1, midi: 56, l: 0 },
+            { step: 6, dir: 2, midi: 60, l: 2 }, { step: 10, dir: 3, midi: 65, l: 0 },
+            { step: 12, dir: 2, midi: 63, l: 2 },
+          ],
+          21: [
+            { step: 0, dir: 1, midi: 61, l: 0 }, { step: 2, dir: 2, midi: 65, l: 0 },
+            { step: 4, dir: 3, midi: 67, l: 0 }, { step: 6, dir: 2, midi: 65, l: 0 },
+            { step: 8, dir: 1, midi: 61, l: 0 }, { step: 10, dir: 0, midi: 56, l: 0 },
+            { step: 12, dir: 2, midi: 60, l: 3 },
+          ],
+          22: [
+            { step: 0, dir: 0, midi: 56, l: 0 }, { step: 2, dir: 1, midi: 60, l: 0 },
+            { step: 4, dir: 2, midi: 63, l: 0 }, { step: 5, dir: 3, midi: 67, l: 0 },
+            { step: 6, dir: 2, midi: 65, l: 0 }, { step: 8, dir: 1, midi: 63, l: 0 },
+            { step: 10, dir: 2, midi: 65, l: 0 }, { step: 12, dir: 3, midi: 67, l: 3 },
+          ],
+          23: [
+            { step: 0, dir: 3, midi: 64, l: 0 }, { step: 1, dir: 2, midi: 60, l: 0 },
+            { step: 2, dir: 1, midi: 58, l: 0 }, { step: 3, dir: 0, midi: 55, l: 0 },
+            { step: 4, dir: 1, midi: 58, l: 0 }, { step: 5, dir: 2, midi: 60, l: 0 },
+            { step: 6, dir: 3, midi: 64, l: 0 }, { step: 8, dir: 2, midi: 60, l: 0 },
+            { step: 10, dir: 3, midi: 64, l: 0 }, { step: 12, dir: 3, midi: 65, l: 3 },
+          ],
+        });
+        muteBfRanges.push([(20 * barMs - 30) / 1000, (24 * barMs - 20) / 1000]);
+
+        putBars(bofBars, {
+          32: [{ step: 1, dir: 0, midi: 60, l: 2 }, { step: 4, dir: 2, midi: 63, l: 0 }, { step: 6, dir: 3, midi: 65, l: 2 }, { step: 10, dir: 2, midi: 63, l: 0 }, { step: 12, dir: 1, midi: 60, l: 3 }],
+          33: [{ step: 0, dir: 1, midi: 61, l: 0 }, { step: 2, dir: 2, midi: 65, l: 0 }, { step: 4, dir: 3, midi: 67, l: 2 }, { step: 8, dir: 2, midi: 65, l: 0 }, { step: 10, dir: 1, midi: 61, l: 0 }, { step: 12, dir: 2, midi: 63, l: 3 }],
+          34: [{ step: 0, dir: 0, midi: 56, l: 0 }, { step: 2, dir: 1, midi: 60, l: 0 }, { step: 4, dir: 2, midi: 63, l: 0 }, { step: 6, dir: 3, midi: 67, l: 0 }, { step: 8, dir: 2, midi: 65, l: 0 }, { step: 9, dir: 3, midi: 67, l: 0 }, { step: 10, dir: 2, midi: 65, l: 0 }, { step: 11, dir: 1, midi: 63, l: 0 }, { step: 12, dir: 0, midi: 60, l: 3 }],
+          35: [{ step: 0, dir: 3, midi: 64, l: 0 }, { step: 2, dir: 2, midi: 60, l: 0 }, { step: 4, dir: 1, midi: 58, l: 0 }, { step: 6, dir: 2, midi: 60, l: 0 }, { step: 8, dir: 3, midi: 64, l: 0 }, { step: 10, dir: 2, midi: 60, l: 0 }, { step: 12, dir: 3, midi: 67, l: 3 }],
+          36: [{ step: 0, dir: 0, midi: 60, l: 0 }, { step: 1, dir: 1, midi: 63, l: 0 }, { step: 2, dir: 2, midi: 65, l: 0 }, { step: 3, dir: 3, midi: 67, l: 0 }, { step: 4, dir: 2, midi: 65, l: 2 }, { step: 8, dir: 1, midi: 63, l: 0 }, { step: 10, dir: 2, midi: 65, l: 0 }, { step: 12, dir: 3, midi: 67, l: 3 }],
+          37: [{ step: 0, dir: 3, midi: 67, l: 0 }, { step: 2, dir: 2, midi: 65, l: 0 }, { step: 4, dir: 1, midi: 61, l: 0 }, { step: 6, dir: 0, midi: 56, l: 0 }, { step: 8, dir: 1, midi: 61, l: 0 }, { step: 9, dir: 2, midi: 63, l: 0 }, { step: 10, dir: 3, midi: 65, l: 0 }, { step: 11, dir: 2, midi: 63, l: 0 }, { step: 12, dir: 1, midi: 61, l: 3 }],
+          38: [{ step: 0, dir: 0, midi: 60, l: 0 }, { step: 2, dir: 2, midi: 63, l: 0 }, { step: 4, dir: 3, midi: 67, l: 0 }, { step: 6, dir: 2, midi: 65, l: 0 }, { step: 8, dir: 1, midi: 63, l: 0 }, { step: 10, dir: 2, midi: 65, l: 0 }, { step: 12, dir: 3, midi: 67, l: 3 }],
+          39: [{ step: 0, dir: 3, midi: 67, l: 0 }, { step: 1, dir: 2, midi: 64, l: 0 }, { step: 2, dir: 1, midi: 60, l: 0 }, { step: 3, dir: 0, midi: 55, l: 0 }, { step: 4, dir: 1, midi: 58, l: 0 }, { step: 5, dir: 2, midi: 60, l: 0 }, { step: 6, dir: 3, midi: 64, l: 0 }, { step: 7, dir: 2, midi: 60, l: 0 }, { step: 8, dir: 3, midi: 65, l: 6 }],
+        });
+        muteBfRanges.push([(32 * barMs - 30) / 1000, (40 * barMs - 20) / 1000]);
+
+        // 40-Bar Extended Turn-by-Turn Chromatic Reprise Finale (Bars 64..103)
+        putBars(dadBars, {
+          64: [{ step: 0, dir: 2, midi: 53, l: 0 }, { step: 2, dir: 0, midi: 48, l: 0 }, { step: 3, dir: 1, midi: 51, l: 0 }, { step: 4, dir: 2, midi: 53, l: 0 }, { step: 6, dir: 0, midi: 48, l: 0 }, { step: 7, dir: 3, midi: 56, l: 0 }, { step: 8, dir: 2, midi: 53, l: 0 }, { step: 9, dir: 3, midi: 56, l: 0 }, { step: 10, dir: 0, midi: 48, l: 0 }, { step: 11, dir: 1, midi: 51, l: 0 }, { step: 12, dir: 2, midi: 53, l: 2 }],
+          65: [{ step: 0, dir: 2, midi: 53, l: 0 }, { step: 2, dir: 0, midi: 49, l: 0 }, { step: 3, dir: 1, midi: 51, l: 0 }, { step: 4, dir: 2, midi: 53, l: 0 }, { step: 6, dir: 0, midi: 49, l: 0 }, { step: 7, dir: 3, midi: 56, l: 0 }, { step: 8, dir: 2, midi: 53, l: 0 }, { step: 9, dir: 3, midi: 56, l: 0 }, { step: 10, dir: 0, midi: 49, l: 0 }, { step: 11, dir: 1, midi: 51, l: 0 }, { step: 12, dir: 2, midi: 53, l: 3 }],
+          66: [{ step: 0, dir: 1, midi: 51, l: 0 }, { step: 2, dir: 0, midi: 48, l: 0 }, { step: 3, dir: 3, midi: 56, l: 0 }, { step: 4, dir: 1, midi: 51, l: 0 }, { step: 6, dir: 2, midi: 55, l: 0 }, { step: 8, dir: 1, midi: 51, l: 0 }, { step: 10, dir: 0, midi: 48, l: 0 }, { step: 12, dir: 3, midi: 56, l: 0 }, { step: 14, dir: 2, midi: 55, l: 0 }],
+          67: [{ step: 0, dir: 3, midi: 55, l: 0 }, { step: 2, dir: 2, midi: 52, l: 0 }, { step: 4, dir: 1, midi: 48, l: 0 }, { step: 6, dir: 0, midi: 43, l: 0 }, { step: 8, dir: 1, midi: 48, l: 0 }, { step: 10, dir: 2, midi: 52, l: 0 }, { step: 12, dir: 3, midi: 55, l: 4 }],
+          72: [{ step: 2, dir: 2, midi: 53, l: 0 }, { step: 3, dir: 1, midi: 51, l: 0 }, { step: 4, dir: 3, midi: 56, l: 2 }, { step: 11, dir: 1, midi: 51, l: 0 }, { step: 12, dir: 3, midi: 56, l: 0 }, { step: 14, dir: 0, midi: 48, l: 2 }],
+          73: [{ step: 6, dir: 2, midi: 53, l: 0 }, { step: 8, dir: 1, midi: 51, l: 0 }, { step: 10, dir: 0, midi: 48, l: 0 }, { step: 11, dir: 1, midi: 51, l: 0 }, { step: 12, dir: 2, midi: 53, l: 0 }, { step: 13, dir: 3, midi: 56, l: 0 }, { step: 14, dir: 0, midi: 48, l: 0 }, { step: 15, dir: 3, midi: 56, l: 0 }],
+          76: [{ step: 0, dir: 0, midi: 48, l: 0 }, { step: 2, dir: 2, midi: 53, l: 0 }, { step: 4, dir: 3, midi: 56, l: 0 }, { step: 6, dir: 1, midi: 51, l: 0 }, { step: 8, dir: 0, midi: 48, l: 0 }, { step: 10, dir: 2, midi: 53, l: 0 }, { step: 12, dir: 3, midi: 56, l: 3 }],
+          77: [{ step: 0, dir: 3, midi: 55, l: 0 }, { step: 1, dir: 2, midi: 52, l: 0 }, { step: 2, dir: 3, midi: 55, l: 0 }, { step: 3, dir: 2, midi: 52, l: 0 }, { step: 4, dir: 1, midi: 48, l: 0 }, { step: 6, dir: 2, midi: 52, l: 0 }, { step: 8, dir: 3, midi: 55, l: 0 }, { step: 10, dir: 2, midi: 52, l: 0 }, { step: 12, dir: 3, midi: 58, l: 3 }],
+          80: [{ step: 1, dir: 0, midi: 48, l: 0 }, { step: 2, dir: 3, midi: 56, l: 0 }, { step: 3, dir: 2, midi: 53, l: 0 }, { step: 4, dir: 1, midi: 51, l: 0 }, { step: 6, dir: 0, midi: 48, l: 0 }, { step: 10, dir: 2, midi: 53, l: 0 }, { step: 11, dir: 3, midi: 56, l: 0 }, { step: 12, dir: 1, midi: 51, l: 0 }, { step: 13, dir: 2, midi: 53, l: 0 }],
+          81: [{ step: 0, dir: 0, midi: 49, l: 0 }, { step: 2, dir: 0, midi: 49, l: 0 }, { step: 4, dir: 1, midi: 51, l: 0 }, { step: 6, dir: 3, midi: 56, l: 0 }, { step: 8, dir: 1, midi: 51, l: 0 }, { step: 10, dir: 2, midi: 53, l: 0 }, { step: 12, dir: 3, midi: 56, l: 0 }, { step: 14, dir: 0, midi: 49, l: 2 }],
+          82: [{ step: 4, dir: 1, midi: 51, l: 0 }, { step: 5, dir: 3, midi: 56, l: 0 }, { step: 6, dir: 2, midi: 55, l: 0 }, { step: 7, dir: 0, midi: 48, l: 0 }, { step: 8, dir: 2, midi: 55, l: 0 }, { step: 9, dir: 1, midi: 51, l: 0 }, { step: 12, dir: 0, midi: 48, l: 0 }, { step: 13, dir: 3, midi: 56, l: 0 }, { step: 14, dir: 0, midi: 48, l: 0 }, { step: 15, dir: 1, midi: 51, l: 0 }],
+          83: [{ step: 0, dir: 0, midi: 48, l: 0 }, { step: 2, dir: 2, midi: 52, l: 0 }, { step: 3, dir: 3, midi: 55, l: 0 }, { step: 4, dir: 1, midi: 48, l: 0 }, { step: 6, dir: 0, midi: 43, l: 0 }, { step: 7, dir: 3, midi: 55, l: 0 }, { step: 8, dir: 1, midi: 48, l: 0 }, { step: 9, dir: 2, midi: 52, l: 0 }, { step: 10, dir: 3, midi: 55, l: 0 }, { step: 11, dir: 1, midi: 48, l: 0 }, { step: 12, dir: 2, midi: 52, l: 0 }, { step: 13, dir: 3, midi: 55, l: 0 }, { step: 14, dir: 2, midi: 52, l: 0 }, { step: 15, dir: 3, midi: 55, l: 0 }],
+          88: [{ step: 0, dir: 2, midi: 53, l: 0 }, { step: 2, dir: 0, midi: 48, l: 0 }, { step: 3, dir: 1, midi: 51, l: 0 }, { step: 4, dir: 2, midi: 53, l: 0 }, { step: 6, dir: 0, midi: 48, l: 0 }, { step: 7, dir: 3, midi: 56, l: 0 }, { step: 8, dir: 2, midi: 53, l: 0 }, { step: 10, dir: 0, midi: 48, l: 0 }, { step: 12, dir: 2, midi: 53, l: 2 }],
+          90: [{ step: 0, dir: 1, midi: 51, l: 0 }, { step: 2, dir: 0, midi: 48, l: 0 }, { step: 3, dir: 3, midi: 56, l: 0 }, { step: 4, dir: 1, midi: 51, l: 0 }, { step: 6, dir: 2, midi: 55, l: 0 }, { step: 8, dir: 1, midi: 51, l: 0 }, { step: 10, dir: 0, midi: 48, l: 0 }, { step: 12, dir: 3, midi: 56, l: 2 }],
+          92: [{ step: 0, dir: 0, midi: 48, l: 0 }, { step: 1, dir: 1, midi: 51, l: 0 }, { step: 2, dir: 2, midi: 53, l: 0 }, { step: 3, dir: 3, midi: 56, l: 0 }, { step: 4, dir: 2, midi: 53, l: 0 }, { step: 6, dir: 0, midi: 48, l: 0 }, { step: 8, dir: 2, midi: 53, l: 0 }, { step: 10, dir: 3, midi: 56, l: 0 }, { step: 12, dir: 3, midi: 56, l: 3 }],
+          94: [{ step: 0, dir: 3, midi: 55, l: 0 }, { step: 1, dir: 2, midi: 52, l: 0 }, { step: 2, dir: 1, midi: 48, l: 0 }, { step: 3, dir: 0, midi: 43, l: 0 }, { step: 4, dir: 1, midi: 48, l: 0 }, { step: 5, dir: 2, midi: 52, l: 0 }, { step: 6, dir: 3, midi: 55, l: 0 }, { step: 8, dir: 2, midi: 52, l: 0 }, { step: 10, dir: 3, midi: 55, l: 0 }, { step: 12, dir: 3, midi: 58, l: 3 }],
+        });
+
+        putBars(bofBars, {
+          68: [{ step: 0, dir: 2, midi: 65, l: 0 }, { step: 2, dir: 0, midi: 60, l: 0 }, { step: 3, dir: 1, midi: 63, l: 0 }, { step: 4, dir: 2, midi: 65, l: 0 }, { step: 6, dir: 0, midi: 60, l: 0 }, { step: 7, dir: 3, midi: 67, l: 0 }, { step: 8, dir: 2, midi: 65, l: 0 }, { step: 9, dir: 3, midi: 67, l: 0 }, { step: 10, dir: 0, midi: 60, l: 0 }, { step: 11, dir: 1, midi: 63, l: 0 }, { step: 12, dir: 2, midi: 65, l: 2 }],
+          69: [{ step: 0, dir: 2, midi: 65, l: 0 }, { step: 2, dir: 0, midi: 61, l: 0 }, { step: 3, dir: 1, midi: 63, l: 0 }, { step: 4, dir: 2, midi: 65, l: 0 }, { step: 6, dir: 0, midi: 61, l: 0 }, { step: 7, dir: 3, midi: 67, l: 0 }, { step: 8, dir: 2, midi: 65, l: 0 }, { step: 9, dir: 3, midi: 67, l: 0 }, { step: 10, dir: 0, midi: 61, l: 0 }, { step: 11, dir: 1, midi: 63, l: 0 }, { step: 12, dir: 2, midi: 65, l: 3 }],
+          70: [{ step: 0, dir: 1, midi: 63, l: 0 }, { step: 2, dir: 0, midi: 60, l: 0 }, { step: 3, dir: 3, midi: 67, l: 0 }, { step: 4, dir: 1, midi: 63, l: 0 }, { step: 6, dir: 2, midi: 65, l: 0 }, { step: 8, dir: 1, midi: 63, l: 0 }, { step: 10, dir: 0, midi: 60, l: 0 }, { step: 12, dir: 3, midi: 67, l: 0 }, { step: 14, dir: 2, midi: 65, l: 0 }],
+          71: [{ step: 0, dir: 3, midi: 67, l: 0 }, { step: 1, dir: 2, midi: 64, l: 0 }, { step: 2, dir: 1, midi: 60, l: 0 }, { step: 3, dir: 0, midi: 55, l: 0 }, { step: 4, dir: 1, midi: 58, l: 0 }, { step: 5, dir: 2, midi: 60, l: 0 }, { step: 6, dir: 3, midi: 64, l: 0 }, { step: 8, dir: 2, midi: 60, l: 0 }, { step: 10, dir: 3, midi: 64, l: 0 }, { step: 12, dir: 3, midi: 65, l: 4 }],
+          74: [{ step: 2, dir: 2, midi: 65, l: 0 }, { step: 3, dir: 1, midi: 63, l: 0 }, { step: 4, dir: 3, midi: 67, l: 2 }, { step: 11, dir: 1, midi: 63, l: 0 }, { step: 12, dir: 3, midi: 67, l: 0 }, { step: 14, dir: 0, midi: 60, l: 2 }],
+          75: [{ step: 6, dir: 2, midi: 65, l: 0 }, { step: 8, dir: 1, midi: 63, l: 0 }, { step: 10, dir: 0, midi: 60, l: 0 }, { step: 11, dir: 1, midi: 63, l: 0 }, { step: 12, dir: 2, midi: 65, l: 0 }, { step: 13, dir: 3, midi: 67, l: 0 }, { step: 14, dir: 0, midi: 60, l: 0 }, { step: 15, dir: 3, midi: 67, l: 0 }],
+          78: [{ step: 0, dir: 0, midi: 60, l: 0 }, { step: 1, dir: 1, midi: 63, l: 0 }, { step: 2, dir: 2, midi: 65, l: 0 }, { step: 3, dir: 3, midi: 67, l: 0 }, { step: 4, dir: 2, midi: 65, l: 0 }, { step: 6, dir: 3, midi: 67, l: 0 }, { step: 8, dir: 1, midi: 63, l: 0 }, { step: 10, dir: 2, midi: 65, l: 0 }, { step: 12, dir: 3, midi: 67, l: 3 }],
+          79: [{ step: 0, dir: 3, midi: 67, l: 0 }, { step: 1, dir: 2, midi: 64, l: 0 }, { step: 2, dir: 3, midi: 67, l: 0 }, { step: 3, dir: 2, midi: 64, l: 0 }, { step: 4, dir: 1, midi: 60, l: 0 }, { step: 5, dir: 2, midi: 64, l: 0 }, { step: 6, dir: 3, midi: 67, l: 0 }, { step: 8, dir: 2, midi: 64, l: 0 }, { step: 10, dir: 3, midi: 67, l: 0 }, { step: 12, dir: 3, midi: 65, l: 4 }],
+          84: [{ step: 1, dir: 0, midi: 60, l: 0 }, { step: 2, dir: 3, midi: 67, l: 0 }, { step: 3, dir: 2, midi: 65, l: 0 }, { step: 4, dir: 1, midi: 63, l: 0 }, { step: 6, dir: 0, midi: 60, l: 0 }, { step: 10, dir: 2, midi: 65, l: 0 }, { step: 11, dir: 3, midi: 67, l: 0 }, { step: 12, dir: 1, midi: 63, l: 0 }, { step: 13, dir: 2, midi: 65, l: 0 }],
+          85: [{ step: 0, dir: 0, midi: 61, l: 0 }, { step: 2, dir: 0, midi: 61, l: 0 }, { step: 4, dir: 1, midi: 63, l: 0 }, { step: 6, dir: 3, midi: 67, l: 0 }, { step: 8, dir: 1, midi: 63, l: 0 }, { step: 10, dir: 2, midi: 65, l: 0 }, { step: 12, dir: 3, midi: 67, l: 0 }, { step: 14, dir: 0, midi: 61, l: 2 }],
+          86: [{ step: 4, dir: 1, midi: 63, l: 0 }, { step: 5, dir: 3, midi: 67, l: 0 }, { step: 6, dir: 2, midi: 65, l: 0 }, { step: 7, dir: 0, midi: 60, l: 0 }, { step: 8, dir: 2, midi: 65, l: 0 }, { step: 9, dir: 1, midi: 63, l: 0 }, { step: 12, dir: 0, midi: 60, l: 0 }, { step: 13, dir: 3, midi: 67, l: 0 }, { step: 14, dir: 0, midi: 60, l: 0 }, { step: 15, dir: 1, midi: 63, l: 0 }],
+          87: [{ step: 0, dir: 0, midi: 60, l: 0 }, { step: 2, dir: 2, midi: 64, l: 0 }, { step: 3, dir: 3, midi: 67, l: 0 }, { step: 4, dir: 1, midi: 60, l: 0 }, { step: 6, dir: 0, midi: 55, l: 0 }, { step: 7, dir: 3, midi: 67, l: 0 }, { step: 8, dir: 1, midi: 60, l: 0 }, { step: 9, dir: 2, midi: 64, l: 0 }, { step: 10, dir: 3, midi: 67, l: 0 }, { step: 11, dir: 1, midi: 60, l: 0 }, { step: 12, dir: 2, midi: 64, l: 0 }, { step: 13, dir: 3, midi: 67, l: 0 }, { step: 14, dir: 2, midi: 64, l: 0 }, { step: 15, dir: 3, midi: 67, l: 0 }],
+          89: [{ step: 0, dir: 2, midi: 65, l: 0 }, { step: 2, dir: 0, midi: 60, l: 0 }, { step: 3, dir: 1, midi: 63, l: 0 }, { step: 4, dir: 2, midi: 65, l: 0 }, { step: 6, dir: 0, midi: 60, l: 0 }, { step: 7, dir: 3, midi: 67, l: 0 }, { step: 8, dir: 2, midi: 65, l: 0 }, { step: 10, dir: 0, midi: 60, l: 0 }, { step: 12, dir: 2, midi: 65, l: 2 }],
+          91: [{ step: 0, dir: 1, midi: 63, l: 0 }, { step: 2, dir: 0, midi: 60, l: 0 }, { step: 3, dir: 3, midi: 67, l: 0 }, { step: 4, dir: 1, midi: 63, l: 0 }, { step: 6, dir: 2, midi: 65, l: 0 }, { step: 8, dir: 1, midi: 63, l: 0 }, { step: 10, dir: 0, midi: 60, l: 0 }, { step: 12, dir: 3, midi: 67, l: 2 }],
+          93: [{ step: 0, dir: 0, midi: 60, l: 0 }, { step: 1, dir: 1, midi: 63, l: 0 }, { step: 2, dir: 2, midi: 65, l: 0 }, { step: 3, dir: 3, midi: 67, l: 0 }, { step: 4, dir: 2, midi: 65, l: 0 }, { step: 6, dir: 0, midi: 60, l: 0 }, { step: 8, dir: 2, midi: 65, l: 0 }, { step: 10, dir: 3, midi: 67, l: 0 }, { step: 12, dir: 3, midi: 67, l: 3 }],
+          95: [{ step: 0, dir: 3, midi: 67, l: 0 }, { step: 1, dir: 2, midi: 64, l: 0 }, { step: 2, dir: 1, midi: 60, l: 0 }, { step: 3, dir: 0, midi: 55, l: 0 }, { step: 4, dir: 1, midi: 58, l: 0 }, { step: 5, dir: 2, midi: 60, l: 0 }, { step: 6, dir: 3, midi: 64, l: 0 }, { step: 7, dir: 2, midi: 60, l: 0 }, { step: 8, dir: 3, midi: 67, l: 0 }, { step: 9, dir: 2, midi: 64, l: 0 }, { step: 10, dir: 3, midi: 67, l: 0 }, { step: 11, dir: 2, midi: 64, l: 0 }, { step: 12, dir: 3, midi: 65, l: 4 }],
+        });
+
+        const grandFinaleDuets = {
+          96: [{ step: 0, dir: 2, midi: 65, l: 0 }, { step: 2, dir: 0, midi: 60, l: 0 }, { step: 3, dir: 1, midi: 63, l: 0 }, { step: 4, dir: 2, midi: 65, l: 0 }, { step: 6, dir: 0, midi: 60, l: 0 }, { step: 7, dir: 3, midi: 67, l: 0 }, { step: 8, dir: 2, midi: 65, l: 0 }, { step: 9, dir: 3, midi: 67, l: 0 }, { step: 10, dir: 0, midi: 60, l: 0 }, { step: 11, dir: 1, midi: 63, l: 0 }, { step: 12, dir: 2, midi: 65, l: 4 }],
+          97: [{ step: 0, dir: 2, midi: 65, l: 0 }, { step: 2, dir: 0, midi: 61, l: 0 }, { step: 3, dir: 1, midi: 63, l: 0 }, { step: 4, dir: 2, midi: 65, l: 0 }, { step: 6, dir: 0, midi: 61, l: 0 }, { step: 7, dir: 3, midi: 67, l: 0 }, { step: 8, dir: 2, midi: 65, l: 0 }, { step: 9, dir: 3, midi: 67, l: 0 }, { step: 10, dir: 0, midi: 61, l: 0 }, { step: 11, dir: 1, midi: 63, l: 0 }, { step: 12, dir: 2, midi: 65, l: 4 }],
+          98: [{ step: 0, dir: 1, midi: 63, l: 0 }, { step: 2, dir: 0, midi: 60, l: 0 }, { step: 3, dir: 3, midi: 67, l: 0 }, { step: 4, dir: 1, midi: 63, l: 0 }, { step: 6, dir: 2, midi: 65, l: 0 }, { step: 8, dir: 1, midi: 63, l: 0 }, { step: 10, dir: 0, midi: 60, l: 0 }, { step: 12, dir: 3, midi: 67, l: 4 }],
+          99: [{ step: 0, dir: 3, midi: 67, l: 0 }, { step: 2, dir: 2, midi: 64, l: 0 }, { step: 4, dir: 1, midi: 60, l: 0 }, { step: 6, dir: 0, midi: 55, l: 0 }, { step: 8, dir: 1, midi: 58, l: 0 }, { step: 10, dir: 2, midi: 60, l: 0 }, { step: 12, dir: 3, midi: 64, l: 4 }],
+          100: [{ step: 0, dir: 0, midi: 60, l: 2 }, { step: 4, dir: 1, midi: 63, l: 2 }, { step: 8, dir: 2, midi: 65, l: 2 }, { step: 12, dir: 3, midi: 67, l: 4 }],
+          101: [{ step: 0, dir: 1, midi: 61, l: 2 }, { step: 4, dir: 2, midi: 65, l: 2 }, { step: 8, dir: 0, midi: 60, l: 2 }, { step: 12, dir: 3, midi: 67, l: 4 }],
+          102: [{ step: 0, dir: 2, midi: 65, l: 0 }, { step: 2, dir: 1, midi: 63, l: 0 }, { step: 4, dir: 3, midi: 67, l: 0 }, { step: 6, dir: 2, midi: 65, l: 0 }, { step: 8, dir: 1, midi: 63, l: 0 }, { step: 10, dir: 2, midi: 65, l: 0 }, { step: 12, dir: 3, midi: 67, l: 4 }],
+          103: [{ step: 0, dir: 3, midi: 67, l: 0 }, { step: 2, dir: 2, midi: 64, l: 0 }, { step: 4, dir: 1, midi: 60, l: 0 }, { step: 6, dir: 2, midi: 64, l: 0 }, { step: 8, dir: 3, midi: 65, l: 8 }],
+        };
+        putBars(bofBars, grandFinaleDuets, 0);
+        putBars(dadBars, grandFinaleDuets, -12);
+
+        return { bofBars, dadBars, muteBfRanges };
+      };
+
+      const { bofBars, dadBars, muteBfRanges } = buildCompleteMixPlan();
+
+      const sanitizeSectionNotes = (notesArr) => {
+        notesArr.sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]));
+        const cleaned = [];
+        const laneLastEnd = new Map();
+        for (const n of notesArr) {
+          const tMs = n[0];
+          let lane = n[1];
+          const holdMs = n[2] || 0;
+          const prevEnd = laneLastEnd.get(lane) ?? -9999;
+          if (tMs <= prevEnd + 20) continue;
+          if (tMs < prevEnd + 185) {
+            const baseOffset = lane >= 4 ? 4 : 0;
+            const localDir = lane % 4;
+            const altDirs = [(localDir + 1) % 4, (localDir + 2) % 4, (localDir + 3) % 4];
+            let moved = false;
+            for (const alt of altDirs) {
+              const candidateLane = baseOffset + alt;
+              const candEnd = laneLastEnd.get(candidateLane) ?? -9999;
+              if (tMs >= candEnd + 185) {
+                lane = candidateLane;
+                moved = true;
+                break;
+              }
+            }
+            if (!moved) continue;
+          }
+          cleaned.push([tMs, lane, holdMs, n[3] || '']);
+          laneLastEnd.set(lane, tMs + holdMs);
+        }
+        return cleaned;
+      };
+
+      const buildDadbattleSectionsAndEvents = (diffKey) => {
+        const rawNotes = Array.isArray(dbJson?.notes?.[diffKey]) ? dbJson.notes[diffKey] : [];
+        const sections = [];
+        const bobChroEvents = [];
+        const allBobFallbackEvents = [];
+        const dadChroEvents = [];
+        const fallbackDadEvents = [];
+
+        const filterForDiff = (arr) => {
+          if (diffKey === 'easy') return arr.filter((_, idx) => idx % 2 === 0);
+          if (diffKey === 'normal') return arr.filter((_, idx) => idx % 2 === 0 || idx === arr.length - 1);
+          return arr;
+        };
+
+        for (let sec = 0; sec < totalSections; sec++) {
+          const secStart = sec * barMs - 2.0;
+          const secEnd = (sec + 1) * barMs - 2.0;
+          const mustHit = getMustHitAtBar(sec);
+          const secNotes = [];
+          const palette = FM_SCALE[sec % FM_SCALE.length];
+
+          const dadCustom = dadBars.get(sec);
+          if (dadCustom) {
+            for (const rn of filterForDiff(dadCustom)) {
+              const oppLane = mustHit ? (rn.dir + 4) : rn.dir;
+              secNotes.push([rn.t, oppLane, rn.l, '']);
+              const dev = {
+                time: rn.t / 1000,
+                dur: Math.max(0.10, rn.l > 0 ? rn.l / 1000 : 0.14),
+                midi: rn.midi,
+                lane: rn.dir,
+                gain: sec >= 96 ? 1.04 : 1.18,
+              };
+              dadChroEvents.push(dev);
+              fallbackDadEvents.push(dev);
+            }
+          } else if (sec < baseSections) {
+            for (const n of rawNotes) {
+              const tMs = Number(n.t);
+              const dRaw = Number(n.d);
+              const lMs = Number(n.l || 0);
+              if (dRaw < 4 || tMs < secStart || tMs >= secEnd) continue;
+              const dadDir = dRaw % 4;
+              const oppLane = mustHit ? (dadDir + 4) : dadDir;
+              secNotes.push([tMs, oppLane, lMs, '']);
+              fallbackDadEvents.push({
+                time: tMs / 1000,
+                dur: Math.max(0.09, lMs > 0 ? lMs / 1000 : 0.13),
+                midi: palette[dadDir] - 12,
+                lane: dadDir,
+                gain: 1.15,
+              });
+            }
+          }
+
+          const bofCustom = bofBars.get(sec);
+          if (bofCustom) {
+            for (const rn of filterForDiff(bofCustom)) {
+              const playerLane = mustHit ? rn.dir : (rn.dir + 4);
+              secNotes.push([rn.t, playerLane, rn.l, '']);
+              const bev = {
+                time: rn.t / 1000,
+                dur: Math.max(0.10, rn.l > 0 ? rn.l / 1000 : 0.14),
+                midi: rn.midi,
+                lane: rn.dir,
+                gain: 0.96,
+              };
+              bobChroEvents.push(bev);
+              allBobFallbackEvents.push(bev);
+            }
+          } else if (sec < baseSections) {
+            for (const n of rawNotes) {
+              const tMs = Number(n.t);
+              const dRaw = Number(n.d);
+              const lMs = Number(n.l || 0);
+              if (dRaw >= 4 || tMs < secStart || tMs >= secEnd) continue;
+              const dir = dRaw % 4;
+              const playerLane = mustHit ? dir : (dir + 4);
+              secNotes.push([tMs, playerLane, lMs, '']);
+              allBobFallbackEvents.push({
+                time: tMs / 1000,
+                dur: Math.max(0.09, lMs > 0 ? lMs / 1000 : 0.13),
+                midi: palette[dir],
+                lane: dir,
+                gain: 0.96,
+              });
+            }
+          }
+
+          sections.push({
+            mustHitSection: mustHit,
+            sectionBeats: 4,
+            sectionNotes: sanitizeSectionNotes(secNotes),
+          });
+        }
+
+        const globalLaneEnd = new Map();
+        for (const secObj of sections) {
+          secObj.sectionNotes = secObj.sectionNotes.filter((n) => {
+            const tMs = n[0];
+            const lane = n[1];
+            const holdMs = n[2] || 0;
+            const prevEnd = globalLaneEnd.get(lane) ?? -9999;
+            if (tMs < prevEnd + 175) return false;
+            globalLaneEnd.set(lane, tMs + holdMs);
+            return true;
+          });
+        }
+
+        return { sections, bobChroEvents, allBobFallbackEvents, dadChroEvents, fallbackDadEvents };
+      };
+
+      const { sections: activeSections } = buildDadbattleSectionsAndEvents(selectedDiffKey);
+      const {
+        bobChroEvents: masterBobChroEvents,
+        allBobFallbackEvents,
+        dadChroEvents: masterDadChroEvents,
+        fallbackDadEvents: masterFallbackDadEvents,
+      } = buildDadbattleSectionsAndEvents('hard');
+
+      await yieldToBrowser();
+
+      const speedMap = { easy: 1.75, normal: 2.05, hard: 2.35 };
+      const chart = parseAnyChart({
+        song: {
+          song: 'Dadbattle (BoF Mix)',
+          bpm,
+          speed: speedMap[selectedDiffKey] || 2.35,
+          player1: charKey,
+          player2: 'dad',
+          gfVersion: 'gf',
+          notes: activeSections,
+        },
+        events: [],
+      }, null, selectedDiffKey, 'Dadbattle (BoF Mix)', false);
+      chart.player1 = charKey;
+      chart.player2 = 'dad';
+
+      const dedupeParsedNotes = (arr) => {
+        if (!Array.isArray(arr)) return arr;
+        arr.sort((a, b) => Number(a?.t ?? a?.time ?? a?.[0] ?? 0) - Number(b?.t ?? b?.time ?? b?.[0] ?? 0));
+        const laneEnd = new Map();
+        return arr.filter((item) => {
+          const t = Number(item?.t ?? item?.time ?? item?.[0] ?? 0);
+          const lane = Number(item?.d ?? item?.dir ?? item?.lane ?? item?.[1] ?? 0);
+          const hold = Number(item?.l ?? item?.hold ?? item?.sustainLength ?? item?.[2] ?? 0);
+          const prevEnd = laneEnd.get(lane) ?? -9999;
+          if (t < prevEnd + 175) return false;
+          laneEnd.set(lane, t + hold);
+          return true;
+        });
+      };
+      if (Array.isArray(chart.notes)) chart.notes = dedupeParsedNotes(chart.notes);
+      if (Array.isArray(chart.playerNotes)) chart.playerNotes = dedupeParsedNotes(chart.playerNotes);
+      if (Array.isArray(chart.oppNotes)) chart.oppNotes = dedupeParsedNotes(chart.oppNotes);
+
+      await yieldToBrowser();
+
+      // Clear old cache entries
+      for (const oldKey of ['dadbattle_bof', 'dadbattle_bof_v3', 'dadbattle_bof_v4', 'dadbattle_bof_v5', 'dadbattle_bof_v6']) {
+        window.__secretModMasterAudio.delete(oldKey);
+      }
+
+      let stems = window.__secretModMasterAudio.get('dadbattle_bof_fast');
+      if (!stems) {
+        await loadChromaticMidis(ALL_CHRO_MIDIS);
+        await yieldToBrowser();
+
+        const fetchAudio = async (paths) => {
+          for (const p of paths) {
+            try {
+              const res = await fetch(p);
+              if (res.ok) return await audioCtx.decodeAudioData(await res.arrayBuffer());
+            } catch {}
+          }
+          return null;
+        };
+
+        const realBfVox = await fetchAudio(['./songs/dadbattle/Voices-bf.ogg', 'songs/dadbattle/Voices-bf.ogg']);
+        const realDadVox = await fetchAudio(['./songs/dadbattle/Voices-dad.ogg', 'songs/dadbattle/Voices-dad.ogg']);
+        await yieldToBrowser();
+
+        const sampleRate = realBfVox?.sampleRate || realDadVox?.sampleRate || 44100;
+        const durationSec = (totalSections * barMs) / 1000 + 1.8;
+        const totalSamples = Math.ceil(durationSec * sampleRate);
+
+        const instBuf = audioCtx.createBuffer(2, totalSamples, sampleRate);
+        const instL = instBuf.getChannelData(0);
+        const instR = instBuf.getChannelData(1);
+
+        const stepSec = 60 / bpm / 4;
+        const barSec = stepSec * 16;
+        const barSamples = Math.round(barSec * sampleRate);
+        const loop4BarSamples = barSamples * 4;
+
+        // Pre-render 3 tiny 4-bar groove loops (~235k samples each = <15ms CPU!)
+        // and stamp them across the 104 bars with Float32Array.set()!
+        const bassRoots = [87.31, 69.30, 103.83, 65.41];
+        const powerChords = [
+          [174.61, 261.63, 349.23],
+          [138.59, 207.65, 277.18],
+          [207.65, 311.13, 415.30],
+          [130.81, 196.00, 261.63],
+        ];
+        const padChords = [
+          [349.23, 415.30, 523.25, 622.25],
+          [277.18, 349.23, 415.30, 523.25],
+          [311.13, 415.30, 523.25, 622.25],
+          [261.63, 329.63, 392.00, 466.16],
+        ];
+        const leadHookNotes = [523.25, 622.25, 698.46, 622.25, 554.37, 523.25, 466.16, 523.25];
+        const fastSaw = (ph) => 2 * (ph - Math.floor(ph)) - 1;
+
+        const render4BarGroove = (mode) => {
+          const L = new Float32Array(loop4BarSamples);
+          const R = new Float32Array(loop4BarSamples);
+          for (let i = 0; i < loop4BarSamples; i++) {
+            const t = i / sampleRate;
+            const stepFloat = t / stepSec;
+            const stepIdx = Math.floor(stepFloat);
+            const stepFrac = stepFloat - stepIdx;
+            const localBar = Math.floor(stepIdx / 16) % 4;
+            const barStep = stepIdx % 16;
+
+            const root = bassRoots[localBar];
+            const pChord = powerChords[localBar];
+            const pad = padChords[localBar];
+
+            // Bass
+            let bass = 0;
+            if (mode === 'halftime') {
+              const isHit = (barStep === 0 || barStep === 6 || barStep === 8 || barStep === 14);
+              const oct = (barStep === 6 || barStep === 14) ? 2.0 : 1.0;
+              bass = (Math.sin(2 * Math.PI * root * oct * t) * 0.85 + fastSaw(root * oct * t) * 0.30) * 0.48 * (isHit ? Math.exp(-stepFrac * 0.9) : 0.34);
+            } else if (barStep % 2 === 0) {
+              const oct = (barStep === 6 || barStep === 14) ? 2.0 : 1.0;
+              bass = (Math.sin(2 * Math.PI * root * oct * t) * 0.85 + fastSaw(root * oct * t) * 0.36) * 0.48 * Math.exp(-stepFrac * 1.3);
+            }
+
+            // Stereo Guitars
+            let gL = 0, gR = 0;
+            if (mode !== 'halftime') {
+              const isHeavy = (mode === 'heavy');
+              const isBeatHit = isHeavy ? (barStep % 4 === 0) : (barStep === 0 || barStep === 6 || barStep === 8 || barStep === 14);
+              const env = isBeatHit ? Math.exp(-stepFrac * 0.75) : (barStep % 2 === 0 ? Math.exp(-stepFrac * 2.6) * 0.55 : 0.16);
+              const drive = isHeavy ? 0.34 : 0.25;
+              const sL = (Math.tanh(fastSaw(pChord[0] * t) * 2.4) + Math.tanh(fastSaw(pChord[1] * t) * 2.4) + Math.tanh(fastSaw(pChord[2] * t) * 2.4)) / 3;
+              const sR = (Math.tanh(fastSaw(pChord[0] * 1.004 * t + 0.19) * 2.4) + Math.tanh(fastSaw(pChord[1] * 1.004 * t + 0.19) * 2.4) + Math.tanh(fastSaw(pChord[2] * 1.004 * t + 0.19) * 2.4)) / 3;
+              gL = sL * drive * env;
+              gR = sR * drive * env;
+            }
+
+            // Pads + Lead
+            const padEnv = (mode === 'halftime')
+              ? Math.exp(-((barStep + stepFrac) / 16) * 1.2) * 0.28
+              : ((barStep < 8) ? Math.exp(-((barStep + stepFrac) / 8) * 1.4) * 0.16 : 0);
+            let pL = 0, pR = 0;
+            if (padEnv > 0.001) {
+              pL = (Math.sin(2 * Math.PI * pad[0] * t) + Math.sin(2 * Math.PI * pad[2] * t)) * padEnv * 0.35;
+              pR = (Math.sin(2 * Math.PI * pad[1] * t) + Math.sin(2 * Math.PI * pad[3] * t)) * padEnv * 0.35;
+            }
+
+            let lead = 0;
+            if (mode === 'heavy' && barStep % 2 === 0) {
+              const lf = leadHookNotes[(Math.floor(barStep / 2) + localBar * 2) % leadHookNotes.length];
+              lead = (Math.sin(2 * Math.PI * lf * t) * 0.75 + fastSaw(lf * t) * 0.25) * 0.14 * Math.exp(-stepFrac * 1.2);
+            }
+
+            L[i] = bass + gL + pL + lead * 0.85;
+            R[i] = bass + gR + pR + lead * 1.15;
+          }
+          return { L, R };
+        };
+
+        const grooveHalf = render4BarGroove('halftime');
+        const grooveVerse = render4BarGroove('verse');
+        const grooveHeavy = render4BarGroove('heavy');
+        await yieldToBrowser();
+
+        // Stamp 4-bar loops across the song in < 2ms!
+        for (let bar = 0; bar < totalSections; bar += 4) {
+          const dstStart = bar * barSamples;
+          const copyLen = Math.min(loop4BarSamples, totalSamples - dstStart);
+          if (copyLen <= 0) break;
+          const g = (bar < 8 || (bar >= 48 && bar < 56) || (bar >= 64 && bar < 72))
+            ? grooveHalf
+            : ((bar >= 8 && bar < 24) || (bar >= 72 && bar < 80) ? grooveVerse : grooveHeavy);
+          instL.set(g.L.subarray(0, copyLen), dstStart);
+          instR.set(g.R.subarray(0, copyLen), dstStart);
+        }
+
+        // Fast one-shot drums
+        let rng = 0x51A7F00D;
+        const nextRand = () => {
+          rng = (Math.imul(1664525, rng) + 1013904223) >>> 0;
+          return (rng / 2147483648) - 1;
+        };
+        const makeDrum = (durSec, fn) => {
+          const len = Math.ceil(durSec * sampleRate);
+          const arr = new Float32Array(len);
+          for (let i = 0; i < len; i++) arr[i] = fn(i / sampleRate, nextRand());
+          return arr;
+        };
+        const kickSample = makeDrum(0.24, (t) => Math.sin(2 * Math.PI * (165 * Math.exp(-t * 42) + 44) * t) * 0.90 * Math.exp(-t * 10.5));
+        const snareSample = makeDrum(0.18, (t, n) => (n * 0.68 * Math.exp(-t * 22) + Math.sin(2 * Math.PI * (215 * Math.exp(-t * 18) + 110) * t) * 0.55 * Math.exp(-t * 28)));
+        const hatClosed = makeDrum(0.055, (t, n) => n * 0.24 * Math.exp(-t * 65));
+        const hatOpen = makeDrum(0.20, (t, n) => n * 0.26 * Math.exp(-t * 16));
+        const crashSample = makeDrum(1.2, (t, n) => n * 0.44 * Math.exp(-t * 3.2));
+        const toms = [210, 175, 145, 115].map((f) => makeDrum(0.16, (t) => Math.sin(2 * Math.PI * (f * (1 + 0.38 * Math.exp(-t * 35))) * t) * 0.64 * Math.exp(-t * 14)));
+
+        const stampHit = (buf, startSec, panL, panR, gain = 1.0) => {
+          const s0 = Math.floor(startSec * sampleRate);
+          const end = Math.min(totalSamples, s0 + buf.length);
+          for (let i = s0, j = 0; i < end; i++, j++) {
+            const v = buf[j] * gain;
+            instL[i] += v * panL;
+            instR[i] += v * panR;
+          }
+        };
+
+        for (let bar = 0; bar < totalSections; bar++) {
+          const b0 = bar * barSec;
+          const chordIdx = bar % 4;
+          const isIntro = bar < 8;
+          const isBridge = (bar >= 48 && bar < 56);
+          const isMedleyHook = (bar >= 64 && bar < 72);
+          const isChorus = (bar >= 24 && bar < 40);
+          const isClimax = (bar >= 56 && bar < 64);
+          const isMedleyTrill = (bar >= 80 && bar < 88);
+          const isMedleyPingPong = (bar >= 88 && bar < 96);
+          const isGrandFinale = (bar >= 96);
+
+          if (!isIntro && !isBridge && !isMedleyHook && chordIdx === 0) {
+            stampHit(crashSample, b0, 0.72, 1.15, 0.95);
+          }
+
+          if (isIntro) {
+            if (bar >= 4) {
+              stampHit(hatClosed, b0 + 4 * stepSec, 1.12, 0.85, 0.8);
+              stampHit(hatOpen, b0 + 12 * stepSec, 1.12, 0.85, 0.8);
+              if (bar === 7) {
+                for (let s = 0; s < 16; s += 2) stampHit(snareSample, b0 + s * stepSec, 0.95, 1.05, 0.35 + (s / 16) * 0.65);
+              }
+            }
+          } else if (isBridge || isMedleyHook) {
+            stampHit(kickSample, b0, 1.0, 1.0, 1.0);
+            stampHit(kickSample, b0 + 10 * stepSec, 1.0, 1.0, 0.92);
+            stampHit(snareSample, b0 + 8 * stepSec, 0.94, 1.06, 0.95);
+            for (let s = 0; s < 16; s += 2) stampHit(s === 14 ? hatOpen : hatClosed, b0 + s * stepSec, 1.15, 0.82, 0.85);
+            if (bar === 71) {
+              for (let s = 8; s < 16; s++) stampHit(snareSample, b0 + s * stepSec, 0.9, 1.1, 0.45 + ((s - 8) / 8) * 0.55);
+            }
+          } else {
+            const isHeavy = isChorus || isClimax || isMedleyTrill || isMedleyPingPong || isGrandFinale;
+            const isPhraseEnd = (bar % 4 === 3 && bar !== 103);
+            const kicks = isHeavy ? [0, 2, 6, 8, 10, 14] : [0, 3, 6, 8, 10];
+            for (const ks of kicks) {
+              if (bar === 103 && ks > 8) continue;
+              if (!(isPhraseEnd && ks >= 12)) stampHit(kickSample, b0 + ks * stepSec, 1.0, 1.0, 1.0);
+            }
+            stampHit(snareSample, b0 + 4 * stepSec, 0.94, 1.06, 1.0);
+            if (isPhraseEnd) {
+              stampHit(toms[0], b0 + 12 * stepSec, 1.25, 0.72, 0.95);
+              stampHit(toms[1], b0 + 13 * stepSec, 1.08, 0.90, 0.95);
+              stampHit(toms[2], b0 + 14 * stepSec, 0.90, 1.08, 0.95);
+              stampHit(toms[3], b0 + 15 * stepSec, 0.72, 1.25, 0.95);
+            } else if (bar !== 103) {
+              stampHit(snareSample, b0 + 12 * stepSec, 0.94, 1.06, 1.0);
+            }
+            for (let s = 0; s < 16; s += 2) {
+              if (bar === 103 && s > 8) continue;
+              if (!(isPhraseEnd && s >= 12)) stampHit(s === 14 ? hatOpen : hatClosed, b0 + s * stepSec, 1.15, 0.82, 0.9);
+            }
+            if (bar === 103) {
+              stampHit(kickSample, b0 + 8 * stepSec, 1.1, 1.1, 1.15);
+              stampHit(crashSample, b0 + 8 * stepSec, 1.15, 0.85, 1.15);
+              stampHit(crashSample, b0 + 8 * stepSec, 0.85, 1.15, 1.15);
+            }
+          }
+        }
+
+        // Fast soft-limiter pass (zero trig calls!)
+        for (let i = 0; i < totalSamples; i++) {
+          const l = instL[i] * 1.15;
+          const r = instR[i] * 1.15;
+          instL[i] = (l / (1 + Math.abs(l) * 0.25)) * 0.90;
+          instR[i] = (r / (1 + Math.abs(r) * 0.25)) * 0.90;
+        }
+        await yieldToBrowser();
+
+        const pVoxBuf = audioCtx.createBuffer(1, totalSamples, sampleRate);
+        const oVoxBuf = audioCtx.createBuffer(1, totalSamples, sampleRate);
+        const pVoxData = pVoxBuf.getChannelData(0);
+        const oVoxData = oVoxBuf.getChannelData(0);
+
+        const baseEndSample = Math.min(totalSamples, Math.floor((baseSections * barMs / 1000) * sampleRate));
+        if (realDadVox) {
+          const dSrc = realDadVox.getChannelData(0);
+          oVoxData.set(dSrc.subarray(0, Math.min(baseEndSample, dSrc.length)));
+        } else {
+          stampChromaticSamples(masterFallbackDadEvents, oVoxData, sampleRate, totalSamples, { voiceType: 'dad' });
+        }
+        await yieldToBrowser();
+
+        if (masterDadChroEvents.length > 0) {
+          stampChromaticSamples(masterDadChroEvents, oVoxData, sampleRate, totalSamples, { voiceType: 'dad' });
+        }
+        await yieldToBrowser();
+
+        if (realBfVox) {
+          const fullBobStem = renderBobfriendFromRealBfStem(realBfVox, 0, (baseSections * barMs) / 1000, 0);
+          await yieldToBrowser();
+          const copyLen = Math.min(baseEndSample, fullBobStem.length);
+          pVoxData.set(fullBobStem.subarray(0, copyLen));
+
+          // Fast mute-window zeroing (only iterates over the 3 short mute windows!)
+          for (const [wStart, wEnd] of muteBfRanges) {
+            const s0 = Math.max(0, Math.floor((wStart - 0.025) * sampleRate));
+            const s1 = Math.min(copyLen, Math.ceil((wEnd + 0.025) * sampleRate));
+            const fadeSamples = Math.max(1, Math.floor(0.025 * sampleRate));
+            for (let i = s0; i < s1; i++) {
+              const tSec = i / sampleRate;
+              if (tSec >= wStart && tSec <= wEnd) {
+                pVoxData[i] = 0;
+              } else if (tSec < wStart) {
+                pVoxData[i] *= Math.max(0, (wStart - tSec) / 0.025);
+              } else {
+                pVoxData[i] *= Math.max(0, (tSec - wEnd) / 0.025);
+              }
+            }
+          }
+          await yieldToBrowser();
+          stampChromaticSamples(masterBobChroEvents, pVoxData, sampleRate, totalSamples, { voiceType: 'bobfriend' });
+        } else {
+          stampChromaticSamples(allBobFallbackEvents, pVoxData, sampleRate, totalSamples, { voiceType: 'bobfriend' });
+        }
+
+        stems = { instBuf, pVoxBuf, oVoxBuf };
+        window.__secretModMasterAudio.set('dadbattle_bof_fast', stems);
+      }
+
+      return { chart, instBuf: stems.instBuf, pVoxBuf: stems.pVoxBuf, oVoxBuf: stems.oVoxBuf, effectiveDiff: selectedDiffKey };
+    };
+
+    window.exportModAudio = async function exportModAudio() {
+      const generators = {
+        '8-bit': () => generate8BitSongPackage('hard'),
+        '8-bit-erect': () => generate8BitErectSongPackage('erect'),
+        'hd': () => generateHdSongPackage('hard'),
+        'hd-erect': () => generateHdErectSongPackage('erect'),
+        '4k': () => generate4kSongPackage('hard'),
+        'bopeebo-bof': () => generateBopeeboBofSongPackage('hard'),
+        'fresh-bof': () => generateFreshBofSongPackage('hard'),
+        'dadbattle-bof': () => generateDadbattleBofSongPackage('hard'),
+      };
+      const encodeWav = (audioBuffer) => {
+        const samples = audioBuffer.getChannelData(0); const sr = audioBuffer.sampleRate;
+        const buf = new ArrayBuffer(44 + samples.length * 2); const view = new DataView(buf);
+        const str = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+        str(0, 'RIFF'); view.setUint32(4, 36 + samples.length * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+        view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+        view.setUint32(24, sr, true); view.setUint32(28, sr * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+        str(36, 'data'); view.setUint32(40, samples.length * 2, true);
+        for (let i = 0; i < samples.length; i++) {
+          const s = Math.max(-1, Math.min(1, samples[i]));
+          view.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+        }
+        return new Blob([buf], { type: 'audio/wav' });
+      };
+      const downloadBlob = (blob, name) => {
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+      };
+      for (const [slug, gen] of Object.entries(generators)) {
+        const pkg = await gen();
+        downloadBlob(encodeWav(pkg.instBuf), `${slug}_Inst.wav`);
+        downloadBlob(encodeWav(pkg.pVoxBuf), `${slug}_Voices-bf.wav`);
+        downloadBlob(encodeWav(pkg.oVoxBuf), `${slug}_Voices-opp.wav`);
+      }
+      return 'Exported stems for 8-Bit, 8-Bit (Erect), HD, HD (Erect), 4K, and Bopeebo (BoF Mix)!';
+    };
+
+    const registerModSong = (songMeta, addToFreeplayList = true) => {
+      const catIdx = SONG_CATALOG.findIndex((s) => s.id === songMeta.id);
+      if (catIdx >= 0) SONG_CATALOG[catIdx] = songMeta;
+      else SONG_CATALOG.push(songMeta);
+
+      if (addToFreeplayList) {
+        const fpIdx = FREEPLAY_ITEMS.findIndex((s) => s.id === songMeta.id);
+        if (fpIdx >= 0) FREEPLAY_ITEMS[fpIdx] = { ...songMeta, isRandom: false };
+        else FREEPLAY_ITEMS.push({ ...songMeta, isRandom: false });
+      }
+    };
+
+    const metaBase = { week: 1, album: 'FNF OST VOL 1', stage: 'stage', bf: 'boyfriend', gf: 'gf', opp: charKey, voiceOpp: 'bf', hasErect: false, hasPico: false, difficulties: ['Easy', 'Normal', 'Hard'] };
+
+    registerModSong({
+      ...metaBase,
+      id: `secret_mod_${modSlug}_8bit`,
+      title: '8-Bit',
+      hasErect: true,
+      difficulties: ['Easy', 'Normal', 'Hard', 'Erect', 'Nightmare'],
+      customModGenerator: generate8BitSongPackage,
+    }, true);
+
+    registerModSong({
+      ...metaBase,
+      id: `secret_mod_${modSlug}_8bit-erect`,
+      title: '8-Bit (Erect)',
+      hasErect: true,
+      difficulties: ['Erect', 'Nightmare'],
+      customModGenerator: generate8BitErectSongPackage,
+    }, false);
+
+    registerModSong({
+      ...metaBase,
+      id: `secret_mod_${modSlug}_hd`,
+      title: 'HD',
+      hasErect: true,
+      difficulties: ['Easy', 'Normal', 'Hard', 'Erect', 'Nightmare'],
+      customModGenerator: generateHdSongPackage,
+    }, true);
+
+    registerModSong({
+      ...metaBase,
+      id: `secret_mod_${modSlug}_hd-erect`,
+      title: 'HD (Erect)',
+      hasErect: true,
+      difficulties: ['Erect', 'Nightmare'],
+      customModGenerator: generateHdErectSongPackage,
+    }, false);
+
+    registerModSong({ ...metaBase, id: `secret_mod_${modSlug}_4k`, title: '4K', customModGenerator: generate4kSongPackage }, true);
+
+    registerModSong({
+      ...metaBase,
+      id: `secret_mod_${modSlug}_bopeebo_bof`,
+      title: 'Bopeebo (BoF Mix)',
+      bf: charKey,
+      opp: 'dad',
+      voiceOpp: 'dad',
+      bofMix: true,
+      customModGenerator: generateBopeeboBofSongPackage,
+    }, true);
+
+    registerModSong({
+      ...metaBase,
+      id: `secret_mod_${modSlug}_fresh_bof`,
+      title: 'Fresh (BoF Mix)',
+      bf: charKey,
+      opp: 'dad',
+      voiceOpp: 'dad',
+      bofMix: true,
+      customModGenerator: generateFreshBofSongPackage,
+    }, true);
+
+    registerModSong({
+      ...metaBase,
+      id: `secret_mod_${modSlug}_dadbattle_bof`,
+      title: 'Dadbattle (BoF Mix)',
+      bf: charKey,
+      opp: 'dad',
+      voiceOpp: 'dad',
+      bofMix: true,
+      customModGenerator: generateDadbattleBofSongPackage,
+    }, true);
+
+    if (typeof cachedFpKey !== 'undefined') cachedFpKey = '';
+    showModToast(`MOD LOADED: ${cleanModName.toUpperCase()} + BOPEEBO (BOF MIX)`, '#A855F7');
+    return `Secret mod "${cleanModName}" loaded! Phase-locked WSOLA vocals + native Opponent BF offsets active!`;
+  };
   async function refreshOnlineLobbyList() {
     onlineRefreshButton.disabled = true;
     setOnlineStatus('Loading lobbies-');
@@ -1940,6 +4864,203 @@ export async function init() {
   let cachedFpKey = '';
   let cachedFpList = FREEPLAY_ITEMS;
 
+  let bofCharMenuOpen = false;
+  let bofCharMenuIndex = 0;
+
+  function getPlayableCharOptions() {
+    const opts = [
+      { id: 'bf', name: 'BF', subtitle: 'Boyfriend', iconKey: 'boyfriend', accent: '#38BDF8' },
+      { id: 'pico', name: 'Pico', subtitle: 'Pico Mixes', iconKey: 'pico', accent: '#4ADE80' },
+    ];
+    if (CHARACTER_REGISTRY?.secret_bobfriend) {
+      opts.push({
+        id: 'bof',
+        name: 'BoF',
+        subtitle: CHARACTER_REGISTRY.secret_bobfriend.label || 'Bobfriend',
+        iconKey: 'secret_bobfriend',
+        accent: '#A855F7',
+      });
+    }
+    return opts;
+  }
+
+  function getIconDataUrl(iconKey) {
+    window.__bofIconUrlCache = window.__bofIconUrlCache || new Map();
+    if (window.__bofIconUrlCache.has(iconKey)) return window.__bofIconUrlCache.get(iconKey);
+    const img = iconImages?.[iconKey];
+    if (!img) return '';
+    try {
+      const w = img.naturalWidth || img.width || 300;
+      const h = img.naturalHeight || img.height || 150;
+      const frameW = w >= h * 1.6 ? Math.floor(w / 2) : w;
+      const canvas = document.createElement('canvas');
+      canvas.width = frameW;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, frameW, h, 0, 0, frameW, h);
+      const url = canvas.toDataURL('image/png');
+      window.__bofIconUrlCache.set(iconKey, url);
+      return url;
+    } catch {
+      return '';
+    }
+  }
+
+  function applyFreeplayCharacterSelection(charId) {
+    fpPlayableChar = charId;
+    fpCategoryIdx = Math.min(fpCategoryIdx, getFreeplayCategories().length - 1);
+    fpCharSwitchFlash = 1.0;
+    if (typeof cachedFpKey !== 'undefined') cachedFpKey = '';
+    const updatedList = getFilteredFreeplayItems();
+    fpSelected = Math.min(fpSelected, Math.max(0, updatedList.length - 1));
+    fpSelectedFloat = fpSelected;
+    updateFreeplayPreview();
+  }
+
+  function closeBofCharSelectMenu() {
+    bofCharMenuOpen = false;
+    const el = document.getElementById('mf-char-select-overlay');
+    if (el) el.remove();
+  }
+
+  function renderBofCharSelectMenu() {
+    const opts = getPlayableCharOptions();
+    let overlay = document.getElementById('mf-char-select-overlay');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'mf-char-select-overlay';
+      Object.assign(overlay.style, {
+        position: 'fixed',
+        inset: '0',
+        zIndex: '99998',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: 'rgba(2, 6, 23, 0.72)',
+        backdropFilter: 'blur(6px)',
+        fontFamily: '"Fredoka", "Segoe UI", system-ui, sans-serif',
+      });
+      overlay.addEventListener('click', (ev) => {
+        if (ev.target === overlay) closeBofCharSelectMenu();
+      });
+      document.body.appendChild(overlay);
+    }
+
+    overlay.innerHTML = '';
+    const panel = document.createElement('div');
+    Object.assign(panel.style, {
+      width: '340px',
+      maxWidth: '92vw',
+      borderRadius: '18px',
+      background: 'linear-gradient(180deg, rgba(15, 23, 42, 0.97), rgba(30, 27, 75, 0.97))',
+      border: '2px solid rgba(168, 85, 247, 0.65)',
+      boxShadow: '0 22px 50px rgba(0, 0, 0, 0.75)',
+      padding: '18px',
+      color: '#F8FAFC',
+    });
+
+    const header = document.createElement('div');
+    header.innerHTML = '<div style="font-size:12px;letter-spacing:1.4px;text-transform:uppercase;color:#C084FC;font-weight:700;">Select Character</div><div style="font-size:20px;font-weight:800;margin-top:2px;">Freeplay Roster</div>';
+    header.style.marginBottom = '14px';
+    panel.appendChild(header);
+
+    opts.forEach((opt, idx) => {
+      const selected = idx === bofCharMenuIndex;
+      const active = fpPlayableChar === opt.id;
+      const row = document.createElement('button');
+      row.type = 'button';
+      Object.assign(row.style, {
+        width: '100%',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '12px',
+        padding: '10px 14px',
+        marginBottom: idx === opts.length - 1 ? '0' : '9px',
+        borderRadius: '12px',
+        border: selected ? `2px solid ${opt.accent}` : '2px solid rgba(148, 163, 184, 0.22)',
+        background: selected ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.65)',
+        color: '#F8FAFC',
+        cursor: 'pointer',
+        textAlign: 'left',
+        transform: selected ? 'scale(1.02)' : 'scale(1)',
+        transition: 'all 0.14s ease',
+      });
+
+      const left = document.createElement('div');
+      Object.assign(left.style, { display: 'flex', alignItems: 'center', gap: '12px' });
+
+      const iconUrl = getIconDataUrl(opt.iconKey);
+      if (iconUrl) {
+        const img = document.createElement('img');
+        img.src = iconUrl;
+        Object.assign(img.style, {
+          width: '46px',
+          height: '46px',
+          objectFit: 'contain',
+          filter: selected ? 'drop-shadow(0 2px 8px rgba(0,0,0,0.6))' : 'none',
+        });
+        left.appendChild(img);
+      }
+
+      const textWrap = document.createElement('div');
+      textWrap.innerHTML = `<div style="font-size:18px;font-weight:800;line-height:1.1;color:${selected ? opt.accent : '#F8FAFC'}">${opt.name}</div><div style="font-size:12px;color:#CBD5E1;margin-top:2px;">${opt.subtitle}</div>`;
+      left.appendChild(textWrap);
+      row.appendChild(left);
+
+      if (active) {
+        const badge = document.createElement('span');
+        badge.textContent = 'ACTIVE';
+        Object.assign(badge.style, {
+          fontSize: '10px',
+          fontWeight: '800',
+          letterSpacing: '0.8px',
+          padding: '4px 8px',
+          borderRadius: '999px',
+          background: opt.accent,
+          color: '#090D16',
+        });
+        row.appendChild(badge);
+      }
+
+      row.addEventListener('mouseenter', () => {
+        bofCharMenuIndex = idx;
+        renderBofCharSelectMenu();
+      });
+      row.addEventListener('click', () => {
+        closeBofCharSelectMenu();
+        applyFreeplayCharacterSelection(opt.id);
+      });
+
+      panel.appendChild(row);
+    });
+
+    const footer = document.createElement('div');
+    footer.textContent = '↑/↓ or TAB to Cycle  •  ENTER to Select  •  ESC to Close';
+    Object.assign(footer.style, {
+      marginTop: '12px',
+      textAlign: 'center',
+      fontSize: '11px',
+      color: '#94A3B8',
+      fontWeight: '600',
+    });
+    panel.appendChild(footer);
+
+    overlay.appendChild(panel);
+  }
+
+  function openBofCharSelectMenu() {
+    const opts = getPlayableCharOptions();
+    if (opts.length <= 2) {
+      applyFreeplayCharacterSelection(fpPlayableChar === 'bf' ? 'pico' : 'bf');
+      return;
+    }
+    bofCharMenuOpen = true;
+    const curIdx = opts.findIndex((o) => o.id === fpPlayableChar);
+    bofCharMenuIndex = curIdx >= 0 ? curIdx : 0;
+    renderBofCharSelectMenu();
+  }
+
   function getFreeplayCategories() {
     return fpPlayableChar === 'bf' ? FP_CATEGORIES : FP_CATEGORIES.slice(0, -1);
   }
@@ -1987,11 +5108,15 @@ export async function init() {
   }
 
   function getFilteredFreeplayItems() {
+    if (fpPlayableChar === 'bof') {
+      return FREEPLAY_ITEMS.filter((it) => it && !it.isRandom && (Boolean(it.bofMix) || String(it.id || '').includes('_bof')));
+    }
+    const basePool = FREEPLAY_ITEMS.filter((it) => !it?.bofMix && !String(it?.id || '').includes('_bof'));
     const key = `${fpPlayableChar}_${fpCategoryIdx}`;
     if (key === cachedFpKey) return cachedFpList;
 
     const cat = getFreeplayCategories()[fpCategoryIdx] || 'ALL';
-    cachedFpList = FREEPLAY_ITEMS.filter((i) => {
+    cachedFpList = basePool.filter((i) => {
       if (i.isRandom) return cat !== 'BF MIXES' || fpPlayableChar === 'bf';
       if (fpPlayableChar === 'pico' && !i.hasPico) return false;
       if (fpPlayableChar === 'bf' && i.week === 8 && !i.bfMix) return false;
@@ -2366,14 +5491,23 @@ export async function init() {
     fpPreviewDebounceTimer = setTimeout(async () => {
       fpPreviewDebounceTimer = null;
       if (token !== fpPreviewToken || gameState !== 'freeplay') return;
-      const stems = useBfMix
-        ? ['Inst-bf', 'Inst']
-        : (wantsErect
-          ? ['Inst-erect', 'Inst']
-          : (wantsPico ? ['Inst-pico', 'Inst-Pico', 'Inst'] : ['Inst']));
-      const buf = await loadSongStem(audioCtx, item.id, stems);
+      const songMeta = (typeof item.customModGenerator === 'function')
+        ? item
+        : SONG_CATALOG.find((s) => s.id === item.id);
+      let buf = null;
+      if (typeof songMeta?.customModGenerator === 'function') {
+        const modPkg = await songMeta.customModGenerator(diff);
+        buf = modPkg?.instBuf || null;
+      } else {
+        const stems = useBfMix
+          ? ['Inst-bf', 'Inst']
+          : (wantsErect
+            ? ['Inst-erect', 'Inst']
+            : (wantsPico ? ['Inst-pico', 'Inst-Pico', 'Inst'] : ['Inst']));
+        buf = await loadSongStem(audioCtx, item.id, stems);
+      }
       if (token !== fpPreviewToken || gameState !== 'freeplay') return;
-      if (buf) playLoopBuffer(buf, 12, 0.65);
+      if (buf) playLoopBuffer(buf, buf.duration > 20 ? 12 : 0, 0.65);
     }, 140);
   }
 
@@ -2415,6 +5549,19 @@ export async function init() {
   }
 
   async function loadSongPackage(songMeta, diffName, charVar = 'bf') {
+    const isBofSelected = (charVar === 'bof' || fpPlayableChar === 'bof') && songMeta?.opp !== 'secret_bobfriend';
+    const effectiveSongMeta = isBofSelected
+      ? { ...songMeta, bf: 'secret_bobfriend' }
+      : songMeta;
+    if (typeof window.__syncBobfriendSideOffsets === 'function') {
+      const p1 = effectiveSongMeta?.bf || (charVar === 'pico' ? 'pico' : 'boyfriend');
+      const p2 = effectiveSongMeta?.opp || '';
+      window.__syncBobfriendSideOffsets(p1, p2);
+    }
+    songMeta = effectiveSongMeta;
+    if (typeof songMeta?.customModGenerator === 'function') {
+      return await songMeta.customModGenerator(diffName, charVar);
+    }
     const id = songMeta.id;
     const wantsPico = charVar === 'pico' && songMeta.hasPico;
     const isHellDiff = diffName === 'hell' && songSupportsHell(songMeta); const isSpecialDiff = diffName === 'erect' || diffName === 'nightmare' || isHellDiff;
@@ -2823,7 +5970,9 @@ export async function init() {
     await new Promise((r) => setTimeout(r, 0));
 
     fpReturnMode = returnMode;
-    activeSongMeta = songMeta;
+    activeSongMeta = ((charVariation === 'bof' || fpPlayableChar === 'bof') && songMeta?.opp !== 'secret_bobfriend')
+      ? { ...songMeta, bf: 'secret_bobfriend' }
+      : songMeta;
     activeCharVariation = charVariation;
     const wantsErectStage = (
       (effectiveDiffName === 'erect' || effectiveDiffName === 'nightmare') &&
@@ -3388,15 +6537,28 @@ export async function init() {
 
     if (gameState === 'freeplay') {
       const list = getFilteredFreeplayItems();
+      if (bofCharMenuOpen) {
+        e.preventDefault();
+        const opts = getPlayableCharOptions();
+        if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+          bofCharMenuIndex = (bofCharMenuIndex - 1 + opts.length) % opts.length;
+          renderBofCharSelectMenu();
+        } else if (e.code === 'ArrowDown' || e.code === 'KeyS' || e.code === 'Tab') {
+          bofCharMenuIndex = (bofCharMenuIndex + 1) % opts.length;
+          renderBofCharSelectMenu();
+        } else if (e.code === 'Enter' || e.code === 'Space') {
+          const chosen = opts[bofCharMenuIndex];
+          closeBofCharSelectMenu();
+          if (chosen) applyFreeplayCharacterSelection(chosen.id);
+        } else if (e.code === 'Escape') {
+          closeBofCharSelectMenu();
+        }
+        return;
+      }
+
       if (e.code === 'Tab' && !onlineSongPickMode) {
         e.preventDefault();
-        fpPlayableChar = fpPlayableChar === 'bf' ? 'pico' : 'bf';
-        fpCategoryIdx = Math.min(fpCategoryIdx, getFreeplayCategories().length - 1);
-        fpCharSwitchFlash = 1.0;
-        const updatedList = getFilteredFreeplayItems();
-        fpSelected = Math.min(fpSelected, updatedList.length - 1);
-        fpSelectedFloat = fpSelected;
-        updateFreeplayPreview();
+        openBofCharSelectMenu();
       } else if (e.code === 'Escape') {
         exitFreeplayScreen();
       } else if (e.code === 'ArrowUp' || e.code === 'KeyW') {
@@ -5845,13 +9007,7 @@ function renderNoteColorsMenu() {
           }
         } else if (gameState === 'freeplay') {
           if (box.action === 'toggleChar' && !onlineSongPickMode) {
-            fpPlayableChar = fpPlayableChar === 'bf' ? 'pico' : 'bf';
-            fpCategoryIdx = Math.min(fpCategoryIdx, getFreeplayCategories().length - 1);
-            fpCharSwitchFlash = 1.0;
-            const updatedList = getFilteredFreeplayItems();
-            fpSelected = Math.min(fpSelected, updatedList.length - 1);
-            fpSelectedFloat = fpSelected;
-            updateFreeplayPreview();
+            openBofCharSelectMenu();
           } else if (box.action === 'diffLeft') {
             const _aDiffsL = getAllowedFreeplayDiffs(getFilteredFreeplayItems()[fpSelected]); const _curL = Math.max(0, _aDiffsL.indexOf(getEffectiveFreeplayDiff(getFilteredFreeplayItems()[fpSelected], FREEPLAY_DIFFS[fpDiffIdx]))); fpDiffIdx = FREEPLAY_DIFFS.indexOf(_aDiffsL[(_curL - 1 + _aDiffsL.length) % _aDiffsL.length]);
             updateFreeplayPreview();
@@ -6787,6 +9943,60 @@ function renderNoteColorsMenu() {
     ctx.fillText('BACK (ESC)', 1183, 685);
   }
 
+  const __bofDjCanvasCache = new WeakMap();
+  let __bofDjAnimateRenderer = null;
+  function getActiveDjAnimateRenderer() {
+    if (fpPlayableChar !== 'bof' || !djAnimateRenderer || !fpDjSpriteImg) return djAnimateRenderer;
+    if (!__bofDjAnimateRenderer) {
+      const recolored = getBofRecoloredDjSource(fpDjSpriteImg);
+      if (recolored && recolored !== fpDjSpriteImg) {
+        __bofDjAnimateRenderer = new AnimateAtlasRenderer(fpDjAnimJson, fpDjSpriteJson, recolored);
+      }
+    }
+    return __bofDjAnimateRenderer || djAnimateRenderer;
+  }
+
+  const __bofDjAtlasCache = new WeakMap();
+  function getBofRecoloredDjAtlas(atlas) {
+    const srcImg = atlas?.img || atlas?.image || atlas?.spritemap; if (!atlas || !srcImg) return atlas;
+    if (__bofDjAtlasCache.has(atlas)) return __bofDjAtlasCache.get(atlas);
+    const recoloredImg = getBofRecoloredDjSource(srcImg);
+    if (!recoloredImg || recoloredImg === srcImg) return atlas;
+    const cloned = { ...atlas, ...(atlas.img ? { img: recoloredImg } : {}), ...(atlas.image ? { image: recoloredImg } : {}), ...(atlas.spritemap ? { spritemap: recoloredImg } : {}) };
+    __bofDjAtlasCache.set(atlas, cloned);
+    return cloned;
+  }
+  function getBofRecoloredDjSource(img) {
+    if (!img) return img;
+    const w = img.naturalWidth || img.width || 0;
+    const h = img.naturalHeight || img.height || 0;
+    if (!w || !h) return img;
+    if (__bofDjCanvasCache.has(img)) return __bofDjCanvasCache.get(img);
+    try {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const cctx = c.getContext('2d');
+      cctx.drawImage(img, 0, 0);
+      const imgData = cctx.getImageData(0, 0, w, h);
+      const d = imgData.data;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] < 10) continue;
+        const r = d[i], g = d[i + 1], b = d[i + 2];
+        // Target BF's cyan/blue hair & cap-strap pixels without touching skin, red hat, or turntables
+        if (b > 115 && (b - r) > 38 && b >= g) {
+          d[i]     = Math.min(255, Math.round(r * 0.45 + b * 0.62));
+          d[i + 1] = Math.max(0,   Math.round(g * 0.28));
+          d[i + 2] = Math.min(255, Math.round(b * 0.96 + 12));
+        }
+      }
+      cctx.putImageData(imgData, 0, 0);
+      __bofDjCanvasCache.set(img, c);
+      return c;
+    } catch {
+      return img;
+    }
+  }
   function renderFreeplayScreen(dt, now) {
     hoverBoxes = [];
     if (fpCharSwitchFlash > 0) fpCharSwitchFlash = Math.max(0, fpCharSwitchFlash - dt * 2.8);
@@ -6831,8 +10041,8 @@ function renderNoteColorsMenu() {
     drawTiledMarquee(fpLowerLoopImg, 365, 32);
     ctx.restore();
 
-    if (!isPicoMode && djAnimateRenderer.valid) {
-      djAnimateRenderer.drawAtBottomCenter(ctx, 215, 718, 435, now / 1000);
+    if (!isPicoMode && getActiveDjAnimateRenderer().valid) {
+      getActiveDjAnimateRenderer().drawAtBottomCenter(ctx, 215, 718, 435, now / 1000);
     } else if (isPicoMode && loadedCharCache.has('pico')) {
       const pCache = loadedCharCache.get('pico');
       const idleFrames = getAtlasAnimFrames(pCache.atlas, 'Pico Idle Dance');
@@ -6883,7 +10093,7 @@ function renderNoteColorsMenu() {
     if (starCount > 0) {
       for (let i = 0; i < starCount; i++) {
         ctx.drawImage(
-          fpStarsImg,
+          (fpPlayableChar === 'bof' ? getBofRecoloredDjSource(fpStarsImg) : fpStarsImg),
           0, 75, 58, 57,
           startX + i * (starSize + starGap), starY, starSize, starSize
         );
@@ -7047,13 +10257,13 @@ function renderNoteColorsMenu() {
     ctx.fillStyle = onlineSongPickMode ? '#164E63' : isPicoMode ? '#365314' : '#1E293B';
     ctx.fill();
     ctx.lineWidth = 2;
-    ctx.strokeStyle = onlineSongPickMode ? '#67E8F9' : isPicoMode ? '#A3E635' : '#38BDF8';
+    ctx.strokeStyle = onlineSongPickMode ? '#67E8F9' : isPicoMode ? '#A3E635' : (fpPlayableChar === 'bof' ? '#C084FC' : '#38BDF8');
     ctx.stroke();
     ctx.textAlign = 'center';
     ctx.font = 'bold 17px "VCR OSD Mono", "Segoe UI", sans-serif';
-    ctx.fillStyle = onlineSongPickMode ? '#A5F3FC' : isPicoMode ? '#BEF264' : '#7DD3FC';
+    ctx.fillStyle = onlineSongPickMode ? '#A5F3FC' : isPicoMode ? '#BEF264' : (fpPlayableChar === 'bof' ? '#C084FC' : '#7DD3FC');
     ctx.fillText(
-      onlineSongPickMode ? 'ENTER: PICK SONG / MIX' : `[TAB] CHAR: ${isPicoMode ? 'PICO' : 'BOYFRIEND'}`,
+      onlineSongPickMode ? 'ENTER: PICK SONG / MIX' : `[TAB] CHAR: ${(fpPlayableChar === 'pico' ? 'PICO' : (fpPlayableChar === 'bof' ? 'BOBFRIEND' : 'BOYFRIEND'))}`,
       410,
       37,
     );
