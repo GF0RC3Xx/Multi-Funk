@@ -1,4 +1,4 @@
-﻿import { CANVAS_HEIGHT, CANVAS_WIDTH, OPPONENT_KEYS } from './game-data.js';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, OPPONENT_KEYS } from './game-data.js';
 
 export const canvas = document.getElementById('gameCanvas');
 export const ctx = canvas.getContext('2d', { alpha: false });
@@ -49,6 +49,29 @@ export function drawShadowText(text, x, y, fill = '#FFFFFF', shadowOffset = 2) {
 // 1. PERSISTENT PREFS & IN-MEMORY CACHED HIGH SCORES
 // ============================================================================
 
+export const DEFAULT_KEYBINDS_BY_COUNT = {
+  1: ['Space'],
+  2: ['KeyA', 'KeyD'],
+  3: ['KeyA', 'Space', 'KeyD'],
+  4: ['KeyA', 'KeyS', 'KeyW', 'KeyD'],
+  5: ['KeyA', 'KeyS', 'Space', 'KeyW', 'KeyD'],
+  6: ['KeyS', 'KeyD', 'KeyF', 'KeyJ', 'KeyK', 'KeyL'],
+  7: ['KeyS', 'KeyD', 'KeyF', 'Space', 'KeyJ', 'KeyK', 'KeyL'],
+  8: ['KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyH', 'KeyJ', 'KeyK', 'KeyL'],
+  9: ['KeyA', 'KeyS', 'KeyD', 'KeyF', 'Space', 'KeyH', 'KeyJ', 'KeyK', 'KeyL'],
+};
+
+export function getActiveKeybinds(prefs) {
+  const kc = Math.max(1, Math.min(9, Number(prefs?.keyCount) || 4));
+  if (kc === 4 && Array.isArray(prefs?.keybinds) && prefs.keybinds.length === 4) {
+    return prefs.keybinds;
+  }
+  const map = prefs?.keybindsByCount;
+  if (map && Array.isArray(map[kc]) && map[kc].length === kc) {
+    return map[kc];
+  }
+  return [...(DEFAULT_KEYBINDS_BY_COUNT[kc] || DEFAULT_KEYBINDS_BY_COUNT[4])];
+}
 const VALID_FPS_CAPS = [30, 45, 60, 75, 90, 120, 0];
 
 const DEFAULT_PREFS = {
@@ -61,6 +84,8 @@ const DEFAULT_PREFS = {
   opponentId: 'auto',
   noteOffset: 0,
   comboOffset: [0, 0, 0, 0],
+  keyCount: 4,
+  keybindsByCount: JSON.parse(JSON.stringify(DEFAULT_KEYBINDS_BY_COUNT)),
   keybinds: ['KeyA', 'KeyS', 'KeyW', 'KeyD'],
   fpsCap: 60,
   showFps: true,
@@ -127,6 +152,21 @@ export function loadPrefs() {
       comboOffset: Array.isArray(saved.comboOffset) && saved.comboOffset.length === 4
         ? saved.comboOffset.map(Number)
         : [0, 0, 0, 0],
+      keyCount: Math.max(1, Math.min(9, Number(saved.keyCount) || 4)),
+      keybindsByCount: (() => {
+        const out = JSON.parse(JSON.stringify(DEFAULT_KEYBINDS_BY_COUNT));
+        if (saved.keybindsByCount && typeof saved.keybindsByCount === 'object') {
+          for (let k = 1; k <= 9; k++) {
+            if (Array.isArray(saved.keybindsByCount[k]) && saved.keybindsByCount[k].length === k) {
+              out[k] = [...saved.keybindsByCount[k]];
+            }
+          }
+        }
+        if (Array.isArray(saved.keybinds) && saved.keybinds.length === 4) {
+          out[4] = [...saved.keybinds];
+        }
+        return out;
+      })(),
       keybinds: Array.isArray(saved.keybinds) && saved.keybinds.length === 4
         ? saved.keybinds
         : [...DEFAULT_PREFS.keybinds],
@@ -252,3 +292,4 @@ export function formatKeyCode(code) {
   };
   return map[code] || code.toUpperCase();
 }
+

@@ -1,0 +1,14 @@
+{
+  "animations": [
+    { "anim": "idle", "name": "BF Super idle dance instance 1", "fps": 24, "loop": false, "offsets": [0, 0] },
+    { "anim": "singLEFT", "name": "BF NOTE LEFT instance 1", "fps": 24, "loop": false, "offsets": [0, 0] },
+    { "anim": "singDOWN", "name": "BF NOTE DOWN instance 1", "fps": 24, "loop": false, "offsets": [0, 0] },
+    { "anim": "singUP", "name": "BF NOTE UP instance 1", "fps": 24, "loop": false, "offsets": [0, 0] },
+    { "anim": "singRIGHT", "name": "BF NOTE RIGHT instance 1", "fps": 24, "loop": false, "offsets": [0, 0] }
+  ],
+  "flip_x": true,
+  "no_antialiasing": false,
+  "position": [0, 350],
+  "scale": 1,
+  "sing_duration": 4
+}

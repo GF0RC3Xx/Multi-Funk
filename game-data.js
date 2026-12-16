@@ -12,6 +12,8 @@ export const PATHS = {
   phillyStreetsErectJson: './stages/phillyStreets/phillyStreetsErect.json',
   noteXml: './note/NOTE_assets.xml',
   noteImg: './note/NOTE_assets.png',
+  note9kXml: './note/NOTE9K_assets.xml',
+  note9kImg: './note/NOTE9K_assets.png',
 
   // Fonts & Gameplay UI
   fontVcr: './assets/fonts/vcr.ttf',
@@ -153,6 +155,15 @@ export const CHARACTER_REGISTRY = {
     img: './characters/boyfriend/BOYFRIEND.png',
     icon: './assets/icons/icon-bf.png',
     color: '#31B0D1',
+  },
+  'super-bf': {
+    label: 'Super BF',
+    json: './characters/super-bf/super-bf.json',
+    xml: './characters/super-bf/Super_BoyFriend_Assets.xml',
+    img: './characters/super-bf/Super_BoyFriend_Assets.png',
+    icon: './assets/icons/icon-bf.png',
+    color: '#FFD838',
+    fallback: 'boyfriend',
   },
   bf26: {
     label: 'BF (2026 Remaster)',
@@ -481,4 +492,6 @@ export const STORY_WEEKS = [
   { id: 'wiik2', title: 'WIIK 2', tracks: ['sporting', 'boxing-match'], opp: 'boxingmatt', bf: 'boxing_bf' },
   { id: 'wiikz', title: 'WIIK Z', tracks: ['shimmy', 'combat', 'one-hit'], opp: 'swordmatt', bf: 'bfmii', hideGf: true },
 ];
+
+
 
