@@ -608,7 +608,7 @@ export function parseAnyChart(rawJson, metadataJson = null, difficulty = 'hard',
     });
 
     if (Array.isArray(sec.sectionNotes)) {
-      const secHasNativeMK = kc > 4 && sec.sectionNotes.some((arr) => (arr[1] || 0) >= 8);
+      const secHasNativeMK = kc > 4 && (Number(songData.keyCount) === kc || sec.sectionNotes.some((arr) => (arr[1] || 0) >= 8));
       for (const noteArr of sec.sectionNotes) {
         const strumTimeSec = noteArr[0] / 1000;
         const rawData = noteArr[1];

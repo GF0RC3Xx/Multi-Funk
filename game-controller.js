@@ -1003,6 +1003,31 @@ export async function init() {
     swapLeftRight: false,
   });
   let activePlayerId = 'boyfriend';
+  let superBfSwapped = false;
+  let superBfBrightness = 1;
+  let superBfSwapHelper = null;
+
+  function getOppTagTeamMode(noteTimeSec) {
+    const barSec = (4 * 60) / Math.max(1, activeChart?.bpm || 165);
+    const bar = Math.floor((Number(noteTimeSec || 0) + 0.02) / barSec);
+    if (activeSongMeta?.oppPartner === 'keith' && String(activeSongMeta?.id || '').includes('out_funked')) {
+      // Both sing on climax duet bars, pre-drop riser hit, and final ending bars
+      if ((bar >= 88 && bar <= 95) || bar >= 110 || (bar >= 76 && bar <= 77) || (bar >= 58 && bar <= 59)) return 'both';
+      // Keith takes alternating phrases & the higher-octave Verse 2 bars
+      if (
+        bar === 12 || bar === 13 || bar === 20 || bar === 21 ||
+        bar === 26 || bar === 30 ||
+        (bar >= 32 && bar < 48 && bar % 4 === 2) ||
+        bar === 50 || bar === 51 || bar === 56 || bar === 57 ||
+        bar === 68 || bar === 69 ||
+        bar === 82 || bar === 86 ||
+        bar === 98 || bar === 99 ||
+        bar === 106 || bar === 107
+      ) return 'keith';
+      return 'bof';
+    }
+    return (Math.floor(bar / 2) % 2 === 0) ? 'bof' : 'keith';
+  }
   let girlfriend = null;
   let boyfriendPartner = null;
   let opponentChar = null;
@@ -1107,6 +1132,10 @@ export async function init() {
       isVSliceStage && Array.isArray(stageBfPos) ? stageBfPos[1] : null
     );
 
+    if (typeof window.__syncBobfriendSideOffsets === 'function') {
+      window.__syncBobfriendSideOffsets(bfKey, oppKey, oppPartnerKey);
+    }
+
     if (pEntry) {
       const cfg = pEntry.cfg || CHARACTER_REGISTRY[bfKey] || {};
       const pPos = isBlazinBrawl
@@ -1132,6 +1161,39 @@ export async function init() {
       });
       activePlayerId = bfKey;
       if (!isBlazinBrawl) alignBfSkinFloor(boyfriend, bfKey, bfStagePos);
+      superBfSwapped = false;
+      superBfBrightness = 1;
+      superBfSwapHelper = (targetKey) => {
+        const nextEntry = loadedCharCache.get(targetKey);
+        if (!nextEntry || !boyfriend) return false;
+        const nextCfg = nextEntry.cfg || CHARACTER_REGISTRY[targetKey] || {};
+        const nextPos = Array.isArray(stageBfPos) ? stageBfPos : (nextCfg.stagePosOverride || bfStagePos);
+        const prevAnim = (typeof boyfriend.curAnim === 'string')
+          ? boyfriend.curAnim
+          : (typeof boyfriend.currentAnim === 'string' ? boyfriend.currentAnim : null);
+        boyfriend = new FNFCharacter(nextEntry.json, nextEntry.atlas, nextPos, {
+          isPlayer: true,
+          swapLeftRight: false,
+          pixelArt: nextEntry.pixel,
+          useRawStagePos: !Array.isArray(stageBfPos) && Boolean(nextCfg.stagePosOverride),
+          forceFlipX: nextCfg.forceFlipX !== undefined ? nextCfg.forceFlipX : null,
+          anchorBottomCenter: Boolean(nextCfg.anchorBottomCenter) || skySkinKeys.includes(targetKey),
+          groundY: nextCfg.groundY ?? null,
+          fallbackAnims: nextCfg.defaultJson?.animations || null,
+          animationRenderer: nextEntry.animationRenderer || null,
+        });
+        activePlayerId = targetKey;
+        if (boyfriend.atlas) boyfriend.atlas.useTrimmedCache = true;
+        if (typeof boyfriend.prebakeFrames === 'function' && !(targetKey === 'super-bf' && window.__superBfWarmAtlas === boyfriend.atlas)) {
+          boyfriend.prebakeFrames();
+        }
+        if (!isBlazinBrawl) alignBfSkinFloor(boyfriend, targetKey, bfStagePos);
+        if (typeof boyfriend.dance === 'function') boyfriend.dance(true);
+        if (prevAnim && prevAnim.startsWith('sing')) {
+          boyfriend.playAnim(prevAnim, true, false);
+        }
+        return true;
+      };
     }
 
     if (!gfKey || activeStageId === 'unknownnew') {
@@ -1226,6 +1288,10 @@ export async function init() {
         animationRenderer: opp2Entry.animationRenderer || null,
       });
       alignBfSkinFloor(opponentPartner, oppPartnerKey, [oppStagePos[0] - 155, oppStagePos[1] - 25]);
+      if (opponentChar && !isBlazinBrawl) {
+        opponentChar.y -= 60;
+        opponentPartner.y = opponentChar.y + 45;
+      }
     } else {
       opponentPartner = null;
     }
@@ -1833,18 +1899,72 @@ export async function init() {
       return out;
     };
 
-    const purpleSheet = buildPurpleSheet(origBfImg);
-    if (iconImages.boyfriend) iconImages[charKey] = buildPurpleSheet(iconImages.boyfriend) || iconImages.boyfriend;
+    const loadModImage = (src) => new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+
+    const [customBofSheet, customBofIcon] = await Promise.all([
+      loadModImage('./characters/bof/BOF.png'),
+      loadModImage('./assets/icons/icon-bof.png'),
+    ]);
+
+    const purpleSheet = customBofSheet || buildPurpleSheet(origBfImg);
+    if (customBofIcon) iconImages[charKey] = customBofIcon;
+    else if (iconImages.boyfriend) iconImages[charKey] = buildPurpleSheet(iconImages.boyfriend) || iconImages.boyfriend;
 
     // 1. Register Bobfriend (inherits standard BF offsets for player side)
     CHARACTER_REGISTRY[charKey] = { ...CHARACTER_REGISTRY.boyfriend, label: cleanModName, color: 'rgb(168, 85, 247)', isBobfriendClone: true }; if (!boyfriendSkinKeys.includes(charKey)) boyfriendSkinKeys.push(charKey);
     const clonedJson = JSON.parse(JSON.stringify(baseBf.json));
     loadedCharCache.set(charKey, {
       json: clonedJson,
-      atlas: { frames: (baseBf.atlas.frames || []).map((f) => ({ ...f })), image: purpleSheet, cache: new Map(), trimmedCache: new Map(), useTrimmedCache: false },
+      atlas: { frames: (baseBf.atlas.frames || []).map((f) => ({ ...f, baked: null })), image: purpleSheet, cache: new Map(), trimmedCache: new Map(), useTrimmedCache: false },
       pixel: false, cfg: CHARACTER_REGISTRY[charKey], animationRenderer: null,
     });
     originalCharImages.set(charKey, { atlasImg: purpleSheet, animImg: null });
+
+    // 1b. Register Keith (uses pre-recolored KEITH.png + icon-keith.png, inherits BF offsets)
+    const keithKey = 'keith';
+    CHARACTER_REGISTRY[keithKey] = {
+      ...CHARACTER_REGISTRY.boyfriend,
+      label: 'Keith',
+      color: 'rgb(34, 197, 94)',
+      isBobfriendClone: true,
+    };
+    if (!boyfriendSkinKeys.includes(keithKey)) boyfriendSkinKeys.push(keithKey);
+    const keithImg = new Image();
+    keithImg.onload = () => {
+      const ke = loadedCharCache.get(keithKey);
+      if (ke?.atlas && keithImg.naturalWidth > 0) {
+        if (Array.isArray(ke.atlas.frames)) {
+          for (const f of ke.atlas.frames) { if (f && f.baked) f.baked = null; }
+        }
+        ke.atlas.useTrimmedCache = true;
+      }
+    };
+    keithImg.src = 'characters/keith/KEITH.png';
+    const keithIconImg = new Image();
+    keithIconImg.src = 'assets/icons/icon-keith.png';
+    keithIconImg.onload = () => { iconImages[keithKey] = keithIconImg; };
+    const keithJson = JSON.parse(JSON.stringify(baseBf.json));
+    loadedCharCache.set(keithKey, {
+      json: keithJson,
+      atlas: {
+        frames: (baseBf.atlas.frames || []).map((f) => ({ ...f, baked: null })),
+        image: keithImg,
+        cache: new Map(),
+        trimmedCache: new Map(),
+        useTrimmedCache: false,
+      },
+      pixel: false,
+      cfg: CHARACTER_REGISTRY[keithKey],
+      animationRenderer: null,
+    });
+    originalCharImages.set(keithKey, { atlasImg: keithImg, animImg: null });
+
+    
 
     // 2. Dynamic Opponent/Player Offset & Left/Right Synchronizer (immutable base values)
     const applyBfSideOffsets = (charEntry, isOpponentSlot, swapLeftRight = false) => {
@@ -1914,29 +2034,38 @@ export async function init() {
       }
     };
 
-    const syncAllBobfriendSideOffsets = (p1Id, p2Id) => {
+    const syncAllBobfriendSideOffsets = (p1Id, p2Id, p2PartnerId = '') => {
       const bfEntry = loadedCharCache.get('boyfriend');
       if (bfEntry) applyBfSideOffsets(bfEntry, p2Id === 'boyfriend', false);
       const bobEntry = loadedCharCache.get(charKey);
-      if (bobEntry) applyBfSideOffsets(bobEntry, p2Id === charKey, true);
+      if (bobEntry) applyBfSideOffsets(bobEntry, p2Id === charKey, false);
+      const keithEntry = loadedCharCache.get(keithKey);
+      if (keithEntry) applyBfSideOffsets(keithEntry, p2Id === keithKey || p2PartnerId === keithKey, false);
+      const superBfEntry = window.__superBfCloneEntry || loadedCharCache.get('super-bf');
+      if (superBfEntry) applyBfSideOffsets(superBfEntry, p2Id === 'super-bf', false);
     };
+    window.__syncBobfriendSideOffsets = syncAllBobfriendSideOffsets;
 
-    // Start Bobfriend in player-side base offsets; sync automatically whenever a chart/character loads
-    applyBfSideOffsets(loadedCharCache.get(charKey), false, true);
+    // Initialize clones cleanly on player-side base offsets
+    applyBfSideOffsets(loadedCharCache.get(charKey), false, false);
+    applyBfSideOffsets(loadedCharCache.get(keithKey), false, false);
+    applyBfSideOffsets(loadedCharCache.get('super-bf'), false, false);
 
     if (typeof ensureCharacterLoaded === 'function') {
       const baseEnsureCharacterLoaded = window.__origEnsureCharacterLoaded || ensureCharacterLoaded;
       window.__origEnsureCharacterLoaded = baseEnsureCharacterLoaded;
       ensureCharacterLoaded = async function patchedEnsureCharacterLoaded(charId, ...rest) {
+        
         const entry = await baseEnsureCharacterLoaded.call(this, charId, ...rest);
-        if ((charId === 'boyfriend' || charId === charKey) && entry) {
+        if ((charId === 'boyfriend' || charId === charKey || charId === keithKey || charId === 'super-bf') && entry) {
           const p2 = (typeof activeSongMeta !== 'undefined' && activeSongMeta?.opp)
             || (typeof currentChart !== 'undefined' && currentChart?.player2)
             || '';
+          const p2Partner = (typeof activeSongMeta !== 'undefined' && activeSongMeta?.oppPartner) || '';
           const p1 = (typeof activeSongMeta !== 'undefined' && activeSongMeta?.bf)
             || (typeof currentChart !== 'undefined' && currentChart?.player1)
             || '';
-          syncAllBobfriendSideOffsets(p1, p2);
+          syncAllBobfriendSideOffsets(p1, p2, p2Partner);
         }
         return entry;
       };
@@ -2067,8 +2196,10 @@ export async function init() {
 
     const loadDadChromaticScale = async () => {
       if (window.__dadChromaticLoaded && window.__dadChromaticCache?.size > 0) return;
+      if (window.__dadChromaticPromise) return window.__dadChromaticPromise;
       window.__dadChromaticLoaded = true;
       window.__dadChromaticCache = new Map();
+      window.__dadChromaticPromise = (async () => {
 
       const candidates = [
         { url: './sounds/chromatics/dad/DAD (EXTENDED) CHROMATIC SCALE.mp3', fallbackStartMidi: 36 },
@@ -2158,12 +2289,16 @@ export async function init() {
           }
         } catch {}
       }
+      })().finally(() => { window.__dadChromaticPromise = null; });
+      return window.__dadChromaticPromise;
     };
 
     const loadSpookyChromaticScale = async () => {
       if (window.__spookyChromaticLoaded && window.__spookyChromaticCache?.size > 0) return;
+      if (window.__spookyChromaticPromise) return window.__spookyChromaticPromise;
       window.__spookyChromaticLoaded = true;
       window.__spookyChromaticCache = new Map();
+      window.__spookyChromaticPromise = (async () => {
 
       const candidates = [
         { url: './sounds/chromatics/Spooky Kids.wav', fallbackStartMidi: 48 },
@@ -2251,6 +2386,8 @@ export async function init() {
           }
         } catch {}
       }
+      })().finally(() => { window.__spookyChromaticPromise = null; });
+      return window.__spookyChromaticPromise;
     };
 
     const loadChromaticMidis = async (midis) => {
@@ -2301,6 +2438,7 @@ export async function init() {
             ? window.__dadChromaticCache
             : window.__bfChromaticCache));
 
+      if (!cache || !cache.size) return;
       const laneVowelOffsetsMs = [0, 14, 28, 8];
       const lanePitchNudge = [0.996, 0.992, 1.005, 1.002];
 
@@ -2492,6 +2630,7 @@ export async function init() {
       chart.events = [];
 
       let stems = window.__secretModMasterAudio.get('8bit');
+      if (!stems) stems = await __bofTryLoadLocalFiles('8-bit', 'opp');
       if (!stems) {
         await loadChromaticMidis(ALL_CHRO_MIDIS);
         const sampleRate = 22050; const totalSamples = Math.ceil(totalDuration * sampleRate);
@@ -2657,6 +2796,7 @@ export async function init() {
       chart.events = [];
 
       let stems = window.__secretModMasterAudio.get('8bit_erect');
+      if (!stems) stems = await __bofTryLoadLocalFiles('8-bit-erect', 'opp');
       if (!stems) {
         await loadChromaticMidis(ALL_CHRO_MIDIS);
         const sampleRate = 22050; const totalSamples = Math.ceil(totalDuration * sampleRate);
@@ -2823,6 +2963,7 @@ export async function init() {
       chart.events = [];
 
       let stems = window.__secretModMasterAudio.get('hd');
+      if (!stems) stems = await __bofTryLoadLocalFiles('hd', 'opp');
       if (!stems) {
         await loadChromaticMidis(ALL_CHRO_MIDIS);
         const sampleRate = 22050; const totalSamples = Math.ceil(totalDuration * sampleRate);
@@ -2973,6 +3114,7 @@ export async function init() {
       chart.events = [];
 
       let stems = window.__secretModMasterAudio.get('hd_erect');
+      if (!stems) stems = await __bofTryLoadLocalFiles('hd-erect', 'opp');
       if (!stems) {
         await loadChromaticMidis(ALL_CHRO_MIDIS);
         const sampleRate = 22050; const totalSamples = Math.ceil(totalDuration * sampleRate);
@@ -3116,6 +3258,7 @@ export async function init() {
       chart.events = [];
 
       let stems = window.__secretModMasterAudio.get('4k');
+      if (!stems) stems = await __bofTryLoadLocalFiles('4k', 'opp');
       if (!stems) {
         await loadChromaticMidis(ALL_CHRO_MIDIS);
         const sampleRate = 22050; const totalSamples = Math.ceil(totalDuration * sampleRate);
@@ -3430,6 +3573,7 @@ export async function init() {
       ]);
 
       let stems = window.__secretModMasterAudio.get('bopeebo_bof');
+      if (!stems) stems = await __bofTryLoadLocalFiles('bopeebo-bof', 'opp');
       if (!stems) {
         await loadChromaticMidis(ALL_CHRO_MIDIS);
 
@@ -3808,6 +3952,7 @@ export async function init() {
       chart.player2 = 'dad';
 
       let stems = window.__secretModMasterAudio.get('fresh_bof');
+      if (!stems) stems = await __bofTryLoadLocalFiles('fresh-bof', 'opp');
       if (!stems) {
         await loadChromaticMidis(ALL_CHRO_MIDIS);
 
@@ -4451,6 +4596,7 @@ export async function init() {
       window.__secretModMasterAudio.delete('dadbattle_bof_vslice');
       window.__secretModMasterAudio.delete('dadbattle_bof_beatbox');
       let stems = window.__secretModMasterAudio.get('dadbattle_bof_beatbox_outro');
+      if (!stems) stems = await __bofTryLoadLocalFiles('dadbattle-bof', 'opp');
       if (!stems) {
         await loadChromaticMidis(ALL_CHRO_MIDIS);
         await yieldToBrowser();
@@ -5249,6 +5395,7 @@ export async function init() {
       window.__secretModMasterAudio.delete('spookeez_bof_v1');
       window.__secretModMasterAudio.delete('spookeez_bof_v2');
       let stems = window.__secretModMasterAudio.get('spookeez_bof_v3');
+      if (!stems) stems = await __bofTryLoadLocalFiles('spookeez-bof', 'opp');
       if (!stems) {
         await loadChromaticMidis(ALL_CHRO_MIDIS);
         await yieldToBrowser();
@@ -6125,7 +6272,7 @@ export async function init() {
 
         const cacheId = 'south_bof_v7';
         let stems = window.__secretModMasterAudio.get(cacheId);
-        if (!stems) stems = await __bofTryLoadLocalFiles('south-bof', 'spooky');
+        if (!stems) stems = await __bofTryLoadLocalFiles('south-bof', 'opp');
         if (!stems) stems = await __bofReadDiskCache(cacheId);
 
         if (!stems) {
@@ -6972,7 +7119,7 @@ export async function init() {
 
         const cacheId = 'blammed_bof_v3';
         let stems = window.__secretModMasterAudio.get(cacheId);
-        if (!stems) stems = await __bofTryLoadLocalFiles('blammed-bof', 'pico');
+        if (!stems) stems = await __bofTryLoadLocalFiles('blammed-bof', 'opp');
         if (!stems) stems = await __bofReadDiskCache(cacheId);
 
         if (!stems) {
@@ -7320,7 +7467,7 @@ export async function init() {
         __bofDownloadBlob(new Blob([metaJson], { type: 'application/json' }), `${songSlug}-metadata.json`);
         console.log(`Exported ${songSlug} WAV stems & metadata! Place them in songs/${songSlug}/ as Inst.wav, Voices-bf.wav, and Voices-${target.opp}.wav.`);
     };
-    window.exportModAudio = async function exportModAudio() {
+    window.exportModAudio = async function exportModAudio(onlySlug = null) {
       const generators = {
         '8-bit': () => generate8BitSongPackage('hard'),
         '8-bit-erect': () => generate8BitErectSongPackage('erect'),
@@ -7333,6 +7480,7 @@ export async function init() {
         'spookeez-bof': () => generateSpookeezBofSongPackage('hard'),
         'south-bof': () => generateSouthBofSongPackage('hard'),
         'blammed-bof': () => generateBlammedBofSongPackage('hard'),
+        'out-funked': () => generateOutFunkedSongPackage('hard'),
       };
       const encodeWav = (audioBuffer) => {
         const samples = audioBuffer.getChannelData(0); const sr = audioBuffer.sampleRate;
@@ -7351,7 +7499,7 @@ export async function init() {
       const downloadBlob = (blob, name) => {
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
       };
-      for (const [slug, gen] of Object.entries(generators)) {
+      for (const [slug, gen] of Object.entries(generators)) { if (onlySlug && slug !== onlySlug) continue;
         const pkg = await gen();
         downloadBlob(encodeWav(pkg.instBuf), `${slug}_Inst.wav`);
         downloadBlob(encodeWav(pkg.pVoxBuf), `${slug}_Voices-bf.wav`);
@@ -7430,6 +7578,717 @@ export async function init() {
       voiceOpp: 'pico',
       bofMix: true,
       customModGenerator: generateBlammedBofSongPackage,
+    }, true);
+
+        const generateOutFunkedErectSongPackage = async (difficultyName = 'erect') => {
+      const diff = String(difficultyName || 'erect').toLowerCase() === 'nightmare' ? 'nightmare' : 'erect';
+      const chartFile = diff === 'nightmare'
+        ? 'out-funked-erect-chart-nightmare.json'
+        : 'out-funked-erect-chart-erect.json';
+      const tryJson = async (paths) => {
+        for (const p of paths) {
+          try {
+            const res = await fetch(p);
+            if (res.ok) return await res.json();
+          } catch {}
+        }
+        return null;
+      };
+
+      window.__outFunkedErectChartCache = window.__outFunkedErectChartCache || new Map();
+      let cachedChart = window.__outFunkedErectChartCache.get(diff);
+      if (!cachedChart) {
+        const rawChart = await tryJson([
+          `./charts/out-funked-erect/${chartFile}`,
+          `charts/out-funked-erect/${chartFile}`,
+        ]);
+        if (!rawChart) throw new Error(`Missing chart file: ./charts/out-funked-erect/${chartFile}`);
+        const metaJson = await tryJson([
+          './charts/out-funked-erect/out-funked-erect-metadata.json',
+          'charts/out-funked-erect/out-funked-erect-metadata.json',
+        ]);
+        cachedChart = { rawChart, metaJson };
+        window.__outFunkedErectChartCache.set(diff, cachedChart);
+      }
+
+      const chart = parseAnyChart(cachedChart.rawChart, cachedChart.metaJson, diff, 'Out-Funked (Erect)', true);
+      chart.events = [];
+      chart.superBfSwapMs = Math.round(64 * 4 * (60000 / 155));
+
+      if (!loadedCharCache.has('super-bf') && !window.__superBfLoadPromise) {
+        window.__superBfLoadPromise = ensureCharacterLoaded('super-bf')
+          .catch(() => null)
+          .finally(() => { window.__superBfLoadPromise = null; });
+      }
+
+      window.__secretModMasterAudio = window.__secretModMasterAudio || new Map();
+      const cacheKey = 'out-funked-erect-v1';
+      let stems = window.__secretModMasterAudio.get(cacheKey);
+      if (!stems && audioCtx) {
+        if (!window.__outFunkedErectLocalPromise) {
+          window.__outFunkedErectLocalPromise = __bofTryLoadLocalFiles('out-funked-erect', 'opp')
+            .then((res) => {
+              if (res) {
+                console.log('[Out-Funked Erect] Loaded local .ogg/.wav stems!');
+                window.__secretModMasterAudio.set(cacheKey, res);
+              }
+              return res;
+            })
+            .catch(() => null);
+        }
+        stems = await window.__outFunkedErectLocalPromise;
+        if (!stems) window.__outFunkedErectLocalPromise = null;
+      }
+      if (!stems) {
+        throw new Error('Missing Out-Funked (Erect) audio stems in ./songs/out-funked-erect/');
+      }
+
+      return { chart, instBuf: stems.instBuf, pVoxBuf: stems.pVoxBuf, oVoxBuf: stems.oVoxBuf, effectiveDiff: diff };
+    };
+
+    const generateOutFunkedSongPackage = async (difficultyName = 'hard') => {
+      const diff = String(difficultyName || 'hard').toLowerCase();
+      if (diff === 'erect' || diff === 'nightmare') {
+        return generateOutFunkedErectSongPackage(diff);
+      }
+      const bpm = 165;
+      const beatSec = 60 / bpm;
+      const stepSec = beatSec / 4;
+      const stepMs = stepSec * 1000;
+      const totalSections = 112; // ~2:43 + tail (~2:45 total)
+      const superSwapBar = 64;   // ~93.09s drop: Dm -> Em + Super BF
+      const totalDuration = totalSections * 4 * beatSec + 2.5;
+
+      // Chord palette: 0=Dm7, 1=Bbmaj7, 2=Gm7, 3=A7 | Bridge: 4=Bb, 5=C, 6=Dm, 7=A7
+      const baseBass = [38, 34, 31, 33, 34, 36, 38, 33];
+      const baseChords = [
+        [50, 53, 57, 60], // Dm7
+        [46, 50, 53, 57], // Bbmaj7
+        [43, 46, 50, 53], // Gm7
+        [45, 49, 52, 55], // A7 (C# leading tone)
+        [46, 50, 53, 58], // Bb
+        [48, 52, 55, 60], // C
+        [50, 53, 57, 62], // Dm
+        [45, 49, 52, 55], // A7
+      ];
+
+      const getHarmony = (sec) => {
+        const clampedSec = Math.min(sec, totalSections - 1);
+        const isSuper = clampedSec >= superSwapBar;
+        const keyShift = isSuper ? 2 : 0;
+        const isBridge = (clampedSec >= 48 && clampedSec < 64) || (clampedSec >= 96 && clampedSec < 104);
+        const chordId = isBridge ? (4 + (clampedSec % 4)) : (clampedSec % 4);
+        return {
+          isSuper,
+          keyShift,
+          chordId,
+          bassMidi: baseBass[chordId] + keyShift,
+          chordMidis: baseChords[chordId].map((m) => m + keyShift),
+        };
+      };
+
+      // Hand-written vocal motifs: [stepIndex, midiNote, sustainSteps]
+      const motifs = {
+        verse: [
+          [[0,62,0],[2,65,0],[3,67,0],[4,69,1],[6,67,0],[8,65,0],[10,62,0],[12,60,1],[14,62,0]],
+          [[0,58,0],[2,62,0],[4,65,1],[6,69,0],[8,67,0],[10,65,0],[12,62,2]],
+          [[0,67,0],[2,65,0],[3,62,0],[4,58,1],[6,62,0],[8,65,0],[10,67,0],[12,70,2]],
+          [[0,69,0],[2,67,0],[4,64,0],[6,61,1],[8,64,0],[10,67,0],[12,69,1],[14,73,1]],
+        ],
+        chorus: [
+          [[0,74,1],[2,72,0],[3,69,0],[4,74,0],[6,72,0],[7,69,0],[8,67,0],[10,69,0],[12,65,1],[14,69,0]],
+          [[0,70,1],[2,69,0],[4,65,0],[6,70,0],[7,69,0],[8,74,1],[10,70,0],[12,69,2]],
+          [[0,67,0],[1,69,0],[2,70,1],[4,74,0],[6,70,0],[8,67,0],[10,65,0],[12,62,1],[14,67,0]],
+          [[0,69,0],[2,73,0],[4,76,1],[6,73,0],[8,69,0],[10,67,0],[12,64,0],[13,67,0],[14,73,1]],
+        ],
+        fast: [
+          [[0,62,0],[1,65,0],[2,67,0],[3,69,0],[4,72,0],[5,69,0],[6,67,0],[7,65,0],[8,74,0],[9,72,0],[10,69,0],[11,67,0],[12,65,0],[13,67,0],[14,69,0],[15,72,0]],
+          [[0,70,0],[1,69,0],[2,65,0],[3,62,0],[4,70,0],[5,74,0],[6,70,0],[7,69,0],[8,65,0],[9,67,0],[10,69,0],[11,70,0],[12,74,1],[14,70,0],[15,69,0]],
+          [[0,67,0],[1,70,0],[2,74,0],[3,70,0],[4,67,0],[5,65,0],[6,62,0],[7,65,0],[8,67,0],[9,69,0],[10,70,0],[11,74,0],[12,72,0],[13,70,0],[14,69,0],[15,67,0]],
+          [[0,69,0],[1,73,0],[2,76,0],[3,73,0],[4,69,0],[5,67,0],[6,64,0],[7,61,0],[8,64,0],[9,67,0],[10,69,0],[11,73,0],[12,76,0],[13,73,0],[14,69,0],[15,73,0]],
+        ],
+        bridge: [
+          [[0,70,3],[4,69,2],[8,65,3],[12,62,2]],
+          [[0,72,3],[4,74,2],[8,76,3],[12,72,2]],
+          [[0,74,3],[4,72,1],[6,69,2],[8,74,2],[12,77,3]],
+          [[0,76,2],[4,73,2],[8,69,2],[12,73,0],[13,74,0],[14,76,1]],
+        ],
+        intro: [
+          [[0,62,2],[8,65,2],[12,69,2]],
+          [[0,62,2],[4,65,0],[6,69,1],[8,67,2]],
+          [[0,67,2],[4,65,0],[6,62,1],[12,67,2]],
+          [[0,69,2],[8,73,2],[12,73,0],[14,76,1]],
+        ],
+        outro: [
+          [[0,74,6],[8,72,2],[12,69,3]],
+          [[0,70,4],[6,74,2],[8,70,4],[12,69,3]],
+          [[0,67,2],[4,70,2],[8,74,4],[12,72,3]],
+          [[0,69,2],[4,73,2],[8,76,4],[12,73,3]],
+        ],
+      };
+
+      const pickLane = (midi, state) => {
+        let lane = state.lane;
+        if (state.midi < 0) {
+          lane = midi % 4;
+        } else if (midi > state.midi) {
+          lane = (state.lane === 2) ? 3 : 2;
+        } else if (midi < state.midi) {
+          lane = (state.lane === 1) ? 0 : 1;
+        } else {
+          lane = (state.lane + 1) % 4;
+        }
+        state.midi = midi;
+        state.lane = lane;
+        return lane;
+      };
+
+      const allowNoteForDiff = (step, sustain, isChorusOrClimax, idx) => {
+        if (diff === 'hard') return true;
+        if (diff === 'normal') return (step % 2 === 0) || (isChorusOrClimax && (step === 3 || step === 7 || step === 15) && idx % 2 === 0);
+        return (step % 4 === 0) || (sustain >= 2 && step % 2 === 0);
+      };
+
+      const rawSections = [];
+      const masterBfEvents = [];
+      const masterOppEvents = [];
+      const bfLaneState = { midi: -1, lane: 0 };
+      const oppLaneState = { midi: -1, lane: 1 };
+
+      for (let sec = 0; sec < totalSections; sec++) {
+        const h = getHarmony(sec);
+        const baseStep = sec * 16;
+        const secNotes = [];
+        let oppSings = false;
+        let bfSings = false;
+        let bank = motifs.verse;
+        let bankIdx = h.chordId % 4;
+        let isDuet = false;
+        let oppOctave = -12;
+        let isHigh = false;
+
+        if (sec === 111) {
+          // Final ending chord hit
+          const bfHit = 74 + h.keyShift;
+          const oppHit = 62 + h.keyShift;
+          const endMs = baseStep * stepMs;
+          const endLenMs = 12 * stepMs;
+          masterBfEvents.push({ time: baseStep * stepSec, dur: 12 * stepSec, midi: bfHit, lane: 2, gain: 0.96 });
+          masterOppEvents.push({ time: baseStep * stepSec, dur: 12 * stepSec, midi: oppHit, lane: 1, gain: 0.94 });
+          secNotes.push([endMs, 2, endLenMs, '']);
+          secNotes.push([endMs, 5, endLenMs, '']);
+          rawSections.push({ mustHitSection: true, sectionBeats: 4, sectionNotes: secNotes });
+          continue;
+        }
+
+        if (sec < 4) {
+          bank = motifs.intro;
+        } else if (sec < 8) {
+          bank = motifs.intro;
+          oppSings = sec < 6;
+          bfSings = sec >= 6;
+        } else if (sec < 24) {
+          bank = motifs.verse;
+          oppSings = Math.floor((sec - 8) / 2) % 2 === 0;
+          bfSings = !oppSings;
+        } else if (sec < 32) {
+          bank = motifs.chorus;
+          oppSings = sec % 2 === 0;
+          bfSings = sec % 2 === 1;
+          isHigh = true;
+        } else if (sec < 48) {
+          // Keith / Verse 2 trade-off pocket (faster runs on odd chunks)
+          bank = (sec >= 36 && sec < 44) ? motifs.fast : motifs.verse;
+          oppSings = sec % 2 === 0;
+          bfSings = sec % 2 === 1;
+          oppOctave = (sec % 4 >= 2) ? 0 : -12;
+          isHigh = true;
+        } else if (sec < 64) {
+          bank = motifs.bridge;
+          bankIdx = h.chordId - 4;
+          oppSings = sec < 52 || (sec >= 56 && sec < 60);
+          bfSings = (sec >= 52 && sec < 56) || sec >= 60;
+        } else if (sec < 80) {
+          // Super BF Chorus 2 (post key-change!)
+          bank = (sec % 4 === 3) ? motifs.fast : motifs.chorus;
+          oppSings = Math.floor((sec - 64) / 2) % 2 === 0;
+          bfSings = !oppSings || sec >= 76;
+          isDuet = sec >= 76;
+          isHigh = true;
+        } else if (sec < 96) {
+          // Dual Climax / Fast trading -> full duet
+          bank = motifs.fast;
+          oppSings = (sec % 2 === 0) || sec >= 88;
+          bfSings = (sec % 2 === 1) || sec >= 88;
+          isDuet = sec >= 88;
+          oppOctave = (sec >= 92) ? -12 : 0;
+          isHigh = true;
+        } else if (sec < 104) {
+          bank = motifs.bridge;
+          bankIdx = h.chordId - 4;
+          oppSings = sec < 100;
+          bfSings = sec >= 100;
+        } else {
+          bank = motifs.outro;
+          oppSings = sec < 108 || sec >= 110;
+          bfSings = sec >= 106;
+          isDuet = sec >= 108;
+          isHigh = true;
+        }
+
+        const mustHit = bfSings && (!oppSings || sec % 2 === 1);
+        const phrase = bank[bankIdx % bank.length];
+
+        for (let idx = 0; idx < phrase.length; idx++) {
+          const [s, rawMidi, sustainSteps] = phrase[idx];
+          const timeSec = (baseStep + s) * stepSec;
+          const timeMs = timeSec * 1000;
+          const lenMs = sustainSteps * stepMs;
+          const durSec = sustainSteps > 0 ? Math.max(0.11, (sustainSteps + 0.6) * stepSec) : 0.11;
+
+          if (bfSings) {
+            const bfMidi = rawMidi + h.keyShift;
+            const lane = pickLane(bfMidi, bfLaneState);
+            masterBfEvents.push({ time: timeSec, dur: durSec, midi: bfMidi, lane, gain: h.isSuper ? 0.98 : 0.92 });
+            if (allowNoteForDiff(s, sustainSteps, isHigh, idx)) {
+              secNotes.push([timeMs, mustHit ? lane : lane + 4, lenMs, '']);
+              if (diff === 'hard' && h.isSuper && isDuet && s === 0) {
+                secNotes.push([timeMs, mustHit ? ((lane + 2) % 4) : (((lane + 2) % 4) + 4), 0, '']);
+              }
+            }
+          }
+
+          if (oppSings) {
+            const oppMidi = rawMidi + h.keyShift + oppOctave;
+            const lane = pickLane(oppMidi, oppLaneState);
+            masterOppEvents.push({ time: timeSec, dur: durSec, midi: oppMidi, lane, gain: isDuet ? 0.80 : 0.95 });
+            if (allowNoteForDiff(s, sustainSteps, isHigh, idx)) {
+              secNotes.push([timeMs, mustHit ? lane + 4 : lane, lenMs, '']);
+            }
+          }
+        }
+
+        secNotes.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+        rawSections.push({ mustHitSection: mustHit, sectionBeats: 4, sectionNotes: secNotes });
+      }
+
+      const scrollSpeed = diff === 'hard' ? 3.2 : (diff === 'normal' ? 2.7 : 2.1);
+      const chart = parseAnyChart({
+        song: { song: 'Out-Funked', bpm, speed: scrollSpeed, notes: rawSections },
+        events: [],
+      }, null, diff, 'Out-Funked', false);
+      chart.events = [];
+
+      if (!loadedCharCache.has('super-bf') && !window.__superBfLoadPromise) {
+        window.__superBfLoadPromise = ensureCharacterLoaded('super-bf')
+          .catch(() => null)
+          .finally(() => { window.__superBfLoadPromise = null; });
+      }
+
+      window.__secretModMasterAudio = window.__secretModMasterAudio || new Map();
+      const cacheKey = 'out-funked-v2';
+      let stems = window.__secretModMasterAudio.get(cacheKey);
+      if (!stems && audioCtx) {
+        if (!window.__outFunkedLocalPromise && !window.__outFunkedLocalChecked) {
+          window.__outFunkedLocalChecked = true;
+          window.__outFunkedLocalPromise = __bofTryLoadLocalFiles('out-funked', 'opp')
+            .then((res) => {
+              if (res) {
+                console.log('[Out-Funked] Loaded local .ogg/.wav stems!');
+                window.__secretModMasterAudio.set(cacheKey, res);
+              }
+              return res;
+            })
+            .catch(() => null);
+        }
+        if (window.__outFunkedLocalPromise) {
+          stems = await window.__outFunkedLocalPromise;
+        }
+      }
+      if (!stems) {
+        await loadChromaticMidis(ALL_CHRO_MIDIS);
+        const sampleRate = 22050;
+        const totalSamples = Math.ceil(totalDuration * sampleRate);
+        const actx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+        const instBuf = actx.createBuffer(1, totalSamples, sampleRate);
+        const pVoxBuf = actx.createBuffer(1, totalSamples, sampleRate);
+        const oVoxBuf = actx.createBuffer(1, totalSamples, sampleRate);
+        const instData = instBuf.getChannelData(0);
+
+        const TWO_PI = Math.PI * 2;
+        const midiToInc = (m) => (TWO_PI * 440 * Math.pow(2, (m - 69) / 12)) / sampleRate;
+
+        // Fast xorshift32 noise (clean drums, zero metallic sine ringing)
+        let rng = 0x9e3779b9;
+        let prevNoise = 0;
+
+        // Oscillator phases & envelopes
+        let kickPhase = 0, kickEnv = 0, kickPitchEnv = 0;
+        let snarePhase = 0, snareEnv = 0, snareToneEnv = 0;
+        let hatClosedEnv = 0, hatOpenEnv = 0, crashEnv = 0;
+        let subDropPhase = 0, subDropEnv = 0;
+        let riserPhase = 0;
+
+        let bassPhase = 0, bassInc = midiToInc(38), bassEnv = 0, bassLp = 0;
+        let chordPhases = [0, 0, 0, 0], chordIncs = [0, 0, 0, 0], chordEnv = 0, chordLp = 0;
+        let arpPhase = 0, arpInc = midiToInc(62), arpEnv = 0;
+        let leadPhase = 0, leadInc = midiToInc(74), leadEnv = 0, leadLp = 0;
+
+        let lastStepIdx = -1;
+        let chordDecay = 0.99965;
+        const fadeOutSamples = Math.floor(0.45 * sampleRate);
+
+        const bassRhythm = [1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 0, 0];
+        const bassOctave = [0, 0, 0, 12, 0, 0, 12, 0, 0, 0, 12, 0, 0, 12, 0, 0];
+
+        for (let i = 0; i < totalSamples; i++) {
+          const t = i / sampleRate;
+          const totalSteps = t / stepSec;
+          const stepIdx = Math.floor(totalSteps);
+          const barIdx = Math.floor(stepIdx / 16);
+          const barStep = stepIdx % 16;
+
+          rng ^= rng << 13;
+          rng ^= rng >>> 17;
+          rng ^= rng << 5;
+          const noise = ((rng >>> 0) / 4294967296) * 2 - 1;
+          const hpNoise = noise - prevNoise * 0.85;
+          prevNoise = noise;
+
+          if (stepIdx !== lastStepIdx && barIdx < totalSections) {
+            lastStepIdx = stepIdx;
+            const h = getHarmony(barIdx);
+            const isIntro = barIdx < 8;
+            const isChorus = (barIdx >= 24 && barIdx < 32) || (barIdx >= 64 && barIdx < 96) || (barIdx >= 104 && barIdx < 111);
+            const isVerse2 = barIdx >= 32 && barIdx < 48;
+            const isBridge = barIdx >= 48 && barIdx < 56;
+            const isRiser = barIdx >= 56 && barIdx < 64;
+            const isBreak = barIdx >= 96 && barIdx < 104;
+            const isFinalHit = barIdx === 111;
+            const isPreDropSilence = barIdx === 63 && barStep >= 13;
+
+            if (isFinalHit) {
+              if (barStep === 0) {
+                kickPhase = 0; kickEnv = 1.0; kickPitchEnv = 1.0;
+                crashEnv = 1.0;
+                subDropPhase = 0; subDropEnv = 0.9;
+                bassInc = midiToInc(h.bassMidi); bassEnv = 1.0;
+                for (let c = 0; c < 4; c++) chordIncs[c] = midiToInc(h.chordMidis[c]);
+                chordEnv = 1.0;
+                chordDecay = 0.99993;
+              }
+            } else if (!isPreDropSilence) {
+              chordDecay = isBridge || isBreak ? 0.99978 : 0.99962;
+
+              // Crash cymbals on major section transitions
+              if (barStep === 0 && (barIdx === 0 || barIdx === 8 || barIdx === 24 || barIdx === 32 || barIdx === 64 || barIdx === 80 || barIdx === 104)) {
+                crashEnv = barIdx === 64 ? 1.0 : 0.72;
+              }
+              if (barIdx === 64 && barStep === 0) {
+                subDropPhase = 0; subDropEnv = 1.0;
+              }
+
+              // Kick pattern
+              let hitKick = false;
+              if (isIntro && barIdx < 4) hitKick = (barStep === 0 || barStep === 8);
+              else if (isIntro) hitKick = (barStep % 4 === 0);
+              else if (isBridge || isBreak) hitKick = (barStep === 0 || (barIdx % 2 === 1 && barStep === 10));
+              else if (isRiser) hitKick = (barIdx < 62 && barStep % 4 === 0);
+              else if (isChorus && h.isSuper) hitKick = (barStep === 0 || barStep === 3 || barStep === 6 || barStep === 8 || barStep === 10 || barStep === 14);
+              else if (isChorus) hitKick = (barStep === 0 || barStep === 6 || barStep === 8 || barStep === 14);
+              else if (isVerse2) hitKick = (barStep === 0 || barStep === 3 || barStep === 8 || barStep === 10);
+              else hitKick = (barStep === 0 || barStep === 10);
+
+              if (hitKick) {
+                kickPhase = 0;
+                kickEnv = (barStep === 0) ? 1.0 : 0.88;
+                kickPitchEnv = 1.0;
+              }
+
+              // Snare pattern & fills
+              let hitSnare = false;
+              if (isIntro && barIdx === 7) hitSnare = (barStep >= 12);
+              else if (isRiser) {
+                if (barIdx < 60) hitSnare = (barStep % 4 === 0);
+                else if (barIdx < 62) hitSnare = (barStep % 2 === 0);
+                else hitSnare = (barStep < 13);
+              } else if (isBridge || isBreak) {
+                hitSnare = (barStep === 8) || ((barIdx === 55 || barIdx === 103) && barStep >= 12);
+              } else if (!isIntro || barIdx >= 4) {
+                hitSnare = (barStep === 4 || barStep === 12);
+                if (isVerse2 && barStep === 15 && barIdx % 2 === 1) hitSnare = true;
+                if ((barIdx === 23 || barIdx === 31 || barIdx === 47 || barIdx === 79 || barIdx === 87 || barIdx === 95 || barIdx === 110) && barStep >= 12) hitSnare = true;
+              }
+              if (hitSnare) {
+                snarePhase = 0;
+                snareEnv = isRiser ? (0.45 + 0.55 * ((barIdx - 56) / 7)) : ((barStep === 4 || barStep === 12) ? 0.92 : 0.65);
+                snareToneEnv = snareEnv;
+              }
+
+              // Hi-hats
+              if (!isRiser && !(isIntro && barIdx < 2)) {
+                if ((isChorus && h.isSuper) || isVerse2) {
+                  hatClosedEnv = (barStep % 2 === 0) ? 0.55 : 0.30;
+                  if (isChorus && (barStep === 2 || barStep === 6 || barStep === 10 || barStep === 14)) hatOpenEnv = 0.52;
+                } else if (isChorus) {
+                  if (barStep % 2 === 0) hatClosedEnv = 0.45;
+                  if (barStep % 4 === 2) hatOpenEnv = 0.45;
+                } else if (isBridge || isBreak) {
+                  if (barStep === 4 || barStep === 12) hatOpenEnv = 0.30;
+                } else if (barStep % 2 === 1) {
+                  hatClosedEnv = 0.42;
+                }
+              }
+
+              // Bassline
+              const playBass = !isRiser && (
+                (isChorus && h.isSuper && barStep % 2 === 0) ||
+                ((isBridge || isBreak) && (barStep === 0 || barStep === 8)) ||
+                (!(isBridge || isBreak) && bassRhythm[barStep])
+              );
+              if (playBass && !(isIntro && barIdx < 2 && barStep > 0)) {
+                const oct = (isBridge || isBreak) ? 0 : (h.isSuper && isChorus ? (barStep % 4 === 2 ? 12 : 0) : bassOctave[barStep]);
+                bassInc = midiToInc(h.bassMidi + oct);
+                bassEnv = (barStep === 0) ? 1.0 : 0.80;
+              }
+
+              // Chords (syncopated stabs on chorus/verse, sustained pads on intro/bridge)
+              const hitChord = (isIntro || isBridge || isBreak)
+                ? (barStep === 0 || (isBridge && barStep === 8))
+                : (barStep === 0 || barStep === 6 || barStep === 12 || (isChorus && barStep === 3));
+              if (hitChord) {
+                for (let c = 0; c < 4; c++) chordIncs[c] = midiToInc(h.chordMidis[c]);
+                chordEnv = (isChorus ? 0.90 : 0.68);
+              }
+
+              // 16th-note bright arpeggiator
+              if ((isChorus || isRiser || (isVerse2 && barIdx >= 40)) && !isFinalHit) {
+                const arpMidi = h.chordMidis[(barStep + barIdx) % 4] + (barStep % 8 >= 4 ? 24 : 12);
+                arpInc = midiToInc(arpMidi);
+                arpEnv = isRiser ? (0.25 + 0.55 * ((barIdx - 56) / 7)) : (isChorus ? 0.55 : 0.35);
+              }
+
+              // Subtle melodic counter-lead during chorus/outro
+              if ((isChorus || (barIdx >= 2 && barIdx < 8)) && barStep % 2 === 0 && !isRiser) {
+                const leadIdx = (barStep / 2 + barIdx) % 4;
+                const leadNote = h.chordMidis[leadIdx] + 12;
+                leadInc = midiToInc(leadNote);
+                leadEnv = isChorus ? 0.42 : 0.25;
+              }
+            }
+          }
+
+          // Advance envelopes
+          kickEnv *= 0.9990;
+          kickPitchEnv *= 0.9972;
+          snareEnv *= 0.9988;
+          snareToneEnv *= 0.9975;
+          hatClosedEnv *= 0.9965;
+          hatOpenEnv *= 0.99935;
+          crashEnv *= 0.99982;
+          subDropEnv *= 0.99987;
+          bassEnv *= 0.99945;
+          chordEnv *= chordDecay;
+          arpEnv *= 0.9985;
+          leadEnv *= 0.99950;
+
+          // Drum synthesis
+          const kickFreq = 44 + 128 * kickPitchEnv;
+          kickPhase += (TWO_PI * kickFreq) / sampleRate;
+          if (kickPhase > TWO_PI) kickPhase -= TWO_PI;
+          const kick = Math.sin(kickPhase) * kickEnv * 0.58;
+
+          snarePhase += (TWO_PI * (170 + 75 * snareToneEnv)) / sampleRate;
+          if (snarePhase > TWO_PI) snarePhase -= TWO_PI;
+          const snare = (hpNoise * snareEnv * 0.26) + (Math.sin(snarePhase) * snareToneEnv * 0.16);
+
+          const hats = hpNoise * (hatClosedEnv * 0.085 + hatOpenEnv * 0.09 + crashEnv * 0.13);
+
+          // 808 Sub drop on Super BF bar 64
+          let subDrop = 0;
+          if (subDropEnv > 0.005) {
+            const sf = 34 + 65 * subDropEnv;
+            subDropPhase += (TWO_PI * sf) / sampleRate;
+            if (subDropPhase > TWO_PI) subDropPhase -= TWO_PI;
+            subDrop = Math.sin(subDropPhase) * subDropEnv * 0.34;
+          }
+
+          // Riser sweep (bars 56-63 before drop silence)
+          let riser = 0;
+          if (barIdx >= 56 && barIdx < 64 && !(barIdx === 63 && barStep >= 13)) {
+            const prog = Math.min(1, ((barIdx - 56) * 16 + barStep) / 125);
+            riserPhase += (TWO_PI * (190 + prog * 1450)) / sampleRate;
+            if (riserPhase > TWO_PI) riserPhase -= TWO_PI;
+            riser = (Math.sin(riserPhase) * 0.09 + hpNoise * prog * 0.09) * prog;
+          }
+
+          // Synth Bass (sub sine + resonant low-pass sawtooth)
+          bassPhase += bassInc;
+          if (bassPhase > TWO_PI) bassPhase -= TWO_PI;
+          const bassSaw = (bassPhase / Math.PI) - 1;
+          const bassCutoff = Math.min(0.60, 0.04 + 0.36 * bassEnv);
+          bassLp += bassCutoff * (bassSaw - bassLp);
+          const sidechain = 1 - 0.50 * kickEnv;
+          const bass = (Math.sin(bassPhase) * 0.24 + bassLp * 0.22) * bassEnv * sidechain;
+
+          // Filtered Chord Pad/Stabs
+          let chordSum = 0;
+          for (let c = 0; c < 4; c++) {
+            chordPhases[c] += chordIncs[c];
+            if (chordPhases[c] > TWO_PI) chordPhases[c] -= TWO_PI;
+            chordSum += (chordPhases[c] / Math.PI) - 1;
+          }
+          const chordCut = (barIdx >= 56 && barIdx < 64) ? (0.06 + 0.32 * ((barIdx - 56) / 8))
+            : (barIdx >= 64 ? 0.20 : (barIdx < 8 ? 0.06 : 0.13));
+          chordLp += chordCut * (chordSum * 0.25 - chordLp);
+          const chords = chordLp * chordEnv * 0.28 * sidechain;
+
+          // Sparkling Arpeggiator
+          arpPhase += arpInc;
+          if (arpPhase > TWO_PI) arpPhase -= TWO_PI;
+          const arp = (((arpPhase / Math.PI) - 1) * 0.6 + Math.sin(arpPhase) * 0.4) * arpEnv * 0.11 * sidechain;
+
+          // Counter-lead
+          leadPhase += leadInc;
+          if (leadPhase > TWO_PI) leadPhase -= TWO_PI;
+          const leadRaw = Math.sin(leadPhase) * 0.55 + Math.sin(leadPhase * 2) * 0.22;
+          leadLp += 0.20 * (leadRaw - leadLp);
+          const lead = leadLp * leadEnv * 0.14 * sidechain;
+
+          let mix = kick + snare + hats + subDrop + riser + bass + chords + arp + lead;
+          // Clean fade-out on final tail
+          if (i >= totalSamples - fadeOutSamples) {
+            mix *= Math.max(0, (totalSamples - i) / fadeOutSamples);
+          }
+          instData[i] = Math.tanh(mix * 1.15) * 0.72;
+        }
+
+        stampChromaticSamples(masterBfEvents, pVoxBuf.getChannelData(0), sampleRate, totalSamples, { voiceType: 'bf' });
+        stampChromaticSamples(masterOppEvents, oVoxBuf.getChannelData(0), sampleRate, totalSamples, { voiceType: 'bobfriend' });
+
+        stems = { instBuf, pVoxBuf, oVoxBuf };
+        window.__secretModMasterAudio.set(cacheKey, stems);
+      }
+
+      return { chart, instBuf: stems.instBuf, pVoxBuf: stems.pVoxBuf, oVoxBuf: stems.oVoxBuf, effectiveDiff: diff };
+    };
+
+
+    registerModSong({
+      ...metaBase,
+      id: `secret_mod_${modSlug}_8bit`,
+      title: '8-Bit',
+      hasErect: true,
+      difficulties: ['Easy', 'Normal', 'Hard', 'Erect', 'Nightmare'],
+      customModGenerator: generate8BitSongPackage,
+    }, true);
+
+
+    registerModSong({
+      ...metaBase,
+      id: `secret_mod_${modSlug}_hd`,
+      title: 'HD',
+      hasErect: true,
+      difficulties: ['Easy', 'Normal', 'Hard', 'Erect', 'Nightmare'],
+      customModGenerator: generateHdSongPackage,
+    }, true);
+
+
+    registerModSong({
+      ...metaBase,
+      id: `secret_mod_${modSlug}_4k`,
+      title: '4K',
+      customModGenerator: generate4kSongPackage,
+    }, true);
+
+    registerModSong({
+      ...metaBase,
+      id: `secret_mod_${modSlug}_out_funked`,
+      title: 'Out-Funked',
+      stage: 'stage',
+      bf: 'boyfriend',
+      opp: charKey,
+      oppPartner: 'keith',
+      voiceOpp: 'opp',
+      bofMix: false,
+      hasErect: true,
+      superBfSwapMs: Math.round(64 * 4 * (60000 / 165)),
+      difficulties: ['Easy', 'Normal', 'Hard', 'Erect', 'Nightmare'],
+      customModGenerator: generateOutFunkedSongPackage,
+    }, true);
+
+    const generateTrainSongPackage = async (difficultyName = 'hard') => {
+      const rawDiff = String(difficultyName || 'hard').toLowerCase();
+      const diff = rawDiff === 'easy' ? 'easy' : (rawDiff === 'normal' ? 'normal' : 'hard');
+      const targetKc = diff === 'hard' ? 6 : 4;
+      const chartFile = `train-chart-${diff}.json`;
+      const tryJson = async (paths) => {
+        for (const p of paths) {
+          try {
+            const res = await fetch(p);
+            if (res.ok) return await res.json();
+          } catch {}
+        }
+        return null;
+      };
+
+      window.__trainChartCache = window.__trainChartCache || new Map();
+      let cachedChart = window.__trainChartCache.get(diff);
+      if (!cachedChart) {
+        const rawChart = await tryJson([
+          `./charts/train/${chartFile}`,
+          `charts/train/${chartFile}`,
+        ]);
+        if (!rawChart) throw new Error(`Missing chart file: ./charts/train/${chartFile}`);
+        const metaJson = await tryJson([
+          './charts/train/train-metadata.json',
+          'charts/train/train-metadata.json',
+        ]);
+        cachedChart = { rawChart, metaJson };
+        window.__trainChartCache.set(diff, cachedChart);
+      }
+
+      const chart = parseAnyChart(cachedChart.rawChart, cachedChart.metaJson, diff, 'Train', false, targetKc);
+      chart.events = [];
+      chart.keyCount = targetKc;
+
+      window.__secretModMasterAudio = window.__secretModMasterAudio || new Map();
+      const cacheKey = 'train-v1';
+      let stems = window.__secretModMasterAudio.get(cacheKey);
+      if (!stems && audioCtx) {
+        if (!window.__trainLocalPromise) {
+          window.__trainLocalPromise = __bofTryLoadLocalFiles('train', 'opp')
+            .then((res) => {
+              if (res) {
+                console.log('[Train] Loaded local .ogg/.wav stems!');
+                window.__secretModMasterAudio.set(cacheKey, res);
+              }
+              return res;
+            })
+            .catch(() => null);
+        }
+        stems = await window.__trainLocalPromise;
+        if (!stems) window.__trainLocalPromise = null;
+      }
+      if (!stems) {
+        throw new Error('Missing Train audio stems in ./songs/train/');
+      }
+
+      return { chart, instBuf: stems.instBuf, pVoxBuf: stems.pVoxBuf, oVoxBuf: stems.oVoxBuf, effectiveDiff: diff };
+    };
+
+    registerModSong({
+      ...metaBase,
+      id: `secret_mod_${modSlug}_train`,
+      title: 'Train',
+      stage: 'stage',
+      bf: 'boyfriend',
+      opp: 'keith',
+      voiceOpp: 'opp',
+      bofMix: false,
+      hasErect: false,
+      difficulties: ['Easy', 'Normal', 'Hard'],
+      customModGenerator: generateTrainSongPackage,
     }, true);
 
     if (typeof cachedFpKey !== 'undefined') cachedFpKey = '';
@@ -7678,6 +8537,11 @@ export async function init() {
     fpPlayableChar = charId;
     fpCategoryIdx = Math.min(fpCategoryIdx, getFreeplayCategories().length - 1);
     fpCharSwitchFlash = 1.0;
+
+
+
+
+
     if (typeof cachedFpKey !== 'undefined') cachedFpKey = '';
     const updatedList = getFilteredFreeplayItems();
     fpSelected = Math.min(fpSelected, Math.max(0, updatedList.length - 1));
@@ -8326,7 +9190,8 @@ export async function init() {
     if (typeof window.__syncBobfriendSideOffsets === 'function') {
       const p1 = effectiveSongMeta?.bf || (charVar === 'pico' ? 'pico' : 'boyfriend');
       const p2 = effectiveSongMeta?.opp || '';
-      window.__syncBobfriendSideOffsets(p1, p2);
+      const p2Partner = effectiveSongMeta?.oppPartner || '';
+      window.__syncBobfriendSideOffsets(p1, p2, p2Partner);
     }
     songMeta = effectiveSongMeta;
     if (typeof songMeta?.customModGenerator === 'function') {
@@ -8800,7 +9665,11 @@ export async function init() {
             loadedStages.delete(k);
           }
         }
-        const preKeep = new Set([targetBf, targetGf, targetOpp].filter(Boolean));
+        const preKeep = new Set([
+          targetBf, targetGf, targetOpp,
+          onlineSkins?.opponentPartner, songMeta?.oppPartner,
+          onlineSkins?.playerPartner, songMeta?.bfPartner,
+        ].filter(Boolean));
         for (const k of Array.from(loadedCharCache.keys())) {
           if (!preKeep.has(k)) loadedCharCache.delete(k);
         }
@@ -8812,7 +9681,7 @@ export async function init() {
       loadState.progress = 0.35;
       loadState.stepText = 'LOADING CHARACTERS...';
 
-      await setStageCast(targetBf, DEVICE_PROFILE.skipGf ? null : targetGf, targetOpp, hideOpp, onlineSkins?.playerPartner || null, onlineSkins?.opponentPartner || null);
+      await setStageCast(targetBf, DEVICE_PROFILE.skipGf ? null : targetGf, targetOpp, hideOpp, onlineSkins?.playerPartner || songMeta?.bfPartner || null, onlineSkins?.opponentPartner || songMeta?.oppPartner || null);
       if (token !== loadState.token) return;
       loadState.progress = 0.62;
       loadState.stepText = 'LOADING CHART & AUDIO...';
@@ -8895,8 +9764,16 @@ export async function init() {
       cachedHudKey = '';
 
       const pDownscroll = isPlayerDownscroll(prefs);
-      opponentStrums.configureLayout(prefs.layout, pDownscroll, prefs.keyCount || 4);
-      playerStrums.configureLayout(prefs.layout, pDownscroll, prefs.keyCount || 4);
+      const songKc = Math.max(1, Math.min(9, Number(activeChart?.keyCount || prefs.keyCount) || 4));
+      const prefKc = Math.max(1, Math.min(9, Number(prefs.keyCount) || 4));
+      if (typeof noteRenderer !== 'undefined' && noteRenderer?.rebuildColoredSprites) {
+        if (songKc !== prefKc || window.__activeNoteSpriteKc) {
+          noteRenderer.rebuildColoredSprites(null, null, null, false, -1, songKc);
+          window.__activeNoteSpriteKc = (songKc !== prefKc) ? songKc : null;
+        }
+      }
+      opponentStrums.configureLayout(prefs.layout, pDownscroll, songKc);
+      playerStrums.configureLayout(prefs.layout, pDownscroll, songKc);
       opponentStrums.receptors.forEach((r) => { r.baseX = r.x; r.baseY = r.y; });
       playerStrums.receptors.forEach((r) => { r.baseX = r.x; r.baseY = r.y; });
       opponentStrums.receptors.forEach((r) => { r.setState('static'); r.baseX = r.x; r.baseY = r.y; r.squishTimer = 0; });
@@ -8912,6 +9789,11 @@ export async function init() {
       iconBeatScale = 1.0;
       lastBeat = -1;
       ratingPopup = null;
+      if (superBfSwapped && typeof superBfSwapHelper === 'function' && activeSongMeta?.bf && activePlayerId !== activeSongMeta.bf) {
+        superBfSwapHelper(activeSongMeta.bf);
+      }
+      superBfSwapped = false;
+      superBfBrightness = 1;
       statusBanner.timer = 0;
       const stageCharacters = loadedStages.get(activeStageId)?.characters;
       const openingSection = activeChart.sections[0];
@@ -8956,9 +9838,12 @@ export async function init() {
       }
       if (typeof loadedCharCache !== 'undefined') {
         const equippedSkin = prefs.costumeSkin && prefs.costumeSkin !== 'auto' ? prefs.costumeSkin : null;
+        const oppPartnerKeep = onlineSkins?.opponentPartner || songMeta?.oppPartner || null;
+        const bfPartnerKeep = onlineSkins?.playerPartner || songMeta?.bfPartner || null;
+        const superBfKeep = (!isMobileDevice && (activeSongMeta?.superBfSwapMs || songMeta?.superBfSwapMs)) ? 'super-bf' : null;
         const keepChars = isMobileDevice
-          ? new Set([targetBf, targetGf, targetOpp, activePlayerId, equippedSkin].filter(Boolean))
-          : new Set(['boyfriend', 'gf', 'dad', 'pico', targetBf, targetGf, targetOpp, activePlayerId, equippedSkin].filter(Boolean));
+          ? new Set([targetBf, targetGf, targetOpp, oppPartnerKeep, bfPartnerKeep, activePlayerId, equippedSkin].filter(Boolean))
+          : new Set(['boyfriend', 'gf', 'dad', 'pico', targetBf, targetGf, targetOpp, oppPartnerKeep, bfPartnerKeep, superBfKeep, activePlayerId, equippedSkin].filter(Boolean));
         const activeBitmaps = new Set();
         for (const keepKey of keepChars) {
           const kept = loadedCharCache.get(keepKey);
@@ -9001,12 +9886,99 @@ export async function init() {
       ]);
 
       if (!isMobileDevice) {
-        if (boyfriend?.atlas) boyfriend.atlas.useTrimmedCache = true;
-        if (opponentChar?.atlas) opponentChar.atlas.useTrimmedCache = true;
-        if (girlfriend?.atlas) girlfriend.atlas.useTrimmedCache = true;
-        boyfriend.prebakeFrames();
-        if (opponentChar) opponentChar.prebakeFrames();
-        if (girlfriend) girlfriend.prebakeFrames();
+        const __enableCharCache = (ch) => {
+          if (!ch?.atlas) return;
+          const img = ch.atlas.image;
+          const ready = img && (!(img instanceof HTMLImageElement) || (img.complete && img.naturalWidth > 0));
+          if (!ready) return;
+          ch.atlas.useTrimmedCache = true;
+          if (typeof ch.prebakeFrames === 'function') ch.prebakeFrames();
+        };
+        __enableCharCache(boyfriend);
+        __enableCharCache(opponentChar);
+        __enableCharCache(girlfriend);
+        __enableCharCache(opponentPartner);
+        __enableCharCache(boyfriendPartner);
+        if (activeSongMeta?.superBfSwapMs) {
+          try {
+            const __w0 = performance.now();
+            if (!loadedCharCache.has('super-bf')) {
+              await (window.__superBfLoadPromise || ensureCharacterLoaded('super-bf'));
+            }
+            const __sEntry = loadedCharCache.get('super-bf');
+            const __tLoad = performance.now() - __w0;
+            const __tBakeStart = performance.now();
+            let __bakedCount = 0;
+            let __reusedCount = 0;
+            let __skippedCount = 0;
+            let __imgInfo = 'none';
+            if (__sEntry?.atlas) {
+              const __sImg = __sEntry.atlas.image;
+              if (__sImg && typeof __sImg.decode === 'function') {
+                await __sImg.decode().catch(() => {});
+              }
+              const __sReady = __sImg && (!(__sImg instanceof HTMLImageElement) || (__sImg.complete && __sImg.naturalWidth > 0));
+              if (__sReady) {
+                __imgInfo = `${__sImg.width}x${__sImg.height} ${__sImg.constructor?.name || typeof __sImg}`;
+                __sEntry.atlas.useTrimmedCache = true;
+                if (window.__superBfWarmAtlas !== __sEntry.atlas) {
+                  const __sTemp = new FNFCharacter(__sEntry.json, __sEntry.atlas, [0, 0], { isPlayer: true });
+                  const __rectCache = new Map();
+                  for (const [__animName, __anim] of __sTemp.animations.entries()) {
+                    if (/death|dead/i.test(String(__animName))) {
+                      __skippedCount += (__anim?.frames?.length || 0);
+                      continue;
+                    }
+                    for (const __fr of (__anim?.frames || [])) {
+                      if (!__fr || __fr.baked) continue;
+                      const __rk = `${__fr.x},${__fr.y},${__fr.width},${__fr.height},${__fr.rotated ? 1 : 0}`;
+                      const __cached = __rectCache.get(__rk);
+                      if (__cached) {
+                        __fr.baked = __cached;
+                        __reusedCount++;
+                        continue;
+                      }
+                      const off = document.createElement('canvas');
+                      if (__fr.rotated) {
+                        off.width = Math.max(1, __fr.height);
+                        off.height = Math.max(1, __fr.width);
+                        const octx = off.getContext('2d');
+                        octx.translate(0, __fr.width);
+                        octx.rotate(-Math.PI / 2);
+                        octx.drawImage(__sImg, __fr.x, __fr.y, __fr.width, __fr.height, 0, 0, __fr.width, __fr.height);
+                      } else {
+                        off.width = Math.max(1, __fr.width);
+                        off.height = Math.max(1, __fr.height);
+                        const octx = off.getContext('2d');
+                        octx.drawImage(__sImg, __fr.x, __fr.y, __fr.width, __fr.height, 0, 0, __fr.width, __fr.height);
+                      }
+                      __fr.baked = off;
+                      __rectCache.set(__rk, off);
+                      __bakedCount++;
+                    }
+                  }
+                  window.__superBfWarmAtlas = __sEntry.atlas;
+                }
+                if (!window.__superBfAuraCanvas) {
+                  const auraCanvas = document.createElement('canvas');
+                  auraCanvas.width = 512;
+                  auraCanvas.height = 512;
+                  const actx = auraCanvas.getContext('2d');
+                  const g = actx.createRadialGradient(256, 256, 30, 256, 256, 250);
+                  g.addColorStop(0, 'rgba(255, 232, 96, 0.36)');
+                  g.addColorStop(0.55, 'rgba(255, 196, 28, 0.19)');
+                  g.addColorStop(1, 'rgba(255, 150, 0, 0)');
+                  actx.fillStyle = g;
+                  actx.fillRect(0, 0, 512, 512);
+                  window.__superBfAuraCanvas = auraCanvas;
+                }
+              }
+            }
+            console.log(`[Warmup] super-bf load=${__tLoad.toFixed(0)}ms bake=${(performance.now() - __tBakeStart).toFixed(0)}ms (baked=${__bakedCount}, reused=${__reusedCount}, skippedDeath=${__skippedCount}, img=${__imgInfo})`);
+          } catch (e) {
+            console.warn('[Warmup] super-bf warmup failed:', e);
+          }
+        }
       }
 
       const lastNoteEnd = activeChart.notes.length > 0
@@ -9085,7 +10057,7 @@ export async function init() {
   }
 function getDirFromCode(code) {
     const kc = Math.max(1, Math.min(9, Number(activeChart?.keyCount || prefs.keyCount) || 4));
-    const binds = getActiveKeybinds(prefs);
+    const binds = getActiveKeybinds(prefs, kc);
     const customIdx = binds.indexOf(code);
     if (customIdx !== -1) return customIdx;
     if (kc === 4) {
@@ -9151,9 +10123,9 @@ function getDirFromCode(code) {
         const oppSinger = getSingerForSide('opponent');
         if (targetNote.bothSides) {
           if (boyfriend) boyfriend.playAnim(dirToSingAnim[getSingAnimIndexForLane(dir)], true, false);
-          if (oppSinger) oppSinger.playAnim(dirToSingAnim[getSingAnimIndexForLane(dir)], true, false);
+          if (oppSinger) oppSinger.playAnim(dirToSingAnim[getSingAnimIndexForLane(dir)], true, false); if (!onlineMatch && opponentPartner) opponentPartner.playAnim(dirToSingAnim[getSingAnimIndexForLane(dir)], true, false);
         } else if (targetNote.origSide === 'opponent') {
-          if (oppSinger) oppSinger.playAnim(dirToSingAnim[getSingAnimIndexForLane(dir)], true, false);
+          if (oppSinger) oppSinger.playAnim(dirToSingAnim[getSingAnimIndexForLane(dir)], true, false); if (!onlineMatch && opponentPartner) opponentPartner.playAnim(dirToSingAnim[getSingAnimIndexForLane(dir)], true, false);
         } else if (boyfriend) {
           boyfriend.playAnim(dirToSingAnim[getSingAnimIndexForLane(dir)], true, false);
         }
@@ -12294,10 +13266,36 @@ function renderNoteColorsMenu() {
     ctx.save();
     ctx.translate(Math.round(-camera.scrollX), Math.round(-camera.scrollY));
     if (girlfriend) girlfriend.draw(ctx);
-    if (opponentPartner) opponentPartner.draw(ctx);
     if (opponentChar) opponentChar.draw(ctx);
+    if (opponentPartner) opponentPartner.draw(ctx);
     if (boyfriendPartner) boyfriendPartner.draw(ctx);
+    if (activePlayerId === 'super-bf') {
+      let auraCanvas = window.__superBfAuraCanvas;
+      if (!auraCanvas) {
+        auraCanvas = document.createElement('canvas');
+        auraCanvas.width = 512;
+        auraCanvas.height = 512;
+        const actx = auraCanvas.getContext('2d');
+        const g = actx.createRadialGradient(256, 256, 30, 256, 256, 250);
+        g.addColorStop(0, 'rgba(255, 232, 96, 0.36)');
+        g.addColorStop(0.55, 'rgba(255, 196, 28, 0.19)');
+        g.addColorStop(1, 'rgba(255, 150, 0, 0)');
+        actx.fillStyle = g;
+        actx.fillRect(0, 0, 512, 512);
+        window.__superBfAuraCanvas = auraCanvas;
+      }
+      const auraPulse = 0.88 + 0.12 * Math.sin(performance.now() * 0.0085);
+      const auraX = boyfriend.anchorBottomCenter ? boyfriend.x : (boyfriend.x + 210);
+      const auraY = boyfriend.anchorBottomCenter ? (boyfriend.y - 205) : (boyfriend.y + 205);
+      const w = 460 * auraPulse;
+      const h = 550 * auraPulse;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.drawImage(auraCanvas, auraX - w * 0.5, auraY - h * 0.5, w, h);
+      ctx.restore();
+    }
     boyfriend.draw(ctx);
+    if (superBfBrightness > 1.01) { /* lightweight flash disabled to prevent frame freeze */ }
     ctx.restore();
 
     if (usingBaseStage) {
@@ -14131,6 +15129,37 @@ function renderNoteColorsMenu() {
 
       const activeBpm = currentSec ? currentSec.bpm : activeChart.bpm;
       triggerChartEvents(songTime * 1000, activeBpm);
+      const swapMs = Number(activeChart?.superBfSwapMs ?? activeSongMeta?.superBfSwapMs) || 0;
+      if (swapMs > 0 && (activePlayerId !== 'super-bf' || superBfSwapped)) {
+        const swapSec = swapMs / 1000;
+        const swapBarSec = (4 * 60) / Math.max(1, activeBpm || 165);
+        const rampStartSec = swapSec - swapBarSec;
+        if (!superBfSwapped) {
+          if (songTime >= rampStartSec) {
+            if (!loadedCharCache.has('super-bf')) ensureCharacterLoaded('super-bf').catch(() => {});
+            const p = Math.max(0, Math.min(1, (songTime - rampStartSec) / swapBarSec));
+            superBfBrightness = 1 + Math.pow(p, 1.8) * 99;
+            if (songTime >= swapSec && typeof superBfSwapHelper === 'function' && loadedCharCache.has('super-bf')) {
+              if (superBfSwapHelper('super-bf')) {
+                superBfSwapped = true;
+                superBfBrightness = 100;
+              }
+            }
+          } else {
+            superBfBrightness = 1;
+          }
+        } else {
+          const afterSwap = songTime - swapSec;
+          if (afterSwap >= 0 && afterSwap < 0.45) {
+            const fade = 1 - (afterSwap / 0.45);
+            superBfBrightness = 1 + (fade * fade) * 99;
+          } else {
+            superBfBrightness = 1;
+          }
+        }
+      } else {
+        superBfBrightness = 1;
+      }
       const curBeat = Math.floor(songTime / (60 / activeBpm));
       if (curBeat > lastBeat) {
         lastBeat = curBeat;
@@ -14146,6 +15175,7 @@ function renderNoteColorsMenu() {
       }
 
       let oppSingingNow = false;
+      let oppPartnerSingingNow = false;
       let boyfriendSingingNow = false;
       const notes = activeChart.notes;
       const onlineMatch = fpReturnMode === 'online' && onlineSession;
@@ -14178,7 +15208,14 @@ function renderNoteColorsMenu() {
             n.hit = true;
             if (n.sustain > 0.05) n.holding = true;
             const singer = getSingerForSide(n.side);
-            if (singer) singer.playAnim(dirToSingAnim[getSingAnimIndexForLane(n.dir)], true, false);
+            if (n.side === 'opponent' && opponentPartner) {
+              const tagRole = getOppTagTeamMode(n.time);
+              n._oppTagRole = tagRole;
+              if (tagRole !== 'keith' && singer) singer.playAnim(dirToSingAnim[getSingAnimIndexForLane(n.dir)], true, false);
+              if (tagRole !== 'bof') opponentPartner.playAnim(dirToSingAnim[getSingAnimIndexForLane(n.dir)], true, false);
+            } else if (singer) {
+              singer.playAnim(dirToSingAnim[getSingAnimIndexForLane(n.dir)], true, false);
+            }
             triggerBlazinBrawlAnimations(n, n.side);
             const cpuStrums = getStrumsForSide(n.side);
             if (prefs.showOpponentNotes || n.side === 'player') {
@@ -14191,7 +15228,10 @@ function renderNoteColorsMenu() {
           }
           if (n.oppTriggered && songTime <= n.time + n.sustain) {
             if (n.side === 'player') boyfriendSingingNow = true;
-            else oppSingingNow = true;
+            else if (opponentPartner && n._oppTagRole) {
+              if (n._oppTagRole !== 'keith') oppSingingNow = true;
+              if (n._oppTagRole !== 'bof') oppPartnerSingingNow = true;
+            } else oppSingingNow = true;
           }
         } else {
           const isBotplayActive = Boolean(prefs.botplay) && !onlineMatch && fpReturnMode !== 'online';
@@ -14208,9 +15248,9 @@ function renderNoteColorsMenu() {
                 const oppSinger = getSingerForSide('opponent');
                 if (n.bothSides) {
                   if (boyfriend) boyfriend.playAnim(dirToSingAnim[getSingAnimIndexForLane(n.dir)], true, false);
-                  if (oppSinger) oppSinger.playAnim(dirToSingAnim[getSingAnimIndexForLane(n.dir)], true, false);
+                  if (oppSinger) oppSinger.playAnim(dirToSingAnim[getSingAnimIndexForLane(n.dir)], true, false); if (!onlineMatch && opponentPartner) opponentPartner.playAnim(dirToSingAnim[getSingAnimIndexForLane(n.dir)], true, false);
                 } else if (n.origSide === 'opponent') {
-                  if (oppSinger) oppSinger.playAnim(dirToSingAnim[getSingAnimIndexForLane(n.dir)], true, false);
+                  if (oppSinger) oppSinger.playAnim(dirToSingAnim[getSingAnimIndexForLane(n.dir)], true, false); if (!onlineMatch && opponentPartner) opponentPartner.playAnim(dirToSingAnim[getSingAnimIndexForLane(n.dir)], true, false);
                 } else if (boyfriend) {
                   boyfriend.playAnim(dirToSingAnim[getSingAnimIndexForLane(n.dir)], true, false);
                 }
@@ -14295,7 +15335,12 @@ function renderNoteColorsMenu() {
         boyfriendPartner.update(dt, onlineMatch && localSide === 'player' && (onlineSession.slot || 0) === 1 ? anyDirHeld : false);
       }
       if (opponentPartner) {
-        opponentPartner.update(dt, onlineMatch && localSide === 'opponent' && (onlineSession.slot || 0) === 1 ? anyDirHeld : false);
+        opponentPartner.update(
+          dt,
+          onlineMatch
+            ? (localSide === 'opponent' && (onlineSession.slot || 0) === 1 ? anyDirHeld : false)
+            : (localSide === 'opponent' ? anyDirHeld : oppPartnerSingingNow),
+        );
       }
       if (girlfriend) {
         girlfriend.update(
@@ -14609,6 +15654,7 @@ function renderNoteColorsMenu() {
     }
   });
 })();
+
 
 
 

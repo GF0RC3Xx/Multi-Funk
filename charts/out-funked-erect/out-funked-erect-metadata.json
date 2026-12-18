@@ -1,0 +1,10 @@
+{
+  "version": "2.2.4",
+  "songName": "Out-Funked (Erect)",
+  "artist": "Bobfriend Mod",
+  "timeFormat": "ms",
+  "timeChanges": [
+    { "t": 0, "bpm": 155, "timeSignatureNum": 4, "timeSignatureDen": 4 },
+    { "t": 99097, "bpm": 175, "timeSignatureNum": 4, "timeSignatureDen": 4 }
+  ]
+}

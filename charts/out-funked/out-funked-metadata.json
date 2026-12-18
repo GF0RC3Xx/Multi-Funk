@@ -1,0 +1,9 @@
+{
+  "version": "2.2.4",
+  "songName": "Out-Funked",
+  "artist": "Bobfriend Mod",
+  "timeFormat": "ms",
+  "timeChanges": [
+    { "t": 0, "bpm": 165, "timeSignatureNum": 4, "timeSignatureDen": 4 }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "version": "2.2.4",
+  "songName": "Bopeebo (BoF Mix)",
+  "artist": "Bobfriend Mod",
+  "timeFormat": "ms",
+  "timeChanges": [
+    { "t": 0, "bpm": 100, "timeSignatureNum": 4, "timeSignatureDen": 4 }
+  ]
+}

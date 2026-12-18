@@ -61,8 +61,8 @@ export const DEFAULT_KEYBINDS_BY_COUNT = {
   9: ['KeyA', 'KeyS', 'KeyD', 'KeyF', 'Space', 'KeyH', 'KeyJ', 'KeyK', 'KeyL'],
 };
 
-export function getActiveKeybinds(prefs) {
-  const kc = Math.max(1, Math.min(9, Number(prefs?.keyCount) || 4));
+export function getActiveKeybinds(prefs, keyCountOverride = null) {
+  const kc = Math.max(1, Math.min(9, Number(keyCountOverride ?? prefs?.keyCount) || 4));
   if (kc === 4 && Array.isArray(prefs?.keybinds) && prefs.keybinds.length === 4) {
     return prefs.keybinds;
   }

@@ -161,7 +161,7 @@ export const CHARACTER_REGISTRY = {
     json: './characters/super-bf/super-bf.json',
     xml: './characters/super-bf/Super_BoyFriend_Assets.xml',
     img: './characters/super-bf/Super_BoyFriend_Assets.png',
-    icon: './assets/icons/icon-bf.png',
+    icon: './assets/icons/icon-super-bf.png',
     color: '#FFD838',
     fallback: 'boyfriend',
   },
@@ -495,3 +495,67 @@ export const STORY_WEEKS = [
 
 
 
+
+/* === GREEN_POWER_PATCH_START === */
+(function () {
+  if (typeof CHARACTER_REGISTRY !== 'undefined' && CHARACTER_REGISTRY && typeof CHARACTER_REGISTRY === 'object') {
+    const baseTpl = CHARACTER_REGISTRY['keith'] || CHARACTER_REGISTRY['super-bf'] || CHARACTER_REGISTRY['boyfriend'] || CHARACTER_REGISTRY['bf'] || {};
+    if (!CHARACTER_REGISTRY['keith']) {
+      CHARACTER_REGISTRY['keith'] = Object.assign({}, baseTpl, { id: 'keith', name: 'Keith', iconColor: '#22C55E' });
+    }
+    CHARACTER_REGISTRY['super-keith'] = Object.assign({}, CHARACTER_REGISTRY['keith'], {
+      id: 'super-keith',
+      name: 'Super Keith',
+      displayName: 'Super Keith',
+      image: 'assets/icons/icon-super-keith.png',
+      xml: 'characters/super-keith/SUPER_KEITH.xml',
+      iconColor: '#4ADE80',
+      auraColor: '#22C55E',
+    });
+  }
+  if (typeof SONG_CATALOG !== 'undefined' && SONG_CATALOG) {
+    const isArr = Array.isArray(SONG_CATALOG);
+    const list = isArr ? SONG_CATALOG : Object.values(SONG_CATALOG);
+    const trainTpl = list.find((s) => s && /train/i.test(String(s.id || s.song || s.name || s.title || '')))
+      || list.find((s) => s && /bof|bobfriend/i.test(String(s.category || s.week || s.id || '')))
+      || list[0]
+      || {};
+    const entry = Object.assign({}, trainTpl, {
+      id: 'green-power',
+      song: 'green-power',
+      name: 'Green Power',
+      title: 'Green Power',
+      displayName: 'Green Power',
+      bpm: 156,
+      opponent: 'keith',
+      dad: 'keith',
+      player: 'bf',
+      bf: 'bf',
+      difficulties: ['easy', 'normal', 'hard'],
+      keyCountByDiff: { easy: 4, normal: 5, hard: 6 },
+      inst: 'exports/green-power/Inst.wav',
+      voices: 'exports/green-power/Voices.wav',
+      voicesOpp: 'exports/green-power/Voices-Keith.wav',
+      voicesPlayer: 'exports/green-power/Voices-BF.wav',
+      charts: {
+        easy: 'exports/green-power/green-power-easy.json',
+        normal: 'exports/green-power/green-power-normal.json',
+        hard: 'exports/green-power/green-power-hard.json',
+      },
+      midSongTransform: {
+        timeMs: 43076.92,
+        from: 'keith',
+        to: 'super-keith',
+        flashColor: '#22C55E',
+      },
+    });
+    if (isArr) {
+      const idx = SONG_CATALOG.findIndex((s) => s && (s.id === 'green-power' || s.song === 'green-power'));
+      if (idx >= 0) SONG_CATALOG[idx] = entry;
+      else SONG_CATALOG.push(entry);
+    } else {
+      SONG_CATALOG['green-power'] = entry;
+    }
+  }
+})();
+/* === GREEN_POWER_PATCH_END === */

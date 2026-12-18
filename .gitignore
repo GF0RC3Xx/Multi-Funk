@@ -1,0 +1,12 @@
+# Ignore all manual backup files
+*.bak*
+
+# Ignore backup, export, and reference folders
+_orig_hd_backup/
+exports/
+reference/
+
+# Ignore local build scripts and notes
+*.ps1
+*.cs
+FILE_INVENTORY.md
