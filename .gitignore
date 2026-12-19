@@ -5,8 +5,10 @@
 _orig_hd_backup/
 exports/
 reference/
+songs/green-power/*.wav
 
 # Ignore local build scripts and notes
 *.ps1
 *.cs
 FILE_INVENTORY.md
+songs/autonomous/*.wav

@@ -13,15 +13,15 @@
       player: 'bf',
     },
     audio: {
-      inst: 'exports/green-power/Inst.wav',
-      voices: 'exports/green-power/Voices.wav',
-      voicesBf: 'exports/green-power/Voices-BF.wav',
-      voicesKeith: 'exports/green-power/Voices-Keith.wav',
+      inst: 'songs/green-power/Inst.ogg',
+      voices: 'songs/green-power/Voices.ogg',
+      voicesBf: 'songs/green-power/Voices-BF.ogg',
+      voicesKeith: 'songs/green-power/Voices-Keith.ogg',
     },
     charts: {
-      easy: 'exports/green-power/green-power-easy.json',
-      normal: 'exports/green-power/green-power-normal.json',
-      hard: 'exports/green-power/green-power-hard.json',
+      easy: 'charts/green-power/green-power-easy.json',
+      normal: 'charts/green-power/green-power-normal.json',
+      hard: 'charts/green-power/green-power-hard.json',
     },
     getKeyCount(diff) {
       const d = String(diff || 'normal').toLowerCase();

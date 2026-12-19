@@ -4,7 +4,11 @@
   <meta name="google-site-verification" content="FarJEdJEIP8Gd2j0LFjudpuIC88xoeMeie8jN5Edp1s" />
   <meta name="description" content="Play Multi Funk in your browser - Friday Night Funkin' web port with singleplayer Story Mode, Freeplay, and real-time online multiplayer lobbies." />
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Multi Funk" />
   <title>Multi Funk – Online Multiplayer FNF Rhythm Game</title>
   <link rel="icon" type="image/png" href="./assets/favicon.png?v=3">
   <style>
@@ -381,6 +385,114 @@
         grid-template-columns: 1fr;
       }
     }
+    @supports (padding: env(safe-area-inset-left)) {
+      body {
+        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+      }
+    }
+
+    #game-wrapper {
+      max-width: 100%;
+      max-height: 100%;
+    }
+
+    html.ios-pseudo-fs,
+    html.ios-pseudo-fs body {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+    }
+
+    html.ios-pseudo-fs #game-wrapper {
+      width: min(100dvw, calc(100dvh * 16 / 9));
+      height: min(100dvh, calc(100dvw * 9 / 16));
+    }
+    #secret-mod-modal[hidden] {
+      display: none !important;
+    }
+
+    #secret-mod-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 95;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(6, 8, 18, 0.86);
+      pointer-events: auto;
+    }
+
+    .secret-mod-card {
+      width: min(380px, 92vw);
+      padding: 20px;
+      border: 2px solid #a855f7;
+      border-radius: 14px;
+      background: rgba(15, 23, 42, 0.97);
+      box-shadow: 0 0 28px rgba(168, 85, 247, 0.35);
+      color: #fff;
+      text-align: center;
+      font-family: 'VCR OSD Mono', 'Segoe UI', Tahoma, sans-serif;
+    }
+
+    .secret-mod-card h3 {
+      margin-bottom: 8px;
+      font-size: 20px;
+      color: #d8b4fe;
+    }
+
+    .secret-mod-card input {
+      width: 100%;
+      margin: 10px 0 8px;
+      padding: 11px 12px;
+      border: 1px solid #9333ea;
+      border-radius: 8px;
+      background: #0f172a;
+      color: #fff;
+      font-size: 16px;
+      font-family: 'Segoe UI', Tahoma, sans-serif;
+      user-select: text;
+      -webkit-user-select: text;
+      touch-action: auto;
+      pointer-events: auto;
+    }
+
+    #secret-mod-status {
+      min-height: 20px;
+      margin-bottom: 10px;
+      font-size: 13px;
+      color: #fde68a;
+    }
+
+    .secret-mod-btns {
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+    }
+
+    .secret-mod-btns button {
+      min-height: 44px;
+      padding: 10px 18px;
+      border-radius: 8px;
+      font: 700 14px 'Segoe UI', Tahoma, sans-serif;
+      cursor: pointer;
+      pointer-events: auto;
+      touch-action: manipulation;
+    }
+
+    #secret-mod-load {
+      border: 1px solid #c084fc;
+      background: #7e22ce;
+      color: #fff;
+    }
+
+    #secret-mod-cancel {
+      border: 1px solid #64748b;
+      background: #1e293b;
+      color: #cbd5e1;
+    }
   </style>
 </head>
 <body>
@@ -470,6 +582,17 @@
 
   <script type="module" src="./main.js"></script>
   <script src="./green-power-runtime.js"></script>
+  <div id="secret-mod-modal" hidden role="dialog" aria-modal="true" aria-label="Secret mod loader">
+    <div class="secret-mod-card">
+      <h3>SECRET MOD</h3>
+      <input id="secret-mod-input" type="text" placeholder="Bobfriend" autocomplete="off" autocapitalize="none" spellcheck="false" />
+      <div id="secret-mod-status"></div>
+      <div class="secret-mod-btns">
+        <button id="secret-mod-load" type="button">Load</button>
+        <button id="secret-mod-cancel" type="button">Cancel</button>
+      </div>
+    </div>
+  </div>
 </body>
 </html>
 

@@ -1,0 +1,277 @@
+=== 1. PATCH PRESENCE CHECK (game-controller.js) ===
+  activeTouchLanes: 0 hit(s) [MISSING]
+  function getDirectTouchLanes: 0 hit(s) [MISSING]
+  canvas.setPointerCapture: 0 hit(s) [MISSING]
+  openSecretModModal: 0 hit(s) [MISSING]
+  window.__triggerTransformFx: 3 hit(s) [L13401, L13635, L15731]
+  isAnyFullscreenActive: 3 hit(s) [L9000, L9051, L9127]
+
+=== 2. VSLICE / LAYOUT REFS (game-controller.js) ===
+  ---
+L1074:     ]);
+L1075: 
+L1076:     const isVSliceStage = activeStageId === 'phillyStreets' || activeStageId === 'phillyStreetsErect';
+L1077:     const nativeOppId = activeSongMeta?.opp || 'dad';
+L1078:     const nativeOppEntry = (!hideSeparateOpponent && nativeOppId && nativeOppId !== 'boyfriend')
+L1079:       ? await ensureCharacterLoaded(nativeOppId)
+L1080:       : null;
+  ---
+L1100:     };
+L1101: 
+L1102:     const alignCharacterToNativeFloor = (charObj, skinId, nativeId, baseStagePos, vSliceFloorY = null) => {
+L1103:       if (!charObj || !skinId) return;
+L1104:       const isBottomCenter = Boolean(charObj.anchorBottomCenter || charObj.animationRenderer);
+L1105: 
+L1106:       // V-Slice stages store exact bottom-center feet coordinates in stageCharacters.*.position
+L1107:       if (isVSliceStage && typeof vSliceFloorY === 'number') {
+L1108:         const { h: curH } = getCharVisualSize(charObj, 350, 412);
+L1109:         charObj.y = isBottomCenter ? vSliceFloorY : (vSliceFloorY - curH);
+L1110:         return;
+L1111:       }
+L1112: 
+L1113:       // Psych / Base stages: compute native character's feet Y & center X, then align active character to that floor
+  ---
+L1130:       activeSongMeta?.bf || 'boyfriend',
+L1131:       baseStagePos,
+L1132:       isVSliceStage && Array.isArray(stageBfPos) ? stageBfPos[1] : null
+L1133:     );
+L1134: 
+L1135:     if (typeof window.__syncBobfriendSideOffsets === 'function') {
+L1136:       window.__syncBobfriendSideOffsets(bfKey, oppKey, oppPartnerKey);
+  ---
+L1245:           activeSongMeta?.opp || 'dad',
+L1246:           oppStagePos,
+L1247:           isVSliceStage && Array.isArray(stageOppPos) ? stageOppPos[1] : null
+L1248:         );
+L1249:       }
+L1250:     }
+L1251: 
+  ---
+L4349:       ];
+L4350: 
+L4351:       const buildVsliceChartAndEvents = (diffKey) => {
+L4352:         const rawNotes = Array.isArray(dbJson?.notes?.[diffKey]) ? dbJson.notes[diffKey] : [];
+L4353:         const vNotes = [];
+L4354:         const bobChroEvents = [];
+L4355:         const allBobFallbackEvents = [];
+  ---
+L4578:       };
+L4579: 
+L4580:       const { vNotes: activeVNotes } = buildVsliceChartAndEvents(selectedDiffKey);
+L4581:       const {
+L4582:         bobChroEvents: masterBobChroEvents,
+L4583:         allBobFallbackEvents,
+L4584:         dadChroEvents: masterDadChroEvents,
+L4585:         fallbackDadEvents: masterFallbackDadEvents,
+L4586:         beatboxEvents: masterBeatboxEvents,
+L4587:       } = buildVsliceChartAndEvents('hard');
+L4588: 
+L4589:       await yieldToBrowser();
+L4590: 
+L4591:       // Feed native V-Slice JSON into parseAnyChart so scrollSpeed (2.3 on Hard),
+L4592:       // BPM (180), and player/opponent lanes match Dadbattle 1:1!
+L4593:       const vSlicePayload = {
+L4594:         scrollSpeed: dbJson?.scrollSpeed || { easy: 1.6, normal: 1.8, hard: 2.3 },
+L4595:         notes: {
+L4596:           [selectedDiffKey]: activeVNotes,
+L4597:         },
+L4598:       };
+L4599:       const chart = parseAnyChart(vSlicePayload, dbMeta, selectedDiffKey, 'Dadbattle', false);
+L4600:       chart.player1 = charKey;
+L4601:       chart.player2 = 'dad';
+L4602: 
+L4603:       await yieldToBrowser();
+  ---
+L4607:       }
+L4608: 
+L4609:       window.__secretModMasterAudio.delete('dadbattle_bof_vslice');
+L4610:       window.__secretModMasterAudio.delete('dadbattle_bof_beatbox');
+L4611:       let stems = window.__secretModMasterAudio.get('dadbattle_bof_beatbox_outro');
+L4612:       if (!stems) stems = await __bofTryLoadLocalFiles('dadbattle-bof', 'opp');
+L4613:       if (!stems) {
+  ---
+L5166:       ];
+L5167: 
+L5168:       const buildVsliceChartAndEvents = (diffKey) => {
+L5169:         const rawNotes = Array.isArray(spJson?.notes?.[diffKey]) ? spJson.notes[diffKey] : [];
+L5170:         const vNotes = [];
+L5171:         const bobChroEvents = [];
+L5172:         const allBobFallbackEvents = [];
+  ---
+L5384:       };
+L5385: 
+L5386:       const { vNotes: activeVNotes } = buildVsliceChartAndEvents(selectedDiffKey);
+L5387:       const {
+L5388:         bobChroEvents: masterBobChroEvents,
+L5389:         allBobFallbackEvents,
+L5390:         fallbackSpookyEvents: masterFallbackSpookyEvents,
+L5391:         spookyOutroEvents: masterSpookyOutroEvents,
+L5392:       } = buildVsliceChartAndEvents('hard');
+L5393: 
+L5394:       await yieldToBrowser();
+L5395: 
+L5396:       const vSlicePayload = {
+L5397:         scrollSpeed: spJson?.scrollSpeed || { easy: 1.6, normal: 1.8, hard: 2.4 },
+L5398:         notes: {
+L5399:           [selectedDiffKey]: activeVNotes,
+L5400:         },
+L5401:       };
+L5402:       const chart = parseAnyChart(vSlicePayload, spMeta, selectedDiffKey, 'Spookeez', false);
+L5403:       chart.player1 = charKey;
+L5404:       chart.player2 = 'spooky';
+L5405: 
+L5406:       await yieldToBrowser();
+  ---
+L6278:         const { bobSoloEvents: masterBobSoloEvents, spookyChorusEvents: masterSpookyChorusEvents, allBobFallbackEvents, allSpookyFallbackEvents } = buildChartAndEvents(true);
+L6279: 
+L6280:         const vSlicePayload = { scrollSpeed: { easy: 1.85, normal: 2.15, hard: 2.55 }, notes: { [selectedDiffKey]: activeVNotes } };
+L6281:         const chart = parseAnyChart(vSlicePayload, null, selectedDiffKey, 'South', false);
+L6282:         chart.player1 = charKey;
+L6283:         chart.player2 = 'spooky';
+L6284:         chart.stage = 'halloween';
+L6285: 
+  ---
+L7125:         const { bobSoloEvents: masterBobSoloEvents, picoChorusEvents: masterPicoChorusEvents, allBobFallbackEvents, allPicoFallbackEvents } = buildChartAndEvents(true);
+L7126: 
+L7127:         const vSlicePayload = { scrollSpeed: { easy: 1.95, normal: 2.25, hard: 2.7 }, notes: { [selectedDiffKey]: activeVNotes } };
+L7128:         const chart = parseAnyChart(vSlicePayload, null, selectedDiffKey, 'Blammed', false);
+L7129:         chart.player1 = charKey;
+L7130:         chart.player2 = 'pico';
+L7131:         chart.stage = 'philly';
+  [Truncated; total=216]
+
+=== 2b. GAME-DATA LAYOUT DEFAULTS (game-data.js) ===
+  [No hits]
+
+=== 3. STRUMLINE & HIT REFS (game-controller.js) ===
+  ---
+L1302:   const opponentStrums = new StrumLine(noteRenderer, false);
+L1303:   const playerStrums = new StrumLine(noteRenderer, true);
+L1304: 
+L1305:   const camera = new StageCamera(120, 130, stageData.defaultZoom || 0.9);
+L1306: 
+L1307:   let gameState = 'title';
+L1308:   let titleEntered = false;
+L1309:   let titleFlashAlpha = 0;
+L1310:   let menuSelection = 0;
+L1311:   let menuBgScrollY = 0;
+L1312:   let menuConfirmTimer = 0;
+L1313:   let optionSelection = 0;
+  ---
+L9609:   function getStrumsForSide(side) {
+L9610:     if (fpReturnMode === 'online' && onlineSession) {
+L9611:       return side === getLocalSide() ? playerStrums : opponentStrums;
+L9612:     }
+L9613:     return side === 'player' ? playerStrums : opponentStrums;
+L9614:   }
+L9615: 
+L9616:   function getLocalSide() {
+L9617:     if (fpReturnMode === 'online' && onlineSession) return onlineSession.side;
+L9618:     return prefs.playAs === 'opponent' ? 'opponent' : 'player';
+L9619:   }
+  ---
+L10344:   function triggerNoteHit(dir) {
+L10345:     if (!activeChart) return;
+L10346: 
+L10347:     let targetNote = null;
+L10348:     let targetNoteIndex = -1;
+L10349:     let bestAbsDiff = 0.165;
+L10350:     const notes = activeChart.notes;
+L10351:     const onlineMatch = fpReturnMode === 'online' && onlineSession;
+L10352:     const localSide = getLocalSide();
+L10353:     const localStrums = getStrumsForSide(localSide);
+L10354:     const localSinger = onlineMatch ? getCharacterForSideAndSlot(localSide, onlineSession.slot || 0) : getSingerForSide(localSide);
+
+=== 4. ALL POINTER/MOUSE/TOUCH LISTENERS (game-controller.js) ===
+  ---
+L610:   window.addEventListener('pointerdown', () => {
+L611:     if (isMobileDevice && pendingMobileRefullscreen) {
+L612:       pendingMobileRefullscreen = false;
+L613:       const el = document.documentElement;
+  ---
+L8833:       row.addEventListener('mouseenter', () => {
+L8834:         bofCharMenuIndex = idx;
+L8835:         renderBofCharSelectMenu();
+L8836:       });
+  ---
+L11954:   canvas.addEventListener('pointerdown', (e) => {
+L11955:     if (gameState === 'costumes_hub') {
+L11956:       e.preventDefault();
+L11957:       e.stopImmediatePropagation();
+  ---
+L12122:   window.addEventListener('pointermove', (e) => {
+L12123:     if (gameState !== 'costume_editor') return;
+L12124:     if (!costumeDraggingWheel && !costumeDraggingBri) return;
+L12125:     const { mx, my } = getCanvasLogicalPos(e);
+  ---
+L12130:   window.addEventListener('pointerup', () => {
+L12131:     if (costumeDraggingWheel || costumeDraggingBri) {
+L12132:       applyLiveCostumeRecolor(true);
+L12133:     }
+  ---
+L12505:   canvas.addEventListener('pointerdown', (e) => {
+L12506:     if (gameState === 'note_colors_hub') {
+L12507:       if (/^F([1-9]|1[0-2])$/.test(e.code)) return;
+L12508:       e.preventDefault();
+  ---
+L12637:   window.addEventListener('pointermove', (e) => {
+L12638:     if (gameState !== 'note_colors_advanced') return;
+L12639:     if (!advDraggingWheel && !advDraggingBri) return;
+L12640:     const { mx, my } = getCanvasLogicalPos(e);
+  ---
+L12645:   window.addEventListener('pointerup', () => {
+L12646:     if (advDraggingWheel || advDraggingBri) flushNoteColorChanges();
+L12647:     advDraggingWheel = false;
+L12648:     advDraggingBri = false;
+  ---
+L12775:   canvas.addEventListener('pointerdown', (e) => {
+L12776:     if (gameState !== 'note_colors') return;
+L12777:     if (/^F([1-9]|1[0-2])$/.test(e.code)) return;
+L12778:     e.preventDefault();
+  ---
+L12974:   canvas.addEventListener('pointerdown', (e) => {
+L12975:     if (e.target && typeof e.target.closest === 'function' && e.target.closest('#online-panel')) return;
+L12976:     const { x: mx, y: my } = getCanvasCoords(e.clientX, e.clientY);
+L12977: 
+  ---
+L13038:   canvas.addEventListener('pointermove', (e) => {
+L13039:     const { x: mx, y: my } = getCanvasCoords(e.clientX, e.clientY);
+L13040: 
+L13041:     if (touchScrollState.pointerId === e.pointerId) {
+  ---
+L13122:   window.addEventListener('pointerup', clearPointerState);
+L13123:   window.addEventListener('pointercancel', (e) => {
+L13124:     suppressNextClick = false;
+L13125:     clearPointerState(e);
+L13126:   });
+
+=== 5. ACTIVE TOUCH USAGE (game-controller.js) ===
+  ---
+L9116:   function releaseTouchLaneIfUnused(lane, ignorePointerId = null) {
+L9117:     for (const [pid, activeLane] of activeTouches.entries()) {
+L9118:       if (pid !== ignorePointerId && activeLane === lane) return;
+L9119:     }
+  ---
+L13000:       if (lane === -1) return;
+L13001:       activeTouches.set(e.pointerId, lane);
+L13002:       heldDirs[lane] = true;
+L13003:       if (gameState === 'playing') triggerNoteHit(lane);
+  ---
+L13070: 
+L13071:     if ((gameState === 'playing' || gameState === 'countdown') && activeTouches.has(e.pointerId)) {
+L13072:       const prevLane = activeTouches.get(e.pointerId);
+L13073:       const nextLane = getDirectTouchLane(mx, my);
+L13074:       if (nextLane === -1) {
+L13075:         activeTouches.delete(e.pointerId);
+L13076:         releaseTouchLaneIfUnused(prevLane, e.pointerId);
+L13077:       } else if (nextLane !== prevLane) {
+L13078:         activeTouches.set(e.pointerId, nextLane);
+L13079:         releaseTouchLaneIfUnused(prevLane, e.pointerId);
+L13080:         heldDirs[nextLane] = true;
+  ---
+L13115:     }
+L13116:     if (activeTouches.has(e.pointerId)) {
+L13117:       const lane = activeTouches.get(e.pointerId);
+L13118:       activeTouches.delete(e.pointerId);
+L13119:       releaseTouchLaneIfUnused(lane, e.pointerId);
+L13120:     }

@@ -1933,7 +1933,19 @@ export async function init() {
       color: 'rgb(34, 197, 94)',
       isBobfriendClone: true,
     };
+    CHARACTER_REGISTRY['super-keith'] = {
+      ...CHARACTER_REGISTRY.boyfriend,
+      label: 'Super Keith',
+      color: 'rgb(74, 222, 128)',
+      xml: './characters/super-keith/SUPER_KEITH.xml',
+      img: './characters/super-keith/SUPER_KEITH.png',
+      icon: './assets/icons/icon-super-keith.png',
+      isBobfriendClone: true,
+    };
     if (!boyfriendSkinKeys.includes(keithKey)) boyfriendSkinKeys.push(keithKey);
+    const superKeithIcon = await loadModImage('./assets/icons/icon-super-keith.png');
+    if (superKeithIcon) iconImages['super-keith'] = superKeithIcon;
+    else if (iconImages[keithKey]) iconImages['super-keith'] = iconImages[keithKey];
     const keithImg = new Image();
     keithImg.onload = () => {
       const ke = loadedCharCache.get(keithKey);
@@ -1963,6 +1975,7 @@ export async function init() {
       animationRenderer: null,
     });
     originalCharImages.set(keithKey, { atlasImg: keithImg, animImg: null });
+    await ensureCharacterLoaded('super-keith');
 
     
 
@@ -8291,9 +8304,171 @@ export async function init() {
       customModGenerator: generateTrainSongPackage,
     }, true);
 
+    const generateGreenPowerSongPackage = async (difficultyName = 'normal') => {
+      const config = window.GREEN_POWER_CONFIG;
+      if (!config) throw new Error('Missing Green Power runtime configuration.');
+      const diff = ['easy', 'normal', 'hard'].includes(String(difficultyName || 'normal').toLowerCase())
+        ? String(difficultyName || 'normal').toLowerCase()
+        : 'normal';
+      const keyCount = config.getKeyCount(diff);
+      const audioKey = 'green-power-v1';
+
+      window.__secretModMasterAudio = window.__secretModMasterAudio || new Map();
+      let stems = window.__secretModMasterAudio.get(audioKey);
+      if (!stems) {
+        if (!window.__greenPowerAudioPromise) {
+          const decodeStem = async (path) => {
+            const response = await fetch(path.startsWith('./') ? path : `./${path}`);
+            if (!response.ok) throw new Error(`Missing Green Power audio stem: ${path}`);
+            return audioCtx.decodeAudioData(await response.arrayBuffer());
+          };
+          window.__greenPowerAudioPromise = Promise.all([
+            decodeStem(config.audio.inst),
+            decodeStem(config.audio.voicesBf),
+            decodeStem(config.audio.voicesKeith),
+          ]).then(([instBuf, pVoxBuf, oVoxBuf]) => ({ instBuf, pVoxBuf, oVoxBuf }))
+            .finally(() => { window.__greenPowerAudioPromise = null; });
+        }
+        stems = await window.__greenPowerAudioPromise;
+        window.__secretModMasterAudio.set(audioKey, stems);
+      }
+
+      window.__greenPowerChartCache = window.__greenPowerChartCache || new Map();
+      let rawChart = window.__greenPowerChartCache.get(diff);
+      if (!rawChart) {
+        const chartPath = config.charts[diff];
+        const response = await fetch(chartPath.startsWith('./') ? chartPath : `./${chartPath}`);
+        if (!response.ok) throw new Error(`Missing Green Power chart: ${chartPath}`);
+        rawChart = await response.json();
+        window.__greenPowerChartCache.set(diff, rawChart);
+      }
+
+      const chart = parseAnyChart(rawChart, null, diff, config.title, false, keyCount);
+      chart.events = (rawChart.song?.events || []).flatMap(([timeMs, eventRows]) => {
+        if (!Number.isFinite(Number(timeMs)) || !Array.isArray(eventRows)) return [];
+        return eventRows.flatMap(([name, target, character]) => (
+          name === 'Change Character'
+            ? [{
+                time: Number(timeMs),
+                name,
+                value: { target, character },
+                triggered: false,
+              }]
+            : []
+        ));
+      }).sort((a, b) => a.time - b.time);
+
+      return { chart, ...stems, effectiveDiff: diff };
+    };
+
+    registerModSong({
+      ...metaBase,
+      id: `secret_mod_${modSlug}_green_power`,
+      title: 'Green Power',
+      stage: 'stage',
+      bf: 'boyfriend',
+      opp: 'keith',
+      voiceOpp: 'keith',
+      bofMix: false,
+      hasErect: false,
+      hasPico: false,
+      difficulties: ['Easy', 'Normal', 'Hard'],
+      midSongOpponentSwap: { character: 'super-keith' },
+      customModGenerator: generateGreenPowerSongPackage,
+    }, true);
+
+    const generateAutonomousSongPackage = async (difficultyName = 'normal') => {
+      if (!loadedCharCache.has('super-keith') && !window.__superKeithLoadPromise) {
+        window.__superKeithLoadPromise = ensureCharacterLoaded('super-keith')
+          .catch(() => null)
+          .finally(() => { window.__superKeithLoadPromise = null; });
+      }
+      const config = {
+        title: 'Autonomous',
+        keyCountByDiff: { easy: 4, normal: 5, hard: 6 },
+        audio: {
+          inst: 'songs/autonomous/Inst.ogg',
+          voicesBf: 'songs/autonomous/Voices-BF.ogg',
+          voicesKeith: 'songs/autonomous/Voices-Keith.ogg',
+        },
+        charts: {
+          easy: 'charts/autonomous/autonomous-easy.json',
+          normal: 'charts/autonomous/autonomous-normal.json',
+          hard: 'charts/autonomous/autonomous-hard.json',
+        },
+      };
+      const rawDiff = String(difficultyName || 'normal').toLowerCase();
+      const diff = ['easy', 'normal', 'hard'].includes(rawDiff) ? rawDiff : 'normal';
+      const keyCount = config.keyCountByDiff[diff] || 5;
+      const audioKey = 'autonomous-v1';
+
+      window.__secretModMasterAudio = window.__secretModMasterAudio || new Map();
+      let stems = window.__secretModMasterAudio.get(audioKey);
+      if (!stems) {
+        if (!window.__autonomousAudioPromise) {
+          const decodeStem = async (path) => {
+            const response = await fetch(path.startsWith('./') ? path : `./${path}`);
+            if (!response.ok) throw new Error(`Missing Autonomous audio stem: ${path}`);
+            return audioCtx.decodeAudioData(await response.arrayBuffer());
+          };
+          window.__autonomousAudioPromise = Promise.all([
+            decodeStem(config.audio.inst),
+            decodeStem(config.audio.voicesBf),
+            decodeStem(config.audio.voicesKeith),
+          ]).then(([instBuf, pVoxBuf, oVoxBuf]) => ({ instBuf, pVoxBuf, oVoxBuf }))
+            .finally(() => { window.__autonomousAudioPromise = null; });
+        }
+        stems = await window.__autonomousAudioPromise;
+        window.__secretModMasterAudio.set(audioKey, stems);
+      }
+
+      window.__autonomousChartCache = window.__autonomousChartCache || new Map();
+      let rawChart = window.__autonomousChartCache.get(diff);
+      if (!rawChart) {
+        const chartPath = config.charts[diff];
+        const response = await fetch(chartPath.startsWith('./') ? chartPath : `./${chartPath}`);
+        if (!response.ok) throw new Error(`Missing Autonomous chart: ${chartPath}`);
+        rawChart = await response.json();
+        window.__autonomousChartCache.set(diff, rawChart);
+      }
+
+      const chart = parseAnyChart(rawChart, null, diff, config.title, false, keyCount);
+      chart.events = (rawChart.song?.events || []).flatMap(([timeMs, eventRows]) => {
+        if (!Number.isFinite(Number(timeMs)) || !Array.isArray(eventRows)) return [];
+        return eventRows.flatMap(([name, target, character]) => (
+          name === 'Change Character'
+            ? [{
+                time: Number(timeMs),
+                name,
+                value: { target, character },
+                triggered: false,
+              }]
+            : []
+        ));
+      }).sort((a, b) => a.time - b.time);
+
+      return { chart, ...stems, effectiveDiff: diff };
+    };
+
+    registerModSong({
+      ...metaBase,
+      id: `secret_mod_${modSlug}_autonomous`,
+      title: 'Autonomous',
+      stage: 'stage',
+      bf: 'boyfriend',
+      opp: 'keith',
+      voiceOpp: 'keith',
+      bofMix: false,
+      hasErect: false,
+      hasPico: false,
+      difficulties: ['Easy', 'Normal', 'Hard'],
+      midSongOpponentSwap: { character: 'super-keith' },
+      customModGenerator: generateAutonomousSongPackage,
+    }, true);
+
     if (typeof cachedFpKey !== 'undefined') cachedFpKey = '';
-    showModToast(`MOD LOADED: ${cleanModName.toUpperCase()} + BOPEEBO (BOF MIX)`, '#A855F7');
-    return `Secret mod "${cleanModName}" loaded! Phase-locked WSOLA vocals + native Opponent BF offsets active!`;
+    showModToast(`MOD LOADED: ${cleanModName.toUpperCase()} + BOPEEBO (BOF MIX) + GREEN POWER + AUTONOMOUS`, '#A855F7');
+    return `Secret mod "${cleanModName}" loaded! Green Power and Autonomous are now available in Freeplay. Phase-locked WSOLA vocals + native Opponent BF offsets active!`;
   };
   async function refreshOnlineLobbyList() {
     onlineRefreshButton.disabled = true;
@@ -8810,9 +8985,46 @@ export async function init() {
   };
   let suppressNextClick = false;
 
+  const isIosLikeDevice = () => (
+    /iP(hone|ad|od)/i.test(navigator.userAgent || '') ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
+  const isStandaloneApp = () => Boolean(
+    window.navigator?.standalone ||
+    window.matchMedia?.('(display-mode: standalone), (display-mode: fullscreen)').matches
+  );
+  const isNativeFullscreenSupported = () => Boolean(
+    document.documentElement.requestFullscreen ||
+    document.documentElement.webkitRequestFullscreen
+  );
+  const isAnyFullscreenActive = () => Boolean(
+    document.fullscreenElement ||
+    document.webkitFullscreenElement ||
+    isStandaloneApp() ||
+    document.documentElement.classList.contains('ios-pseudo-fs')
+  );
+
   async function toggleFullscreenMode() {
     try {
       const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      if (!isNativeFullscreenSupported() || isIosLikeDevice()) {
+        if (isStandaloneApp()) {
+          showStatusBanner('Already running in Home Screen fullscreen', '#4ADE80', 2.0);
+          return;
+        }
+        const rootEl = document.documentElement;
+        const nextPseudo = !rootEl.classList.contains('ios-pseudo-fs');
+        rootEl.classList.toggle('ios-pseudo-fs', nextPseudo);
+        try { window.scrollTo(0, 1); } catch {}
+        showStatusBanner(
+          nextPseudo
+            ? 'iOS Safari: Share -> Add to Home Screen for true fullscreen'
+            : 'Exited fit mode',
+          '#7DD3FC',
+          4.0
+        );
+        return;
+      }
       if (!fsEl) {
         const target = document.documentElement;
         if (target.requestFullscreen) await target.requestFullscreen();
@@ -8836,10 +9048,15 @@ export async function init() {
 
   function syncMobileFullscreenPrompt() {
     if (!mobileFsModal) return;
-    const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    const isFs = isAnyFullscreenActive();
     if (!isMobileDevice || isFs || fsPromptDismissed) {
       mobileFsModal.hidden = true;
     } else {
+      if (!isNativeFullscreenSupported() || isIosLikeDevice()) {
+        const p = mobileFsModal.querySelector('p');
+        if (p) p.textContent = 'iPhone Safari blocks browser fullscreen. For true bar-free fullscreen, tap Share -> Add to Home Screen and open Multi Funk from there, or tap below to fit the screen.';
+        if (mobileFsYes) mobileFsYes.textContent = 'Fit Screen';
+      }
       mobileFsModal.hidden = false;
     }
   }
@@ -8872,29 +9089,141 @@ export async function init() {
     return { x: CANVAS_WIDTH - 88, y: 14, w: 72, h: 44 };
   }
 
-    function getDirectTouchLane(mx, my) {
+  const activeTouchLanes = new Map();
+
+  function getTouchLaneZones() {
     const localStrums = getStrumsForSide(getLocalSide());
-    if (localStrums && Array.isArray(localStrums.receptors) && localStrums.receptors.length > 0) {
-      const halfW = localStrums.receptors.length > 1
-        ? Math.max(28, Math.min(72, localStrums.spacing * 0.48))
-        : 76;
-      const halfH = 68;
-      let bestLane = -1;
-      let bestDist = Infinity;
-      for (let i = 0; i < localStrums.receptors.length; i++) {
-        const rec = localStrums.receptors[i];
-        if (!rec) continue;
-        const dx = Math.abs(mx - rec.x);
-        const dy = Math.abs(my - rec.y);
-        if (dx <= halfW && dy <= halfH && dx < bestDist) {
+    if (!localStrums || !Array.isArray(localStrums.receptors) || localStrums.receptors.length === 0) {
+      return [];
+    }
+    const recs = localStrums.receptors;
+    const count = recs.length;
+    const centers = recs.map((r) => (typeof r?.baseX === 'number' ? r.baseX : (Number(r?.x) || 0)));
+    const rawSpacing = count > 1
+      ? Math.abs(centers[1] - centers[0])
+      : (Number(localStrums.spacing) || 112);
+    const spacing = Math.max(24, rawSpacing || Number(localStrums.spacing) || 112);
+    // 0.65 * spacing overlaps adjacent lanes (~30% gap zone) so 1 finger hits doubles cleanly without hitting 3
+    const overlapHalf = spacing * 0.65;
+    const outerPad = spacing * 0.9;
+    return recs.map((rec, i) => {
+      const cx = centers[i];
+      const left = i === 0 ? cx - outerPad : cx - overlapHalf;
+      const right = i === count - 1 ? cx + outerPad : cx + overlapHalf;
+      return {
+        lane: i,
+        cx,
+        left,
+        right,
+        cy: typeof rec?.baseY === 'number' ? rec.baseY : (Number(rec?.y) || 0),
+      };
+    });
+  }
+
+  function getDirectTouchLanes(mx, my) {
+    if (my < 0 || my > CANVAS_HEIGHT) return [];
+    const zones = getTouchLaneZones();
+    const hits = [];
+    for (let i = 0; i < zones.length; i++) {
+      const z = zones[i];
+      if (mx >= z.left && mx <= z.right) hits.push(z.lane);
+    }
+    return hits;
+  }
+
+  function getDirectTouchLane(mx, my) {
+    if (my < 0 || my > CANVAS_HEIGHT) return -1;
+    const zones = getTouchLaneZones();
+    let bestLane = -1;
+    let bestDist = Infinity;
+    for (let i = 0; i < zones.length; i++) {
+      const z = zones[i];
+      if (mx >= z.left && mx <= z.right) {
+        const dx = Math.abs(mx - z.cx);
+        if (dx < bestDist) {
           bestDist = dx;
-          bestLane = i;
+          bestLane = z.lane;
         }
       }
-      return bestLane;
     }
-    return -1;
+    return bestLane;
   }
+
+  function releaseMultiTouchLaneIfUnused(lane, ignorePointerId = null) {
+    for (const [pid, laneSet] of activeTouchLanes.entries()) {
+      if (pid !== ignorePointerId && laneSet.has(lane)) return;
+    }
+    for (const [pid, activeLane] of activeTouches.entries()) {
+      if (pid !== ignorePointerId && activeLane === lane) return;
+    }
+    heldDirs[lane] = false;
+    const localStrums = getStrumsForSide(getLocalSide());
+    if (localStrums) localStrums.setState(lane, 'static');
+  }
+
+  function clearMultiTouchPointer(e) {
+    const pid = e?.pointerId;
+    if (pid === undefined || !activeTouchLanes.has(pid)) return;
+    const laneSet = activeTouchLanes.get(pid);
+    activeTouchLanes.delete(pid);
+    for (const lane of laneSet) releaseMultiTouchLaneIfUnused(lane, pid);
+  }
+
+  function clearAllMultiTouchLanes() {
+    if (activeTouchLanes.size === 0) return;
+    const allSets = Array.from(activeTouchLanes.values());
+    activeTouchLanes.clear();
+    for (const laneSet of allSets) {
+      for (const lane of laneSet) releaseMultiTouchLaneIfUnused(lane);
+    }
+  }
+
+  function drawVSliceTouchOverlay() {
+    if (gameState !== 'playing' && gameState !== 'countdown') return;
+    if (prefs.layout !== 'vslice' && !isMobileDevice && activeTouchLanes.size === 0) return;
+    const zones = getTouchLaneZones();
+    if (zones.length === 0) return;
+    const heldByTouch = new Set();
+    for (const laneSet of activeTouchLanes.values()) {
+      for (const lane of laneSet) heldByTouch.add(lane);
+    }
+    const laneColors = ['#C24B99', '#00FFFF', '#12FA05', '#F9393F'];
+    ctx.save();
+    for (let i = 0; i < zones.length; i++) {
+      const z = zones[i];
+      const next = zones[i + 1];
+      const colLeft = i === 0 ? Math.max(0, z.left) : (zones[i - 1].cx + z.cx) * 0.5;
+      const colRight = next ? (z.cx + next.cx) * 0.5 : Math.min(CANVAS_WIDTH, z.right);
+      const colW = Math.max(1, colRight - colLeft);
+      const isActive = heldByTouch.has(z.lane);
+      const color = zones.length === 4 ? laneColors[i] : '#38BDF8';
+      if (isActive) {
+        ctx.fillStyle = color;
+        ctx.globalAlpha = 0.2;
+        ctx.fillRect(colLeft, 0, colW, CANVAS_HEIGHT);
+        ctx.globalAlpha = 0.55;
+        ctx.fillRect(colLeft, CANVAS_HEIGHT - 10, colW, 10);
+      }
+      // Subtle bottom ticks showing full-height V-Slice columns and yellow gap-double zones
+      ctx.globalAlpha = 0.16;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(Math.round(colLeft), CANVAS_HEIGHT - 36, 1, 36);
+      if (next && z.right > next.left) {
+        ctx.fillStyle = '#FACC15';
+        ctx.globalAlpha = (heldByTouch.has(z.lane) && heldByTouch.has(next.lane)) ? 0.55 : 0.14;
+        ctx.fillRect(next.left, CANVAS_HEIGHT - 14, z.right - next.left, 14);
+      }
+    }
+    const last = zones[zones.length - 1];
+    ctx.globalAlpha = 0.16;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(Math.round(Math.min(CANVAS_WIDTH - 1, last.right)), CANVAS_HEIGHT - 36, 1, 36);
+    ctx.restore();
+  }
+
+  window.addEventListener('pointerup', clearMultiTouchPointer);
+  window.addEventListener('pointercancel', clearMultiTouchPointer);
+  window.addEventListener('blur', clearAllMultiTouchLanes);
 
   function releaseTouchLaneIfUnused(lane, ignorePointerId = null) {
     for (const [pid, activeLane] of activeTouches.entries()) {
@@ -8907,7 +9236,7 @@ export async function init() {
   function drawFullscreenButton() {
     const rect = getFullscreenButtonRect();
     if (!rect) return;
-    const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    const isFs = isAnyFullscreenActive();
     ctx.save();
     drawRoundedRect(rect.x, rect.y, rect.w, rect.h, 10);
     ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
@@ -9669,6 +9998,7 @@ export async function init() {
           targetBf, targetGf, targetOpp,
           onlineSkins?.opponentPartner, songMeta?.oppPartner,
           onlineSkins?.playerPartner, songMeta?.bfPartner,
+          songMeta?.midSongOpponentSwap?.character,
         ].filter(Boolean));
         for (const k of Array.from(loadedCharCache.keys())) {
           if (!preKeep.has(k)) loadedCharCache.delete(k);
@@ -9793,6 +10123,7 @@ export async function init() {
         superBfSwapHelper(activeSongMeta.bf);
       }
       superBfSwapped = false;
+      if (window.__resetTransformFx) window.__resetTransformFx();
       superBfBrightness = 1;
       statusBanner.timer = 0;
       const stageCharacters = loadedStages.get(activeStageId)?.characters;
@@ -9842,8 +10173,8 @@ export async function init() {
         const bfPartnerKeep = onlineSkins?.playerPartner || songMeta?.bfPartner || null;
         const superBfKeep = (!isMobileDevice && (activeSongMeta?.superBfSwapMs || songMeta?.superBfSwapMs)) ? 'super-bf' : null;
         const keepChars = isMobileDevice
-          ? new Set([targetBf, targetGf, targetOpp, oppPartnerKeep, bfPartnerKeep, activePlayerId, equippedSkin].filter(Boolean))
-          : new Set(['boyfriend', 'gf', 'dad', 'pico', targetBf, targetGf, targetOpp, oppPartnerKeep, bfPartnerKeep, superBfKeep, activePlayerId, equippedSkin].filter(Boolean));
+          ? new Set([targetBf, targetGf, targetOpp, oppPartnerKeep, bfPartnerKeep, activePlayerId, equippedSkin, songMeta?.midSongOpponentSwap?.character].filter(Boolean))
+          : new Set(['boyfriend', 'gf', 'dad', 'pico', targetBf, targetGf, targetOpp, oppPartnerKeep, bfPartnerKeep, superBfKeep, activePlayerId, equippedSkin, songMeta?.midSongOpponentSwap?.character].filter(Boolean));
         const activeBitmaps = new Set();
         for (const keepKey of keepChars) {
           const kept = loadedCharCache.get(keepKey);
@@ -9977,6 +10308,61 @@ export async function init() {
             console.log(`[Warmup] super-bf load=${__tLoad.toFixed(0)}ms bake=${(performance.now() - __tBakeStart).toFixed(0)}ms (baked=${__bakedCount}, reused=${__reusedCount}, skippedDeath=${__skippedCount}, img=${__imgInfo})`);
           } catch (e) {
             console.warn('[Warmup] super-bf warmup failed:', e);
+          }
+        }
+        const __swapOppKey = activeSongMeta?.midSongOpponentSwap?.character || songMeta?.midSongOpponentSwap?.character || null;
+        if (__swapOppKey && !isMobileDevice) {
+          try {
+            const __ow0 = performance.now();
+            if (!loadedCharCache.has(__swapOppKey)) {
+              const __pendingOpp = (__swapOppKey === 'super-keith' && window.__superKeithLoadPromise)
+                ? window.__superKeithLoadPromise
+                : ensureCharacterLoaded(__swapOppKey);
+              await __pendingOpp;
+            }
+            const __oEntry = loadedCharCache.get(__swapOppKey);
+            const __oOffsetKey = __swapOppKey === 'super-keith' ? 'keith' : __swapOppKey;
+            const __oOffsetEntry = loadedCharCache.get(__oOffsetKey) || await ensureCharacterLoaded(__oOffsetKey);
+            const __otLoad = performance.now() - __ow0;
+            const __otBakeStart = performance.now();
+            let __oImgInfo = 'none';
+            if (__oEntry?.atlas && __oOffsetEntry?.json) {
+              const __oImg = __oEntry.atlas.image;
+              if (__oImg && typeof __oImg.decode === 'function') {
+                await __oImg.decode().catch(() => {});
+              }
+              const __oReady = __oImg && (!(__oImg instanceof HTMLImageElement) || (__oImg.complete && __oImg.naturalWidth > 0));
+              if (__oReady) {
+                __oImgInfo = `${__oImg.width}x${__oImg.height} ${__oImg.constructor?.name || typeof __oImg}`;
+                __oEntry.atlas.useTrimmedCache = true;
+                window.__warmOpponentAtlases = window.__warmOpponentAtlases || new WeakSet();
+                if (!window.__warmOpponentAtlases.has(__oEntry.atlas)) {
+                  const __oCfg = __oEntry.cfg || CHARACTER_REGISTRY[__swapOppKey] || {};
+                  const __oIsBfSkin = Boolean(__oCfg.isBobfriendClone) || (typeof boyfriendSkinKeys !== 'undefined' && boyfriendSkinKeys.includes(__swapOppKey));
+                  const __oIsSkySkin = typeof skySkinKeys !== 'undefined' && skySkinKeys.includes(__swapOppKey);
+                  const __oTemp = new FNFCharacter(__oOffsetEntry.json, __oEntry.atlas, [0, 0], {
+                    isPlayer: false,
+                    swapLeftRight: __oIsBfSkin && !__oIsSkySkin,
+                    pixelArt: __oEntry.pixel,
+                    forceFlipX: __oCfg.forceFlipX !== undefined ? __oCfg.forceFlipX : null,
+                    anchorBottomCenter: Boolean(__oCfg.anchorBottomCenter) || __oIsSkySkin,
+                    groundY: __oIsBfSkin ? null : (__oCfg.groundY ?? null),
+                    fallbackAnims: __oCfg.defaultJson?.animations || null,
+                    animationRenderer: __oEntry.animationRenderer || null,
+                  });
+                  if (__oTemp.animations instanceof Map) {
+                    for (const __k of Array.from(__oTemp.animations.keys())) {
+                      if (/death|dead/i.test(String(__k))) __oTemp.animations.delete(__k);
+                    }
+                  }
+                  if (typeof __oTemp.prebakeFrames === 'function') __oTemp.prebakeFrames();
+                  window.__warmOpponentAtlases.add(__oEntry.atlas);
+                }
+              }
+            }
+            console.log(`[Warmup] ${__swapOppKey} load=${__otLoad.toFixed(0)}ms bake=${(performance.now() - __otBakeStart).toFixed(0)}ms (img=${__oImgInfo})`);
+          } catch (__oppWarmErr) {
+            console.warn(`[Warmup] Failed to warm ${__swapOppKey}:`, __oppWarmErr);
           }
         }
       }
@@ -12689,6 +13075,68 @@ function renderNoteColorsMenu() {
     }
   }
 
+  let secretTapCount = 0;
+  let secretTapResetAt = 0;
+  function openSecretModModal() {
+    const modal = document.getElementById('secret-mod-modal');
+    const input = document.getElementById('secret-mod-input');
+    const status = document.getElementById('secret-mod-status');
+    const loadBtn = document.getElementById('secret-mod-load');
+    const cancelBtn = document.getElementById('secret-mod-cancel');
+    if (!modal || !input || !loadBtn || !cancelBtn) return;
+
+    const closeModal = () => {
+      modal.hidden = true;
+      try { input.blur(); } catch {}
+    };
+    const submitMod = async () => {
+      const code = String(input.value || '').trim();
+      if (!code) {
+        if (status) status.textContent = 'Enter a code first.';
+        return;
+      }
+      if (typeof window.secretM0d !== 'function') {
+        if (status) status.textContent = 'Secret loader unavailable.';
+        return;
+      }
+      loadBtn.disabled = true;
+      if (status) status.textContent = 'Loading...';
+      try {
+        const res = await window.secretM0d(code);
+        if (status) status.textContent = typeof res === 'string' ? res : 'Loaded! Check Freeplay.';
+        showStatusBanner('Secret mod unlocked in Freeplay!', '#C084FC', 2.8);
+        setTimeout(closeModal, 650);
+      } catch (err) {
+        if (status) status.textContent = err?.message || 'Could not load mod.';
+      } finally {
+        loadBtn.disabled = false;
+      }
+    };
+
+    if (!modal.dataset.bound) {
+      modal.dataset.bound = '1';
+      loadBtn.addEventListener('click', submitMod);
+      cancelBtn.addEventListener('click', closeModal);
+      modal.addEventListener('click', (ev) => {
+        if (ev.target === modal) closeModal();
+      });
+      input.addEventListener('keydown', (ev) => {
+        ev.stopPropagation();
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          submitMod();
+        } else if (ev.key === 'Escape') {
+          ev.preventDefault();
+          closeModal();
+        }
+      });
+      input.addEventListener('keyup', (ev) => ev.stopPropagation());
+    }
+
+    if (status) status.textContent = '';
+    modal.hidden = false;
+    setTimeout(() => { try { input.focus(); } catch {} }, 40);
+  }
   function getCanvasCoords(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     return {
@@ -12715,6 +13163,25 @@ function renderNoteColorsMenu() {
       return;
     }
 
+    // Hidden mobile/desktop trigger: tap bottom-right corner of Main Menu 7 times
+    if (gameState === 'menu' && mx >= CANVAS_WIDTH - 170 && my >= CANVAS_HEIGHT - 120) {
+      const tapNow = performance.now();
+      if (tapNow > secretTapResetAt) secretTapCount = 0;
+      secretTapCount += 1;
+      secretTapResetAt = tapNow + 2500;
+      if (secretTapCount === 5 || secretTapCount === 6) {
+        suppressNextClick = true;
+        showStatusBanner(`${7 - secretTapCount} more tap${secretTapCount === 6 ? '' : 's'}...`, '#C084FC', 0.9);
+        return;
+      }
+      if (secretTapCount >= 7) {
+        secretTapCount = 0;
+        suppressNextClick = true;
+        openSecretModModal();
+        return;
+      }
+    }
+
     const isTouchInput = e.pointerType === 'touch' || e.pointerType === 'pen' || ('ontouchstart' in window && navigator.maxTouchPoints > 0);
     if ((gameState === 'playing' || gameState === 'countdown') && (prefs.layout === 'vslice' || isTouchInput)) {
       // Top-right mobile pause button hit area
@@ -12722,12 +13189,17 @@ function renderNoteColorsMenu() {
         pauseGameplay();
         return;
       }
-      const lane = getDirectTouchLane(mx, my);
-      if (lane === -1) return;
-      activeTouches.set(e.pointerId, lane);
-      heldDirs[lane] = true;
-      if (gameState === 'playing') triggerNoteHit(lane);
-      else getStrumsForSide(getLocalSide()).setState(lane, 'press');
+      const lanes = getDirectTouchLanes(mx, my);
+      if (lanes.length === 0) return;
+      e.preventDefault();
+      try { canvas.setPointerCapture(e.pointerId); } catch {}
+      const laneSet = new Set(lanes);
+      activeTouchLanes.set(e.pointerId, laneSet);
+      for (const lane of laneSet) {
+        heldDirs[lane] = true;
+        if (gameState === 'playing') triggerNoteHit(lane);
+        else getStrumsForSide(getLocalSide()).setState(lane, 'press');
+      }
       return;
     }
 
@@ -12794,6 +13266,26 @@ function renderNoteColorsMenu() {
       }
     }
 
+    if (activeTouchLanes.has(e.pointerId)) {
+      if (gameState !== 'playing' && gameState !== 'countdown') {
+        clearAllMultiTouchLanes();
+        return;
+      }
+      const prevSet = activeTouchLanes.get(e.pointerId);
+      const nextSet = new Set(getDirectTouchLanes(mx, my));
+      for (const prevLane of prevSet) {
+        if (!nextSet.has(prevLane)) releaseMultiTouchLaneIfUnused(prevLane, e.pointerId);
+      }
+      activeTouchLanes.set(e.pointerId, nextSet);
+      for (const nextLane of nextSet) {
+        if (!prevSet.has(nextLane)) {
+          heldDirs[nextLane] = true;
+          if (gameState === 'playing') triggerNoteHit(nextLane);
+          else getStrumsForSide(getLocalSide()).setState(nextLane, 'press');
+        }
+      }
+      return;
+    }
     if ((gameState === 'playing' || gameState === 'countdown') && activeTouches.has(e.pointerId)) {
       const prevLane = activeTouches.get(e.pointerId);
       const nextLane = getDirectTouchLane(mx, my);
@@ -13089,6 +13581,47 @@ function renderNoteColorsMenu() {
     return (Number(actor?.animationRenderer?.height) || Number(frame?.frameHeight) || 0) * (actor?.scale || 1);
   }
 
+  async function changeOpponentCharacter(targetKey) {
+    const offsetSourceKey = targetKey === 'super-keith' ? 'keith' : targetKey;
+    if (typeof window.__syncBobfriendSideOffsets === 'function') {
+      window.__syncBobfriendSideOffsets(activePlayerId, offsetSourceKey);
+    }
+
+    const [entry, offsetSourceEntry] = await Promise.all([
+      (loadedCharCache.get(targetKey) || ensureCharacterLoaded(targetKey)),
+      (loadedCharCache.get(offsetSourceKey) || ensureCharacterLoaded(offsetSourceKey)),
+    ]);
+    if (!entry || !offsetSourceEntry || !opponentChar) {
+      throw new Error(`Could not load opponent character: ${targetKey}`);
+    }
+
+    const cfg = entry.cfg || CHARACTER_REGISTRY[targetKey] || {};
+    const offsetSourcePosition = offsetSourceEntry.json.position || offsetSourceEntry.json.offsets || [0, 0];
+    const stagePosition = [
+      opponentChar.x - (Number(offsetSourcePosition[0]) || 0),
+      opponentChar.y - (Number(offsetSourcePosition[1]) || 0),
+    ];
+    const previousAnim = opponentChar.currentAnim?.name;
+    const isBoyfriendSkin = Boolean(cfg.isBobfriendClone) || boyfriendSkinKeys.includes(targetKey);
+    const nextOpponent = new FNFCharacter(offsetSourceEntry.json, entry.atlas, stagePosition, {
+      isPlayer: false,
+      swapLeftRight: isBoyfriendSkin && !skySkinKeys.includes(targetKey),
+      pixelArt: entry.pixel,
+      forceFlipX: cfg.forceFlipX !== undefined ? cfg.forceFlipX : null,
+      anchorBottomCenter: Boolean(cfg.anchorBottomCenter) || skySkinKeys.includes(targetKey),
+      groundY: isBoyfriendSkin ? null : (cfg.groundY ?? null),
+      fallbackAnims: cfg.defaultJson?.animations || null,
+      animationRenderer: entry.animationRenderer || null,
+    });
+
+    opponentChar = nextOpponent;
+    activeOpponentId = targetKey;
+    if (targetKey === 'super-keith' && window.__triggerTransformFx) window.__triggerTransformFx('super-keith', opponentChar);
+    opponentChar.atlas.useTrimmedCache = true;
+    if (!isMobileDevice && typeof opponentChar.prebakeFrames === 'function' && !(window.__warmOpponentAtlases && window.__warmOpponentAtlases.has(opponentChar.atlas))) opponentChar.prebakeFrames();
+    if (previousAnim?.startsWith('sing')) opponentChar.playAnim(previousAnim, true, false);
+  }
+
   function getCameraActorFocus(actor, cameraKey, value) {
     if (!actor) return null;
 
@@ -13187,6 +13720,19 @@ function renderNoteColorsMenu() {
         target.playAnim(value.anim, true, true);
         break;
       }
+      case 'Change Character': {
+        const targetName = String(value?.target || '').toLowerCase();
+        const opponentTargets = ['dad', 'opponent', String(activeOpponentId).toLowerCase()];
+        const character = String(value?.character || '').trim();
+        if (!opponentTargets.includes(targetName) || !character) {
+          console.debug('Ignoring Change Character event with unsupported target or character:', value);
+          return;
+        }
+        changeOpponentCharacter(character).catch((error) => {
+          console.error('Could not apply chart opponent character change:', error);
+        });
+        break;
+      }
       case 'SetCameraBop': {
         const intensity = Number(value?.intensity);
         const rate = Number(value?.rate);
@@ -13233,8 +13779,260 @@ function renderNoteColorsMenu() {
     ctx.restore();
   }
 
+  // === ZERO-LAG PRE-BAKED TRANSFORMATION FX ===
+  window.__activeTransformFx = window.__activeTransformFx || [];
+  window.__tfxFlash = null;
+  window.__tfxShake = null;
+  window.__tfxZoomBump = null;
+
+  function __makeGlowCanvas(size, innerRgba, midRgba) {
+    const c = document.createElement('canvas');
+    c.width = size; c.height = size;
+    const g = c.getContext('2d');
+    const r = size / 2;
+    const grad = g.createRadialGradient(r, r, size * 0.06, r, r, r);
+    grad.addColorStop(0, innerRgba);
+    grad.addColorStop(0.45, midRgba);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, size, size);
+    return c;
+  }
+
+  function __makeRingCanvas(size, coreRgba, edgeRgba) {
+    const c = document.createElement('canvas');
+    c.width = size; c.height = size;
+    const g = c.getContext('2d');
+    const r = size / 2;
+    const grad = g.createRadialGradient(r, r, r * 0.56, r, r, r);
+    grad.addColorStop(0, 'rgba(0,0,0,0)');
+    grad.addColorStop(0.35, edgeRgba);
+    grad.addColorStop(0.6, coreRgba);
+    grad.addColorStop(0.82, edgeRgba);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, size, size);
+    return c;
+  }
+
+  function __makePillarCanvas(w, h, coreRgba, edgeRgba) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    const grad = g.createLinearGradient(0, 0, w, 0);
+    grad.addColorStop(0, 'rgba(0,0,0,0)');
+    grad.addColorStop(0.28, edgeRgba);
+    grad.addColorStop(0.5, coreRgba);
+    grad.addColorStop(0.72, edgeRgba);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, w, h);
+    return c;
+  }
+
+  window.__ensureTfxAssets = function () {
+    if (window.__tfxAssets) return window.__tfxAssets;
+    window.__tfxAssets = {
+      goldGlow: __makeGlowCanvas(256, 'rgba(255,248,180,0.85)', 'rgba(255,216,56,0.38)'),
+      greenGlow: __makeGlowCanvas(256, 'rgba(220,255,232,0.85)', 'rgba(74,222,128,0.40)'),
+      goldRing: __makeRingCanvas(256, 'rgba(255,255,220,0.95)', 'rgba(255,216,56,0.45)'),
+      greenRing: __makeRingCanvas(256, 'rgba(225,255,235,0.95)', 'rgba(74,222,128,0.45)'),
+      goldPillar: __makePillarCanvas(128, 256, 'rgba(255,255,230,0.92)', 'rgba(255,216,56,0.45)'),
+      greenPillar: __makePillarCanvas(128, 256, 'rgba(225,255,235,0.92)', 'rgba(74,222,128,0.45)'),
+    };
+    return window.__tfxAssets;
+  };
+
+  function __getTfxActorCenter(actor) {
+    if (!actor) return { x: 640, y: 420 };
+    const cx = (Number(actor.x) || 0) + 190;
+    const cy = (Number(actor.y) || 0) + 210;
+    return { x: cx, y: cy };
+  }
+
+  window.__triggerTransformFx = function (kind, actor) {
+    window.__ensureTfxAssets();
+    const now = performance.now() / 1000;
+    const pos = __getTfxActorCenter(actor);
+    const isGreen = kind === 'super-keith';
+    const streaks = [];
+    for (let i = 0; i < 18; i++) {
+      streaks.push({
+        xOff: (Math.random() - 0.5) * 320,
+        yStart: 180 + Math.random() * 140,
+        speed: 850 + Math.random() * 750,
+        w: 6 + Math.random() * 14,
+        h: 70 + Math.random() * 120,
+        delay: Math.random() * 0.14,
+        white: i % 3 === 0,
+      });
+    }
+    window.__activeTransformFx.push({
+      kind,
+      isGreen,
+      x: pos.x,
+      y: pos.y,
+      startTime: now,
+      duration: 0.72,
+      streaks,
+    });
+    window.__tfxFlash = { color: isGreen ? '#4ADE80' : '#FFD838', startTime: now, duration: 0.42 };
+    window.__tfxShake = { startTime: now, duration: 0.36, mag: isMobileDevice ? 9 : 14 };
+    window.__tfxZoomBump = { startTime: now, duration: 0.48, amount: 0.11 };
+  };
+
+  window.__resetTransformFx = function () {
+    window.__activeTransformFx = [];
+    window.__tfxFlash = null;
+    window.__tfxShake = null;
+    window.__tfxZoomBump = null;
+  };
+
+  window.__getTfxZoomBump = function (now) {
+    const z = window.__tfxZoomBump;
+    if (!z) return 0;
+    const t = (now - z.startTime) / z.duration;
+    if (t >= 1 || t < 0) { window.__tfxZoomBump = null; return 0; }
+    const ease = 1 - t;
+    return z.amount * ease * ease;
+  };
+
+  window.__getTfxShake = function (now) {
+    const s = window.__tfxShake;
+    if (!s) return { x: 0, y: 0 };
+    const t = (now - s.startTime) / s.duration;
+    if (t >= 1 || t < 0) { window.__tfxShake = null; return { x: 0, y: 0 }; }
+    const amp = s.mag * (1 - t) * (1 - t);
+    return { x: Math.sin(now * 95) * amp, y: Math.cos(now * 112) * amp };
+  };
+
+  window.__drawSuperKeithAura = function (targetCtx, actor, now) {
+    const a = window.__ensureTfxAssets();
+    const pos = __getTfxActorCenter(actor);
+    const pulse = 1 + Math.sin(now * 7.5) * 0.08;
+    const sz = 490 * pulse;
+    targetCtx.save();
+    targetCtx.globalCompositeOperation = 'lighter';
+    targetCtx.globalAlpha = 0.55 + Math.sin(now * 11) * 0.1;
+    targetCtx.drawImage(a.greenGlow, pos.x - sz / 2, pos.y - sz / 2 - 20, sz, sz);
+    targetCtx.restore();
+  };
+
+  window.__drawTransformBuildup = function (targetCtx, actor, brightness, now) {
+    if (!actor || brightness <= 1.01) return;
+    const a = window.__ensureTfxAssets();
+    const p = Math.max(0, Math.min(1, (brightness - 1) / 99));
+    const pos = __getTfxActorCenter(actor);
+    const beamW = 90 + p * 220;
+    const glowSz = 300 + p * 320;
+    targetCtx.save();
+    targetCtx.globalCompositeOperation = 'lighter';
+    targetCtx.globalAlpha = 0.18 + p * 0.65;
+    targetCtx.drawImage(a.goldPillar, pos.x - beamW / 2, pos.y - 900, beamW, 1180);
+    targetCtx.drawImage(a.goldGlow, pos.x - glowSz / 2, pos.y - glowSz / 2, glowSz, glowSz);
+    targetCtx.restore();
+    // Thin vertical charge streaks
+    targetCtx.save();
+    targetCtx.globalCompositeOperation = 'lighter';
+    targetCtx.fillStyle = '#FFF5B8';
+    targetCtx.globalAlpha = 0.12 + p * 0.55;
+    for (let i = 0; i < 6; i++) {
+      const phase = ((now * (2.5 + i * 0.4) + i * 0.37) % 1);
+      const sx = pos.x + Math.sin(i * 2.1 + now * 4) * (95 * (1 - p * 0.3));
+      const sy = pos.y + 180 - phase * 420;
+      targetCtx.fillRect(sx - 2, sy, 4 + p * 4, 34 + p * 45);
+    }
+    targetCtx.restore();
+  };
+
+  window.__drawTransformFxWorld = function (targetCtx, now, layer) {
+    const list = window.__activeTransformFx;
+    if (!list || list.length === 0) return;
+    const a = window.__ensureTfxAssets();
+    for (let i = list.length - 1; i >= 0; i--) {
+      const fx = list[i];
+      const elapsed = now - fx.startTime;
+      const t = elapsed / fx.duration;
+      if (t >= 1 || t < 0) {
+        if (layer === 'front') list.splice(i, 1);
+        continue;
+      }
+      const fade = 1 - t;
+      if (layer === 'behind') {
+        const beamW = (180 + (1 - fade) * 160) * fade + 40;
+        targetCtx.save();
+        targetCtx.globalCompositeOperation = 'lighter';
+        targetCtx.globalAlpha = Math.max(0, fade * fade * 0.92);
+        targetCtx.drawImage(fx.isGreen ? a.greenPillar : a.goldPillar, fx.x - beamW / 2, fx.y - 1050, beamW, 1380);
+        targetCtx.restore();
+      } else {
+        // Expanding shockwave ring
+        const ringSz = 120 + Math.pow(t, 0.55) * 920;
+        targetCtx.save();
+        targetCtx.globalCompositeOperation = 'lighter';
+        targetCtx.globalAlpha = Math.max(0, fade * 0.9);
+        targetCtx.drawImage(fx.isGreen ? a.greenRing : a.goldRing, fx.x - ringSz / 2, fx.y - ringSz / 2, ringSz, ringSz);
+        targetCtx.restore();
+
+        // Sharp geometric energy streaks (no blur, 2 fill passes total)
+        targetCtx.save();
+        targetCtx.globalCompositeOperation = 'lighter';
+        targetCtx.globalAlpha = Math.max(0, fade * 0.85);
+        targetCtx.fillStyle = fx.isGreen ? '#4ADE80' : '#FFD838';
+        targetCtx.beginPath();
+        for (const s of fx.streaks) {
+          if (s.white || elapsed < s.delay) continue;
+          const st = elapsed - s.delay;
+          const sy = fx.y + s.yStart - st * s.speed;
+          const sx = fx.x + s.xOff;
+          targetCtx.moveTo(sx, sy - s.h);
+          targetCtx.lineTo(sx - s.w * 0.5, sy);
+          targetCtx.lineTo(sx + s.w * 0.5, sy);
+        }
+        targetCtx.fill();
+
+        targetCtx.fillStyle = '#FFFFFF';
+        targetCtx.beginPath();
+        for (const s of fx.streaks) {
+          if (!s.white || elapsed < s.delay) continue;
+          const st = elapsed - s.delay;
+          const sy = fx.y + s.yStart - st * s.speed;
+          const sx = fx.x + s.xOff;
+          targetCtx.moveTo(sx, sy - s.h);
+          targetCtx.lineTo(sx - s.w * 0.5, sy);
+          targetCtx.lineTo(sx + s.w * 0.5, sy);
+        }
+        targetCtx.fill();
+        targetCtx.restore();
+      }
+    }
+  };
+
+  window.__drawTransformFxScreen = function (targetCtx, now) {
+    const f = window.__tfxFlash;
+    if (!f) return;
+    const elapsed = now - f.startTime;
+    const t = elapsed / f.duration;
+    if (t >= 1 || t < 0) { window.__tfxFlash = null; return; }
+    targetCtx.save();
+    if (elapsed < 0.045) {
+      targetCtx.fillStyle = '#FFFFFF';
+      targetCtx.globalAlpha = 0.88;
+    } else {
+      const fade = 1 - t;
+      targetCtx.fillStyle = f.color;
+      targetCtx.globalAlpha = fade * fade * 0.42;
+    }
+    targetCtx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    targetCtx.restore();
+  };
+  // === END ZERO-LAG PRE-BAKED TRANSFORMATION FX ===
+
   function renderWorld(dt) {
     camera.update(dt);
+    const __tfxNow = performance.now() / 1000;
+    const __tfxZoom = window.__getTfxZoomBump ? window.__getTfxZoomBump(__tfxNow) : 0;
+    const __tfxShake = window.__getTfxShake ? window.__getTfxShake(__tfxNow) : { x: 0, y: 0 };
 
     ctx.fillStyle = '#1b1528';
     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
@@ -13242,7 +14040,8 @@ function renderNoteColorsMenu() {
     const flipWorld = Boolean(prefs.upsideDown) && !(fpReturnMode === 'online' && onlineSession) && (gameState === 'playing' || gameState === 'countdown' || gameState === 'paused');
     ctx.save();
     ctx.translate(CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2);
-    ctx.scale(flipWorld ? -camera.drawZoom : camera.drawZoom, flipWorld ? -camera.drawZoom : camera.drawZoom);
+    const __tfxZ = camera.drawZoom + __tfxZoom;
+    ctx.scale(flipWorld ? -__tfxZ : __tfxZ, flipWorld ? -__tfxZ : __tfxZ);
     ctx.translate(-CANVAS_WIDTH / 2, -CANVAS_HEIGHT / 2);
 
     const stg = loadedStages.get(activeStageId);
@@ -13264,8 +14063,10 @@ function renderNoteColorsMenu() {
     }
 
     ctx.save();
-    ctx.translate(Math.round(-camera.scrollX), Math.round(-camera.scrollY));
+    ctx.translate(Math.round(-camera.scrollX + __tfxShake.x), Math.round(-camera.scrollY + __tfxShake.y));
     if (girlfriend) girlfriend.draw(ctx);
+    if (opponentChar && activeOpponentId === 'super-keith' && window.__drawSuperKeithAura) window.__drawSuperKeithAura(ctx, opponentChar, __tfxNow);
+    if (window.__drawTransformFxWorld) window.__drawTransformFxWorld(ctx, __tfxNow, 'behind');
     if (opponentChar) opponentChar.draw(ctx);
     if (opponentPartner) opponentPartner.draw(ctx);
     if (boyfriendPartner) boyfriendPartner.draw(ctx);
@@ -13294,8 +14095,9 @@ function renderNoteColorsMenu() {
       ctx.drawImage(auraCanvas, auraX - w * 0.5, auraY - h * 0.5, w, h);
       ctx.restore();
     }
+    if (superBfBrightness > 1.01 && !superBfSwapped && window.__drawTransformBuildup) window.__drawTransformBuildup(ctx, boyfriend, superBfBrightness, __tfxNow);
     boyfriend.draw(ctx);
-    if (superBfBrightness > 1.01) { /* lightweight flash disabled to prevent frame freeze */ }
+    if (window.__drawTransformFxWorld) window.__drawTransformFxWorld(ctx, __tfxNow, 'front');
     ctx.restore();
 
     if (usingBaseStage) {
@@ -13310,6 +14112,7 @@ function renderNoteColorsMenu() {
     }
 
     ctx.restore();
+    if (window.__drawTransformFxScreen) window.__drawTransformFxScreen(ctx, __tfxNow);
   }
 
   function renderGameOverScreen(dt, now) {
@@ -14595,7 +15398,7 @@ function renderNoteColorsMenu() {
     if (useDisco) {
       ctx.save();
       const hueDeg = Math.round((beatPos * 90) % 360);
-      ctx.filter = `hue-rotate(${hueDeg}deg) saturate(1.4)`;
+      if (!isMobileDevice && !prefs.potatoMode) ctx.filter = `hue-rotate(${hueDeg}deg) saturate(1.4)`;
     }
 
     const nScaleMult = isOfflineMode ? (Number(prefs.noteScale) || 1.0) : 1.0;
@@ -15143,6 +15946,7 @@ function renderNoteColorsMenu() {
               if (superBfSwapHelper('super-bf')) {
                 superBfSwapped = true;
                 superBfBrightness = 100;
+                if (window.__triggerTransformFx) window.__triggerTransformFx('super-bf', boyfriend);
               }
             }
           } else {
@@ -15416,6 +16220,7 @@ function renderNoteColorsMenu() {
       cachedFpsWidth = cachedFpsLabel.length * 9.5 + 18;
     }
 
+    if (typeof drawVSliceTouchOverlay === 'function') drawVSliceTouchOverlay();
     drawFullscreenButton();
     ctx.imageSmoothingEnabled = !prefs.potatoMode;
     renderFpsCounter();

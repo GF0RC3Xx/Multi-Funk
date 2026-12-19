@@ -1,0 +1,1082 @@
+=== 0. ROOT WEB FILES ===
+  asset-loader.js (13416 bytes)
+  costume-editor.js (9174 bytes)
+  database.rules.json (5287 bytes)
+  firebase-online.js (15891 bytes)
+  game-controller.js (716997 bytes)
+  game-data.js (24551 bytes)
+  game-state.js (11638 bytes)
+  green-power-runtime.js (1933 bytes)
+  index.html (13228 bytes)
+  main.js (383 bytes)
+  note-colorizer.js (5783 bytes)
+  notes.js (26436 bytes)
+  renderers.js (34206 bytes)
+
+=== 1. INDEX.HTML HEAD ===
+L1: <!DOCTYPE html>
+L2: <html lang="en">
+L3: <head>
+L4:   <meta name="google-site-verification" content="FarJEdJEIP8Gd2j0LFjudpuIC88xoeMeie8jN5Edp1s" />
+L5:   <meta name="description" content="Play Multi Funk in your browser - Friday Night Funkin' web port with singleplayer Story Mode, Freeplay, and real-time online multiplayer lobbies." />
+L6:   <meta charset="UTF-8" />
+L7:   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+L8:   <title>Multi Funk – Online Multiplayer FNF Rhythm Game</title>
+L9:   <link rel="icon" type="image/png" href="./assets/favicon.png?v=3">
+L10:   <style>
+L11:     @font-face {
+L12:       font-family: 'VCR OSD Mono';
+L13:       src: url('./assets/fonts/vcr.ttf') format('truetype');
+L14:     }
+L15:     @font-face {
+L16:       font-family: 'VCR OSD Mono Bold';
+L17:       src: url('./assets/fonts/vcr-bold.ttf') format('truetype');
+L18:     }
+L19:     @font-face {
+L20:       font-family: '5by7';
+L21:       src: url('./assets/fonts/5by7.ttf') format('truetype');
+L22:     }
+L23:     @font-face {
+L24:       font-family: '5by7 Bold';
+L25:       src: url('./assets/fonts/5by7_b.ttf') format('truetype');
+L26:     }
+L27:     @font-face {
+L28:       font-family: 'You''re Gone';
+L29:       src: url('./assets/fonts/YoureGone-Regular.otf') format('opentype');
+L30:     }
+L31:     @font-face {
+L32:       font-family: 'DS-Digital';
+L33:       src: url('./assets/fonts/DS-DIGIB.TTF') format('truetype');
+L34:     }
+L35:     @font-face {
+L36:       font-family: 'Quantico';
+L37:       src: url('./assets/fonts/Quantico-Bold.ttf') format('truetype');
+L38:       font-weight: bold;
+L39:     }
+L40:     * {
+L41:       box-sizing: border-box;
+L42:       margin: 0;
+L43:       padding: 0;
+L44:       user-select: none;
+L45:       -webkit-user-select: none;
+L46:       -webkit-touch-callout: none;
+L47:       -webkit-tap-highlight-color: transparent;
+L48:       touch-action: none;
+L49:     }
+L50: 
+L51:     html, body {
+L52:       width: 100%;
+L53:       height: 100%;
+L54:       background-color: #08080c;
+L55:       overflow: hidden;
+L56:       display: flex;
+L57:       align-items: center;
+L58:       justify-content: center;
+L59:       font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+L60:     }
+L61: 
+L62:     /* Enforces strict 16:9 viewport scaling */
+L63:     #game-wrapper {
+L64:       position: relative;
+L65:       width: min(100vw, calc(100dvh * 16 / 9));
+L66:       height: min(100dvh, calc(100vw * 9 / 16));
+L67:       aspect-ratio: 16 / 9;
+L68:       background: #000;
+L69:       box-shadow: 0 0 50px rgba(0, 0, 0, 0.92);
+L70:     }
+L71: 
+L72:     canvas {
+L73:       display: block;
+L74:       width: 100%;
+L75:       height: 100%;
+L76:       cursor: pointer;
+L77:     }
+L78: 
+L79:     #mobile-fs-modal[hidden] {
+L80:       display: none !important;
+L81:     }
+L82: 
+L83:     #mobile-fs-modal {
+L84:       position: absolute;
+L85:       inset: 0;
+L86:       z-index: 80;
+L87:       display: flex;
+L88:       align-items: center;
+L89:       justify-content: center;
+L90:       padding: 20px;
+L91:       background: rgba(6, 8, 18, 0.84);
+L92:       pointer-events: auto;
+L93:     }
+L94: 
+L95:     .mobile-fs-card {
+L96:       width: min(440px, 92%);
+L97:       padding: 22px 20px;
+L98:       border: 2px solid #38bdf8;
+L99:       border-radius: 14px;
+L100:       background: rgba(15, 23, 42, 0.96);
+L101:       box-shadow: 0 0 30px rgba(56, 189, 248, 0.35);
+L102:       color: #fff;
+L103:       text-align: center;
+L104:       font-family: 'VCR OSD Mono', 'Segoe UI', Tahoma, sans-serif;
+L105:     }
+L106: 
+L107:     .mobile-fs-card h3 {
+L108:       margin-bottom: 8px;
+L109:       font-size: 22px;
+L110:       color: #7dd3fc;
+L111:     }
+L112: 
+L113:     .mobile-fs-card p {
+L114:       margin-bottom: 16px;
+L115:       font-size: 14px;
+L116:       line-height: 1.45;
+L117:       color: #cbd5e1;
+L118:     }
+L119: 
+L120:     .mobile-fs-btns {
+L121:       display: flex;
+L122:       flex-wrap: wrap;
+L123:       justify-content: center;
+L124:       gap: 10px;
+L125:     }
+L126: 
+L127:     .mobile-fs-btns button {
+L128:       min-height: 44px;
+L129:       padding: 10px 18px;
+L130:       border-radius: 8px;
+L131:       font: 700 14px 'Segoe UI', Tahoma, sans-serif;
+L132:       cursor: pointer;
+L133:       pointer-events: auto;
+L134:       touch-action: manipulation;
+L135:     }
+L136: 
+L137:     #mobile-fs-yes {
+L138:       border: 1px solid #4ade80;
+L139:       background: #15803d;
+L140:       color: #fff;
+L141:     }
+L142: 
+L143:     #mobile-fs-no {
+L144:       border: 1px solid #64748b;
+L145:       background: #1e293b;
+L146:       color: #cbd5e1;
+L147:     }
+L148: 
+L149:     #online-panel[hidden] {
+L150:       display: none;
+L151:     }
+L152: 
+L153:     #online-panel.in-lobby {
+L154:       background: transparent;
+L155:       align-items: flex-end;
+L156:       justify-content: flex-end;
+L157:       padding: 18px;
+L158:       pointer-events: none;
+L159:     }
+L160: 
+L161:     #online-panel.in-lobby .online-card {
+L162:       width: min(390px, 46%);
+L163:       padding: 10px 12px;
+L164:       font-size: 13px;
+L165:       border-color: #facc15;
+L166:       background: rgba(12, 16, 30, 0.88);
+L167:       box-shadow: 0 0 24px rgba(0, 0, 0, 0.85);
+L168:       pointer-events: auto;
+L169:     }
+L170: 
+L171:     #online-panel.in-lobby .online-card h2,
+L172:     #online-panel.in-lobby .online-card > p,
+L173:     #online-panel.in-lobby #online-player-list {
+L174:       display: none;
+L175:     }
+L176: 
+L177:     #online-ready.is-ready {
+L178:       background: #14532d;
+L179:       border-color: #4ade80;
+L180:       color: #bbf7d0;
+L181:     }
+L182: 
+L183:     #online-panel {
+L184:       position: absolute;
+L185:       inset: 0;
+L186:       z-index: 50;
+L187:       display: flex;
+L188:       align-items: center;
+L189:       justify-content: center;
+L190:       padding: 24px;
+L191:       color: #fff;
+L192:       background: rgba(10, 12, 24, 0.22);
+L193:       pointer-events: auto;
+L194:       user-select: text;
+L195:       -webkit-user-select: text;
+L196:       touch-action: manipulation;
+L197:     }
+L198: 
+L199:     #online-panel * {
+L200:       pointer-events: auto;
+L201:       touch-action: manipulation;
+L202:       -webkit-tap-highlight-color: rgba(56, 189, 248, 0.35);
+L203:     }
+L204: 
+L205:     #online-panel[hidden] {
+L206:       display: none !important;
+L207:     }
+L208: 
+L209:     #online-panel.in-lobby {
+L210:       pointer-events: none;
+L211:     }
+L212: 
+L213:     #online-panel.in-lobby .online-card,
+L214:     #online-panel.in-lobby .online-card * {
+L215:       pointer-events: auto;
+L216:     }
+L217: 
+L218:     .online-card {
+L219:       width: min(620px, 100%);
+L220:       max-height: calc(100% - 48px);
+L221:       overflow-y: auto;
+L222:       padding: 24px;
+L223:       border: 2px solid #38bdf8;
+L224:       border-radius: 14px;
+L225:       background: rgba(12, 16, 30, 0.88);
+L226:       box-shadow: 0 0 28px rgba(56, 189, 248, 0.28);
+L227:       font-family: 'VCR OSD Mono', 'Segoe UI', Tahoma, sans-serif;
+L228:       touch-action: pan-y;
+L229:     }
+L230: 
+L231:     .online-card h2 {
+L232:       margin-bottom: 6px;
+L233:       text-align: center;
+L234:       font-size: 28px;
+L235:     }
+L236: 
+L237:     .online-card p {
+L238:       margin: 0 0 14px;
+L239:       color: #cbd5e1;
+L240:       text-align: center;
+L241:       line-height: 1.4;
+L242:     }
+L243: 
+L244:     .online-fields {
+L245:       display: grid;
+L246:       grid-template-columns: 1fr 1fr;
+L247:       gap: 12px;
+L248:       margin-bottom: 12px;
+L249:     }
+L250: 
+L251:     .online-field {
+L252:       display: grid;
+L253:       gap: 5px;
+L254:       color: #cbd5e1;
+L255:       font-size: 14px;
+L256:     }
+L257: 
+L258:     .online-field input,
+L259:     .online-field select {
+L260:       width: 100%;
+L261:       padding: 10px;
+L262:       border: 1px solid #64748b;
+L263:       border-radius: 6px;
+L264:       color: #fff;
+L265:       background: #111827;
+L266:       font: inherit;
+L267:       user-select: text;
+L268:       -webkit-user-select: text;
+L269:       touch-action: auto;
+L270:     }
+L271: 
+L272:     #online-lobby-code-input {
+L273:       width: min(180px, 100%);
+L274:       padding: 9px 10px;
+L275:       border: 1px solid #64748b;
+L276:       border-radius: 7px;
+L277:       color: #fff;
+L278:       background: #111827;
+L279:       font: 600 14px monospace;
+L280:       user-select: text;
+L281:       -webkit-user-select: text;
+L282:       touch-action: auto;
+L283:     }
+L284: 
+L285:     .online-actions {
+L286:       display: flex;
+L287:       flex-wrap: wrap;
+L288:       justify-content: center;
+L289:       gap: 9px;
+L290:       margin: 12px 0;
+L291:     }
+L292: 
+L293:     .online-card button {
+L294:       position: relative;
+L295:       z-index: 2;
+L296:       min-height: 40px;
+L297:       padding: 9px 14px;
+L298:       border: 1px solid #7dd3fc;
+L299:       border-radius: 7px;
+L300:       color: #fff;
+L301:       background: #0c4a6e;
+L302:       font: 600 14px 'Segoe UI', Tahoma, sans-serif;
+L303:       cursor: pointer;
+L304:       pointer-events: auto;
+L305:       touch-action: manipulation;
+L306:     }
+L307: 
+L308:     .online-card button:active:not(:disabled) {
+L309:       background: #0284c7;
+L310:       transform: scale(0.98);
+L311:     }
+L312: 
+L313:     .online-card button:disabled {
+L314:       opacity: 0.55;
+L315:       cursor: wait;
+L316:     }
+L317: 
+L318:     #online-status {
+L319:       min-height: 22px;
+L320:       margin: 8px 0;
+L321:       color: #fde68a;
+L322:       text-align: center;
+L323:       overflow-wrap: anywhere;
+L324:     }
+L325: 
+L326:     #online-lobby-list,
+L327:     #online-player-list {
+L328:       display: grid;
+L329:       gap: 7px;
+L330:       margin: 8px 0 12px;
+L331:       padding: 0;
+L332:       list-style: none;
+L333:     }
+L334: 
+L335:     #online-lobby-list li,
+L336:     #online-player-list li {
+L337:       padding: 8px 10px;
+L338:       border-radius: 6px;
+L339:       background: #1e293b;
+L340:       color: #e2e8f0;
+L341:     }
+L342: 
+L343:     #online-lobby-list li {
+L344:       display: flex;
+L345:       align-items: center;
+L346:       justify-content: space-between;
+L347:       gap: 10px;
+L348:     }
+L349: 
+L350:     #online-lobby-list button {
+L351:       padding: 6px 10px;
+L352:     }
+L353: 
+L354:     #online-active-lobby {
+L355:       text-align: center;
+L356:     }
+L357: 
+L358:     #online-start {
+L359:       min-width: 180px;
+L360:     }
+L361: 
+L362:     #online-lobby-code {
+L363:       margin: 8px 0;
+L364:       color: #7dd3fc;
+L365:       font: 700 28px monospace;
+L366:       letter-spacing: 5px;
+L367:     }
+L368: 
+L369:     #online-lobby-song {
+L370:       margin: 8px 0 14px;
+L371:       color: #facc15;
+L372:       font-weight: 700;
+L373:     }
+L374: 
+L375:     @media (max-width: 560px) {
+L376:       .online-card {
+L377:         padding: 16px;
+L378:       }
+L379: 
+L380:       .online-fields {
+L381:         grid-template-columns: 1fr;
+L382:       }
+L383:     }
+L384:   </style>
+L385: </head>
+
+=== 1b. INDEX.HTML INTERACTIVE / MOBILE ELEMENTS (index.html) ===
+  ---
+L45:       -webkit-user-select: none;
+L46:       -webkit-touch-callout: none;
+L47:       -webkit-tap-highlight-color: transparent;
+L48:       touch-action: none;
+L49:     }
+L50: 
+  ---
+L71: 
+L72:     canvas {
+L73:       display: block;
+L74:       width: 100%;
+  ---
+L78: 
+L79:     #mobile-fs-modal[hidden] {
+L80:       display: none !important;
+L81:     }
+L82: 
+L83:     #mobile-fs-modal {
+L84:       position: absolute;
+L85:       inset: 0;
+  ---
+L94: 
+L95:     .mobile-fs-card {
+L96:       width: min(440px, 92%);
+L97:       padding: 22px 20px;
+  ---
+L106: 
+L107:     .mobile-fs-card h3 {
+L108:       margin-bottom: 8px;
+L109:       font-size: 22px;
+  ---
+L112: 
+L113:     .mobile-fs-card p {
+L114:       margin-bottom: 16px;
+L115:       font-size: 14px;
+  ---
+L119: 
+L120:     .mobile-fs-btns {
+L121:       display: flex;
+L122:       flex-wrap: wrap;
+  ---
+L126: 
+L127:     .mobile-fs-btns button {
+L128:       min-height: 44px;
+L129:       padding: 10px 18px;
+  ---
+L133:       pointer-events: auto;
+L134:       touch-action: manipulation;
+L135:     }
+L136: 
+L137:     #mobile-fs-yes {
+L138:       border: 1px solid #4ade80;
+L139:       background: #15803d;
+  ---
+L142: 
+L143:     #mobile-fs-no {
+L144:       border: 1px solid #64748b;
+L145:       background: #1e293b;
+  ---
+L195:       -webkit-user-select: text;
+L196:       touch-action: manipulation;
+L197:     }
+L198: 
+  ---
+L200:       pointer-events: auto;
+L201:       touch-action: manipulation;
+L202:       -webkit-tap-highlight-color: rgba(56, 189, 248, 0.35);
+L203:     }
+  ---
+L227:       font-family: 'VCR OSD Mono', 'Segoe UI', Tahoma, sans-serif;
+L228:       touch-action: pan-y;
+L229:     }
+L230: 
+  ---
+L268:       -webkit-user-select: text;
+L269:       touch-action: auto;
+L270:     }
+L271: 
+  ---
+L281:       -webkit-user-select: text;
+L282:       touch-action: auto;
+L283:     }
+L284: 
+  ---
+L292: 
+L293:     .online-card button {
+L294:       position: relative;
+L295:       z-index: 2;
+  ---
+L304:       pointer-events: auto;
+L305:       touch-action: manipulation;
+L306:     }
+L307: 
+L308:     .online-card button:active:not(:disabled) {
+L309:       background: #0284c7;
+L310:       transform: scale(0.98);
+  ---
+L312: 
+L313:     .online-card button:disabled {
+L314:       opacity: 0.55;
+L315:       cursor: wait;
+  ---
+L349: 
+L350:     #online-lobby-list button {
+L351:       padding: 6px 10px;
+L352:     }
+  ---
+L388:   <div id="game-wrapper">
+L389:     <canvas id="gameCanvas" width="1280" height="720"></canvas>
+L390:     <div id="mobile-fs-modal" hidden role="dialog" aria-modal="true" aria-label="Fullscreen prompt">
+L391:       <div class="mobile-fs-card">
+L392:         <h3>PLAY IN FULLSCREEN?</h3>
+L393:         <p>Fullscreen locks landscape mode and hides browser bars so notes and menus fit your phone screen cleanly.</p>
+L394:         <div class="mobile-fs-btns">
+L395:           <button id="mobile-fs-yes" type="button">Go Fullscreen</button>
+L396:           <button id="mobile-fs-no" type="button">Maybe Later</button>
+L397:         </div>
+L398:       </div>
+  ---
+L436:             </label>
+  [Truncated; remaining=23]
+
+=== 1d. MAIN.JS CHECK (main.js) ===
+  [No hits]
+
+=== 2. SUPER BF FX & SWAP (game-controller.js) ===
+  ---
+L1004:   });
+L1005:   let activePlayerId = 'boyfriend';
+L1006:   let superBfSwapped = false;
+L1007:   let superBfBrightness = 1;
+L1008:   let superBfSwapHelper = null;
+L1009: 
+L1010:   function getOppTagTeamMode(noteTimeSec) {
+L1011:     const barSec = (4 * 60) / Math.max(1, activeChart?.bpm || 165);
+L1012:     const bar = Math.floor((Number(noteTimeSec || 0) + 0.02) / barSec);
+L1013:     if (activeSongMeta?.oppPartner === 'keith' && String(activeSongMeta?.id || '').includes('out_funked')) {
+  ---
+L1162:       activePlayerId = bfKey;
+L1163:       if (!isBlazinBrawl) alignBfSkinFloor(boyfriend, bfKey, bfStagePos);
+L1164:       superBfSwapped = false;
+L1165:       superBfBrightness = 1;
+L1166:       superBfSwapHelper = (targetKey) => {
+L1167:         const nextEntry = loadedCharCache.get(targetKey);
+L1168:         if (!nextEntry || !boyfriend) return false;
+L1169:         const nextCfg = nextEntry.cfg || CHARACTER_REGISTRY[targetKey] || {};
+L1170:         const nextPos = Array.isArray(stageBfPos) ? stageBfPos : (nextCfg.stagePosOverride || bfStagePos);
+L1171:         const prevAnim = (typeof boyfriend.curAnim === 'string')
+  ---
+L9966:       lastBeat = -1;
+L9967:       ratingPopup = null;
+L9968:       if (superBfSwapped && typeof superBfSwapHelper === 'function' && activeSongMeta?.bf && activePlayerId !== activeSongMeta.bf) {
+L9969:         superBfSwapHelper(activeSongMeta.bf);
+L9970:       }
+L9971:       superBfSwapped = false;
+L9972:       superBfBrightness = 1;
+L9973:       statusBanner.timer = 0;
+L9974:       const stageCharacters = loadedStages.get(activeStageId)?.characters;
+L9975:       const openingSection = activeChart.sections[0];
+L9976:       const openingFocusKey = openingSection?.mustHitSection ? 'boyfriend' : 'opponent';
+L9977:       const openingFocus = isBlazin
+  ---
+L13580:     }
+L13581:     boyfriend.draw(ctx);
+L13582:     if (superBfBrightness > 1.01) { /* lightweight flash disabled to prevent frame freeze */ }
+L13583:     ctx.restore();
+L13584: 
+L13585:     if (usingBaseStage) {
+L13586:       const lightScale = 1.15;
+L13587:       drawStageLayer(stageLight, -180, -100, 0.9, false, lightScale, lightScale);
+  ---
+L15415:       triggerChartEvents(songTime * 1000, activeBpm);
+L15416:       const swapMs = Number(activeChart?.superBfSwapMs ?? activeSongMeta?.superBfSwapMs) || 0;
+L15417:       if (swapMs > 0 && (activePlayerId !== 'super-bf' || superBfSwapped)) {
+L15418:         const swapSec = swapMs / 1000;
+L15419:         const swapBarSec = (4 * 60) / Math.max(1, activeBpm || 165);
+L15420:         const rampStartSec = swapSec - swapBarSec;
+L15421:         if (!superBfSwapped) {
+L15422:           if (songTime >= rampStartSec) {
+L15423:             if (!loadedCharCache.has('super-bf')) ensureCharacterLoaded('super-bf').catch(() => {});
+L15424:             const p = Math.max(0, Math.min(1, (songTime - rampStartSec) / swapBarSec));
+L15425:             superBfBrightness = 1 + Math.pow(p, 1.8) * 99;
+L15426:             if (songTime >= swapSec && typeof superBfSwapHelper === 'function' && loadedCharCache.has('super-bf')) {
+L15427:               if (superBfSwapHelper('super-bf')) {
+L15428:                 superBfSwapped = true;
+L15429:                 superBfBrightness = 100;
+L15430:               }
+L15431:             }
+L15432:           } else {
+L15433:             superBfBrightness = 1;
+L15434:           }
+L15435:         } else {
+L15436:           const afterSwap = songTime - swapSec;
+L15437:           if (afterSwap >= 0 && afterSwap < 0.45) {
+L15438:             const fade = 1 - (afterSwap / 0.45);
+L15439:             superBfBrightness = 1 + (fade * fade) * 99;
+L15440:           } else {
+L15441:             superBfBrightness = 1;
+L15442:           }
+L15443:         }
+L15444:       } else {
+L15445:         superBfBrightness = 1;
+L15446:       }
+L15447:       const curBeat = Math.floor(songTime / (60 / activeBpm));
+L15448:       if (curBeat > lastBeat) {
+L15449:         lastBeat = curBeat;
+L15450:         iconBeatScale = 1.18;
+
+=== 3. FULLSCREEN LOGIC (game-controller.js) ===
+  ---
+L594:     syncMobileCssButtons();
+L595:     if (!isMobileDevice) return;
+L596:     const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+L597:     if (!isFs && (gameState === 'playing' || gameState === 'countdown')) {
+L598:       pendingMobileRefullscreen = true;
+L599:       if (typeof pauseGameplay === 'function') {
+L600:         pauseGameplay();
+L601:       } else {
+L602:         gameState = 'paused';
+  ---
+L612:       pendingMobileRefullscreen = false;
+L613:       const el = document.documentElement;
+L614:       const req = el.requestFullscreen || el.webkitRequestFullscreen;
+L615:       if (req) req.call(el).catch(() => {});
+L616:     }
+L617:   }, { passive: true });
+L618:   let stageBakeScale = getEffectiveStageScale();
+L619: 
+L620:   function bakeStageComposite(layers, width = 2600, height = 1400) {
+  ---
+L8986:   let suppressNextClick = false;
+L8987: 
+L8988:   async function toggleFullscreenMode() {
+L8989:     try {
+L8990:       const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+L8991:       if (!fsEl) {
+L8992:         const target = document.documentElement;
+L8993:         if (target.requestFullscreen) await target.requestFullscreen();
+L8994:         else if (target.webkitRequestFullscreen) target.webkitRequestFullscreen();
+L8995:         if (screen.orientation?.lock) {
+L8996:           screen.orientation.lock('landscape').catch(() => {});
+L8997:         }
+L8998:       } else {
+L8999:         if (document.exitFullscreen) await document.exitFullscreen();
+L9000:         else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+L9001:       }
+L9002:     } catch (err) {
+L9003:       showStatusBanner('Fullscreen unavailable on this browser', '#FACC15', 2.0);
+L9004:     }
+L9005:   }
+L9006: 
+  ---
+L9012:   function syncMobileFullscreenPrompt() {
+L9013:     if (!mobileFsModal) return;
+L9014:     const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+L9015:     if (!isMobileDevice || isFs || fsPromptDismissed) {
+L9016:       mobileFsModal.hidden = true;
+L9017:     } else {
+L9018:       mobileFsModal.hidden = false;
+L9019:     }
+L9020:   }
+  ---
+L9024:       fsPromptDismissed = true;
+L9025:       if (mobileFsModal) mobileFsModal.hidden = true;
+L9026:       await toggleFullscreenMode();
+L9027:     });
+L9028:   }
+L9029:   if (mobileFsNo) {
+L9030:     mobileFsNo.addEventListener('click', () => {
+L9031:       fsPromptDismissed = true;
+L9032:       if (mobileFsModal) mobileFsModal.hidden = true;
+  ---
+L9083:     const rect = getFullscreenButtonRect();
+L9084:     if (!rect) return;
+L9085:     const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+L9086:     ctx.save();
+L9087:     drawRoundedRect(rect.x, rect.y, rect.w, rect.h, 10);
+L9088:     ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+L9089:     ctx.fill();
+L9090:     ctx.strokeStyle = isFs ? '#4ADE80' : 'rgba(255, 255, 255, 0.45)';
+L9091:     ctx.lineWidth = 2;
+  ---
+L12936:     if (fsRect && mx >= fsRect.x && mx <= fsRect.x + fsRect.w && my >= fsRect.y && my <= fsRect.y + fsRect.h) {
+L12937:       suppressNextClick = true;
+L12938:       toggleFullscreenMode();
+L12939:       return;
+L12940:     }
+L12941: 
+L12942:     if (gameState === 'title') {
+L12943:       titleEntered = true;
+L12944:       titleFlashAlpha = 1.0;
+
+=== 4. MOBILE PERF / DPR / FILTER / BLUR (game-controller.js) ===
+  ---
+L82:   const prefs = loadPrefs();
+L83:   const isMobileDevice = DEVICE_PROFILE.isMobile;
+L84:   const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+L85: 
+L86:   const [
+L87:     ,
+  ---
+L261: 
+L262:   const loadGoAudio = (url) => (isMobileDevice ? Promise.resolve(null) : loadAudioBuffer(audioCtx, url));
+L263:   const [
+L264:     menuMusicBuffer,
+L265:     intro3Buf,
+L266:     intro2Buf,
+  ---
+L448:     const sctx = small.getContext('2d');
+L449:     sctx.imageSmoothingEnabled = false;
+L450:     sctx.drawImage(img, 0, 0, sw, sh);
+L451: 
+L452:     const out = document.createElement('canvas');
+L453:     out.width = img.width;
+  ---
+L455:     const octx = out.getContext('2d');
+L456:     octx.imageSmoothingEnabled = false;
+L457:     octx.drawImage(small, 0, 0, img.width, img.height);
+L458:     small.width = 0;
+L459:     small.height = 0;
+L460:     out._crunchedForPotato = true;
+  ---
+L574: 
+L575:   if (!isMobileDevice) {
+L576:     await Promise.all([ensureCharacterLoaded('gf'), ensureCharacterLoaded('dad'), ensureCharacterLoaded('pico')]);
+L577:   }
+L578: 
+L579:   const loadedStages = new Map();
+  ---
+L587:     document.querySelectorAll(selectors).forEach((el) => {
+L588:       el.style.display = isMobileDevice ? '' : 'none';
+L589:     });
+L590:   }
+L591:   syncMobileCssButtons();
+L592: 
+  ---
+L594:     syncMobileCssButtons();
+L595:     if (!isMobileDevice) return;
+L596:     const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+L597:     if (!isFs && (gameState === 'playing' || gameState === 'countdown')) {
+L598:       pendingMobileRefullscreen = true;
+L599:       if (typeof pauseGameplay === 'function') {
+  ---
+L610:   window.addEventListener('pointerdown', () => {
+L611:     if (isMobileDevice && pendingMobileRefullscreen) {
+L612:       pendingMobileRefullscreen = false;
+L613:       const el = document.documentElement;
+L614:       const req = el.requestFullscreen || el.webkitRequestFullscreen;
+L615:       if (req) req.call(el).catch(() => {});
+  ---
+L626:     const octx = off.getContext('2d');
+L627:     if (prefs.potatoMode) octx.imageSmoothingEnabled = false;
+L628:     octx.scale(scale, scale);
+L629:     for (const l of layers) {
+L630:       if (!l || !l.img) continue;
+L631:       octx.save();
+L632:       if (l.pixel || prefs.potatoMode) octx.imageSmoothingEnabled = false;
+L633:       if (l.filter && !isMobileDevice && !prefs.potatoMode) octx.filter = l.filter;
+L634:       const w = l.img.width * (l.sx || 1);
+L635:       const h = l.img.height * (l.sy || l.sx || 1);
+L636:       octx.drawImage(l.img, l.x + 600, l.y + 350, w, h);
+L637:       octx.restore();
+  ---
+L1873:       const out = document.createElement('canvas'); out.width = w; out.height = h;
+L1874:       const octx = out.getContext('2d', { willReadFrequently: true }); octx.imageSmoothingEnabled = true; octx.drawImage(srcImg, 0, 0, w, h);
+L1875:       const stripH = 512; const hSector = 266 / 60; const satMult = 1.18;
+L1876:       for (let y0 = 0; y0 < h; y0 += stripH) {
+L1877:         const curH = Math.min(stripH, h - y0); const imgData = octx.getImageData(0, y0, w, curH); const d = imgData.data;
+L1878:         for (let i = 0; i < d.length; i += 4) {
+  ---
+L9014:     const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+L9015:     if (!isMobileDevice || isFs || fsPromptDismissed) {
+L9016:       mobileFsModal.hidden = true;
+L9017:     } else {
+L9018:       mobileFsModal.hidden = false;
+L9019:     }
+  ---
+L9776:     stopAllAudio();
+L9777:     if (isMobileDevice) {
+L9778:       clearAudioBufferCache([PATHS.menuMusic, PATHS.sfxIntro3, PATHS.sfxIntro2, PATHS.sfxIntro1, PATHS.sfxIntroGo]);
+L9779:     }
+L9780:     await new Promise((r) => setTimeout(r, 0));
+L9781: 
+  ---
+L9829:       // Free previous stage & non-essential characters BEFORE loading new assets to prevent mobile peak-RAM OOM crashes
+L9830:       if (isMobileDevice) {
+L9831:         opponentChar = null;
+L9832:         opponentPartner = null;
+L9833:         boyfriendPartner = null;
+L9834:         for (const [k, stgBundle] of Array.from(loadedStages.entries())) {
+  ---
+L10018:         const bfPartnerKeep = onlineSkins?.playerPartner || songMeta?.bfPartner || null;
+L10019:         const superBfKeep = (!isMobileDevice && (activeSongMeta?.superBfSwapMs || songMeta?.superBfSwapMs)) ? 'super-bf' : null;
+L10020:         const keepChars = isMobileDevice
+L10021:           ? new Set([targetBf, targetGf, targetOpp, oppPartnerKeep, bfPartnerKeep, activePlayerId, equippedSkin, songMeta?.midSongOpponentSwap?.character].filter(Boolean))
+L10022:           : new Set(['boyfriend', 'gf', 'dad', 'pico', targetBf, targetGf, targetOpp, oppPartnerKeep, bfPartnerKeep, superBfKeep, activePlayerId, equippedSkin, songMeta?.midSongOpponentSwap?.character].filter(Boolean));
+L10023:         const activeBitmaps = new Set();
+L10024:         for (const keepKey of keepChars) {
+  ---
+L10063: 
+L10064:       if (!isMobileDevice) {
+L10065:         const __enableCharCache = (ch) => {
+L10066:           if (!ch?.atlas) return;
+L10067:           const img = ch.atlas.image;
+L10068:           const ready = img && (!(img instanceof HTMLImageElement) || (img.complete && img.naturalWidth > 0));
+  ---
+L10158:         const __swapOppKey = activeSongMeta?.midSongOpponentSwap?.character || songMeta?.midSongOpponentSwap?.character || null;
+L10159:         if (__swapOppKey && !isMobileDevice) {
+L10160:           try {
+L10161:             const __ow0 = performance.now();
+L10162:             if (!loadedCharCache.has(__swapOppKey)) {
+L10163:               const __pendingOpp = (__swapOppKey === 'super-keith' && window.__superKeithLoadPromise)
+  ---
+L11397:   costumePreviewBuf.height = 260;
+L11398:   const costumePreviewBufCtx = costumePreviewBuf.getContext('2d', { willReadFrequently: true });
+L11399:   const costumePreviewOutCanvas = document.createElement('canvas');
+L11400:   costumePreviewOutCanvas.width = 260;
+L11401:   costumePreviewOutCanvas.height = 260;
+L11402:   const costumePreviewOutCtx = costumePreviewOutCanvas.getContext('2d');
+  ---
+L13179:     ctx.save();
+L13180:     if (pixelArt) ctx.imageSmoothingEnabled = false;
+L13181:     ctx.translate(Math.round(x), Math.round(y));
+L13182:     if (flipX) ctx.scale(-1, 1);
+L13183:     ctx.drawImage(img, sx, 0, frameW, frameH, Math.round(-dw * 0.5), Math.round(-dh * 0.5), dw, dh);
+L13184:     ctx.restore();
+  ---
+L13358:     opponentChar.atlas.useTrimmedCache = true;
+L13359:     if (!isMobileDevice && typeof opponentChar.prebakeFrames === 'function' && !(window.__warmOpponentAtlases && window.__warmOpponentAtlases.has(opponentChar.atlas))) opponentChar.prebakeFrames();
+L13360:     if (previousAnim?.startsWith('sing')) opponentChar.playAnim(previousAnim, true, false);
+L13361:   }
+L13362: 
+L13363:   function getCameraActorFocus(actor, cameraKey, value) {
+  ---
+L14881:       const hueDeg = Math.round((beatPos * 90) % 360);
+L14882:       ctx.filter = `hue-rotate(${hueDeg}deg) saturate(1.4)`;
+L14883:     }
+L14884: 
+L14885:     const nScaleMult = isOfflineMode ? (Number(prefs.noteScale) || 1.0) : 1.0;
+L14886:     const useSquish = isOfflineMode && Boolean(prefs.squishNotes);
+  ---
+L15703:     drawFullscreenButton();
+L15704:     ctx.imageSmoothingEnabled = !prefs.potatoMode;
+L15705:     renderFpsCounter();
+L15706:     requestAnimationFrame(loop);
+L15707:   }
+L15708: 
+
+=== 4b. RENDERERS PERF HOTSPOTS (renderers.js) ===
+  ---
+L5:   getAtlasAnimFramesMulti,
+L6:   getTrimmedFrameCanvas,
+L7: } from './asset-loader.js';
+L8: 
+L9: // ============================================================================
+L10: // 2B. PRE-BAKED ADOBE ANIMATE TEXTUREATLAS RENDERER
+  ---
+L116: 
+L117:     const data = pctx.getImageData(0, 0, probeSize, probeSize).data;
+L118:     let minX = probeSize;
+L119:     let minY = probeSize;
+L120:     let maxX = 0;
+L121:     let maxY = 0;
+  ---
+L847:         if (!frame) continue;
+L848:         getTrimmedFrameCanvas(this.atlas, frame);
+L849:       }
+L850:     }
+L851:   }
+L852: 
+
+=== 5. MOBILE TOUCH CONTROLS (game-controller.js) ===
+  ---
+L608:   document.addEventListener('webkitfullscreenchange', handleMobileFullscreenChange);
+L609: 
+L610:   window.addEventListener('pointerdown', () => {
+L611:     if (isMobileDevice && pendingMobileRefullscreen) {
+L612:       pendingMobileRefullscreen = false;
+L613:       const el = document.documentElement;
+L614:       const req = el.requestFullscreen || el.webkitRequestFullscreen;
+L615:       if (req) req.call(el).catch(() => {});
+L616:     }
+L617:   }, { passive: true });
+L618:   let stageBakeScale = getEffectiveStageScale();
+  ---
+L11909:   }, true);
+L11910: 
+L11911:   canvas.addEventListener('pointerdown', (e) => {
+L11912:     if (gameState === 'costumes_hub') {
+L11913:       e.preventDefault();
+L11914:       e.stopImmediatePropagation();
+L11915:       const { mx, my } = getCanvasLogicalPos(e);
+L11916:       if (mx <= 380 && my >= CANVAS_HEIGHT - 80) {
+L11917:         gameState = 'options';
+L11918:         return;
+L11919:       }
+  ---
+L12077:   }, true);
+L12078: 
+L12079:   window.addEventListener('pointermove', (e) => {
+L12080:     if (gameState !== 'costume_editor') return;
+L12081:     if (!costumeDraggingWheel && !costumeDraggingBri) return;
+L12082:     const { mx, my } = getCanvasLogicalPos(e);
+L12083:     if (costumeDraggingWheel) applyCostumeWheelPointer(mx, my);
+L12084:     if (costumeDraggingBri) applyCostumeBriPointer(my);
+L12085:   }, { passive: true });
+L12086: 
+L12087:   window.addEventListener('pointerup', () => {
+L12088:     if (costumeDraggingWheel || costumeDraggingBri) {
+L12089:       applyLiveCostumeRecolor(true);
+L12090:     }
+L12091:     costumeDraggingWheel = false;
+L12092:     costumeDraggingBri = false;
+L12093:   }, { passive: true });
+L12094:   function renderNoteColorsHubMenu() {
+L12095:     drawCustomizeNotesBg();
+  ---
+L12460:   }, true);
+L12461: 
+L12462:   canvas.addEventListener('pointerdown', (e) => {
+L12463:     if (gameState === 'note_colors_hub') {
+L12464:       if (/^F([1-9]|1[0-2])$/.test(e.code)) return;
+L12465:       e.preventDefault();
+L12466:       e.stopImmediatePropagation();
+L12467:       const { mx, my } = getCanvasLogicalPos(e);
+L12468: 
+L12469:       if (noteColorConfirmTarget) {
+L12470:         const by = (CANVAS_HEIGHT - 310) / 2;
+  ---
+L12592:   }, true);
+L12593: 
+L12594:   window.addEventListener('pointermove', (e) => {
+L12595:     if (gameState !== 'note_colors_advanced') return;
+L12596:     if (!advDraggingWheel && !advDraggingBri) return;
+L12597:     const { mx, my } = getCanvasLogicalPos(e);
+L12598:     if (advDraggingWheel) applyAdvWheelPointer(mx, my);
+L12599:     if (advDraggingBri) applyAdvBriPointer(my);
+L12600:   }, { passive: true });
+L12601: 
+L12602:   window.addEventListener('pointerup', () => {
+L12603:     if (advDraggingWheel || advDraggingBri) flushNoteColorChanges();
+L12604:     advDraggingWheel = false;
+L12605:     advDraggingBri = false;
+L12606:   }, { passive: true });
+L12607: 
+L12608: function renderNoteColorsMenu() {
+L12609:     const now = performance.now();
+L12610:     const dt = Math.min(0.05, Math.max(0.001, (now - lastOptionsRenderTime) / 1000));
+  ---
+L12730:   }, true);
+L12731: 
+L12732:   canvas.addEventListener('pointerdown', (e) => {
+L12733:     if (gameState !== 'note_colors') return;
+L12734:     if (/^F([1-9]|1[0-2])$/.test(e.code)) return;
+L12735:     e.preventDefault();
+L12736:     e.stopImmediatePropagation();
+L12737:     const { mx, my } = getCanvasLogicalPos(e);
+L12738:     const kc = getEditorKeyCount();
+L12739: 
+L12740:     // Back button (bottom-left)
+  ---
+L12929:   }
+L12930: 
+L12931:   canvas.addEventListener('pointerdown', (e) => {
+L12932:     if (e.target && typeof e.target.closest === 'function' && e.target.closest('#online-panel')) return;
+L12933:     const { x: mx, y: my } = getCanvasCoords(e.clientX, e.clientY);
+L12934: 
+L12935:     const fsRect = getFullscreenButtonRect();
+L12936:     if (fsRect && mx >= fsRect.x && mx <= fsRect.x + fsRect.w && my >= fsRect.y && my <= fsRect.y + fsRect.h) {
+L12937:       suppressNextClick = true;
+L12938:       toggleFullscreenMode();
+L12939:       return;
+  ---
+L12947:     }
+L12948: 
+L12949:     const isTouchInput = e.pointerType === 'touch' || e.pointerType === 'pen' || ('ontouchstart' in window && navigator.maxTouchPoints > 0);
+L12950:     if ((gameState === 'playing' || gameState === 'countdown') && (prefs.layout === 'vslice' || isTouchInput)) {
+L12951:       // Top-right mobile pause button hit area
+L12952:       if (isTouchInput && mx >= CANVAS_WIDTH - 96 && my <= 84) {
+L12953:         pauseGameplay();
+L12954:         return;
+L12955:       }
+L12956:       const lane = getDirectTouchLane(mx, my);
+L12957:       if (lane === -1) return;
+  ---
+L12993:   });
+L12994: 
+L12995:   canvas.addEventListener('pointermove', (e) => {
+L12996:     const { x: mx, y: my } = getCanvasCoords(e.clientX, e.clientY);
+L12997: 
+L12998:     if (touchScrollState.pointerId === e.pointerId) {
+L12999:       const dy = my - touchScrollState.lastY;
+L13000:       touchScrollState.lastY = my;
+L13001:       if (Math.abs(my - touchScrollState.startY) > 14) {
+L13002:         touchScrollState.moved = true;
+L13003:         suppressNextClick = true;
+  ---
+L13077:     }
+L13078:   };
+L13079:   window.addEventListener('pointerup', clearPointerState);
+L13080:   window.addEventListener('pointercancel', (e) => {
+L13081:     suppressNextClick = false;
+L13082:     clearPointerState(e);
+L13083:   });
+L13084: 
+L13085:   canvas.addEventListener('click', (e) => {
+L13086:     if (suppressNextClick) {
+L13087:       suppressNextClick = false;
+  ---
+L14821:     iconBeatScale += (1.0 - iconBeatScale) * Math.min(1, dt * 10);
+L14822: 
+L14823:     const hasTouchScreen = ('ontouchstart' in window) && navigator.maxTouchPoints > 0;
+L14824:     if (hasTouchScreen) {
+L14825:       drawRoundedRect(CANVAS_WIDTH - 82, 16, 64, 52, 12);
+L14826:       ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
+L14827:       ctx.fill();
+L14828:       ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+L14829:       ctx.lineWidth = 2;
+L14830:       ctx.stroke();
+L14831:       ctx.fillStyle = '#FFFFFF';
+
+=== 5b. LANE INPUT & GHOST TAP (game-controller.js) ===
+  ---
+L10401:       localStrums.setState(dir, 'press');
+L10402:       if (!prefs.ghostTapping) {
+L10403:         misses++;
+L10404:         combo = 0;
+L10405:         totalNotesJudged++;
+L10406:         score -= 10;
+L10407:         if (fpReturnMode !== 'online') {
+  ---
+L12796:     } else if (idx === 3) {
+L12797:       prefs.ghostTapping = !prefs.ghostTapping;
+L12798:       savePrefs(prefs);
+L12799:     } else if (idx === 4) {
+L12800:       const allOpps = ['auto', ...OPPONENT_KEYS];
+L12801:       const cur = Math.max(0, allOpps.indexOf(prefs.opponentId));
+L12802:       const nextIdx = (cur + step + allOpps.length) % allOpps.length;
+  ---
+L14636:       { type: 'toggle', key: 'showOpponentNotes', name: 'OPPONENT NOTES', checked: Boolean(prefs.showOpponentNotes) },
+L14637:       { type: 'toggle', key: 'ghostTapping', name: 'GHOST TAPPING', checked: Boolean(prefs.ghostTapping) },
+L14638:       { type: 'choice', name: 'STAGE OPPONENT', value: oppLabel },
+L14639:       { type: 'choice', name: 'OFFSETS', value: `${prefs.noteOffset} MS` },
+L14640:       { type: 'choice', name: 'KEY COUNT', value: `${Math.max(1, Math.min(9, Number(prefs.keyCount) || 4))}K` },
+L14641:       ...(() => {
+L14642:         const kc = Math.max(1, Math.min(9, Number(prefs.keyCount) || 4));
+
+=== 6. SECRET MOD / TITLE / SETTINGS HOOKS (game-controller.js) ===
+  ---
+L1856: 
+L1857:   window.secretM0d = async function secretM0d(modName = 'Bobfriend') {
+L1858:     const cleanModName = String(modName || 'Bobfriend').trim() || 'Bobfriend';
+L1859:     const modSlug = cleanModName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'bobfriend';
+L1860:     const charKey = `secret_${modSlug}`;
+  ---
+L3573:           player2: 'dad',
+L3574:           gfVersion: 'gf',
+L3575:           notes: activeSections,
+L3576:         },
+L3577:         events: [],
+  ---
+L3958:           player2: 'dad',
+L3959:           gfVersion: 'gf',
+L3960:           notes: activeSections,
+L3961:         },
+L3962:         events: [],
+  ---
+L13789: 
+L13790:   function renderTitleScreen(now) {
+L13791:     hoverBoxes = [{ x: 0, y: 0, w: CANVAS_WIDTH, h: CANVAS_HEIGHT, index: 0 }];
+L13792:     ctx.fillStyle = '#000000';
+L13793:     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  ---
+L15264:     if (gameState === 'title') {
+L15265:       renderTitleScreen(now);
+L15266:     } else if (gameState === 'menu') {
+L15267:       renderMainMenu(dt, now);
+L15268:     } else if (gameState === 'online') {

@@ -1,0 +1,388 @@
+=== game-controller.js total lines: 15807 ===
+
+=== EARLY KEITH REFS (L1005-L1036) ===
+L1005:   let activePlayerId = 'boyfriend';
+L1006:   let superBfSwapped = false;
+L1007:   let superBfBrightness = 1;
+L1008:   let superBfSwapHelper = null;
+L1009: 
+L1010:   function getOppTagTeamMode(noteTimeSec) {
+L1011:     const barSec = (4 * 60) / Math.max(1, activeChart?.bpm || 165);
+L1012:     const bar = Math.floor((Number(noteTimeSec || 0) + 0.02) / barSec);
+L1013:     if (activeSongMeta?.oppPartner === 'keith' && String(activeSongMeta?.id || '').includes('out_funked')) {
+L1014:       // Both sing on climax duet bars, pre-drop riser hit, and final ending bars
+L1015:       if ((bar >= 88 && bar <= 95) || bar >= 110 || (bar >= 76 && bar <= 77) || (bar >= 58 && bar <= 59)) return 'both';
+L1016:       // Keith takes alternating phrases & the higher-octave Verse 2 bars
+L1017:       if (
+L1018:         bar === 12 || bar === 13 || bar === 20 || bar === 21 ||
+L1019:         bar === 26 || bar === 30 ||
+L1020:         (bar >= 32 && bar < 48 && bar % 4 === 2) ||
+L1021:         bar === 50 || bar === 51 || bar === 56 || bar === 57 ||
+L1022:         bar === 68 || bar === 69 ||
+L1023:         bar === 82 || bar === 86 ||
+L1024:         bar === 98 || bar === 99 ||
+L1025:         bar === 106 || bar === 107
+L1026:       ) return 'keith';
+L1027:       return 'bof';
+L1028:     }
+L1029:     return (Math.floor(bar / 2) % 2 === 0) ? 'bof' : 'keith';
+L1030:   }
+L1031:   let girlfriend = null;
+L1032:   let boyfriendPartner = null;
+L1033:   let opponentChar = null;
+L1034:   let opponentPartner = null;
+L1035:   let activeOpponentId = 'dad';
+L1036:   let gfActsAsOpponent = false;
+
+=== KEITH & SUPER-KEITH REGISTRATION (L1926-L1982) ===
+L1926:     originalCharImages.set(charKey, { atlasImg: purpleSheet, animImg: null });
+L1927: 
+L1928:     // 1b. Register Keith (uses pre-recolored KEITH.png + icon-keith.png, inherits BF offsets)
+L1929:     const keithKey = 'keith';
+L1930:     CHARACTER_REGISTRY[keithKey] = {
+L1931:       ...CHARACTER_REGISTRY.boyfriend,
+L1932:       label: 'Keith',
+L1933:       color: 'rgb(34, 197, 94)',
+L1934:       isBobfriendClone: true,
+L1935:     };
+L1936:     CHARACTER_REGISTRY['super-keith'] = {
+L1937:       ...CHARACTER_REGISTRY.boyfriend,
+L1938:       label: 'Super Keith',
+L1939:       color: 'rgb(74, 222, 128)',
+L1940:       xml: './characters/super-keith/SUPER_KEITH.xml',
+L1941:       img: './characters/super-keith/SUPER_KEITH.png',
+L1942:       icon: './assets/icons/icon-super-keith.png',
+L1943:       isBobfriendClone: true,
+L1944:     };
+L1945:     if (!boyfriendSkinKeys.includes(keithKey)) boyfriendSkinKeys.push(keithKey);
+L1946:     const superKeithIcon = await loadModImage('./assets/icons/icon-super-keith.png');
+L1947:     if (superKeithIcon) iconImages['super-keith'] = superKeithIcon;
+L1948:     else if (iconImages[keithKey]) iconImages['super-keith'] = iconImages[keithKey];
+L1949:     const keithImg = new Image();
+L1950:     keithImg.onload = () => {
+L1951:       const ke = loadedCharCache.get(keithKey);
+L1952:       if (ke?.atlas && keithImg.naturalWidth > 0) {
+L1953:         if (Array.isArray(ke.atlas.frames)) {
+L1954:           for (const f of ke.atlas.frames) { if (f && f.baked) f.baked = null; }
+L1955:         }
+L1956:         ke.atlas.useTrimmedCache = true;
+L1957:       }
+L1958:     };
+L1959:     keithImg.src = 'characters/keith/KEITH.png';
+L1960:     const keithIconImg = new Image();
+L1961:     keithIconImg.src = 'assets/icons/icon-keith.png';
+L1962:     keithIconImg.onload = () => { iconImages[keithKey] = keithIconImg; };
+L1963:     const keithJson = JSON.parse(JSON.stringify(baseBf.json));
+L1964:     loadedCharCache.set(keithKey, {
+L1965:       json: keithJson,
+L1966:       atlas: {
+L1967:         frames: (baseBf.atlas.frames || []).map((f) => ({ ...f, baked: null })),
+L1968:         image: keithImg,
+L1969:         cache: new Map(),
+L1970:         trimmedCache: new Map(),
+L1971:         useTrimmedCache: false,
+L1972:       },
+L1973:       pixel: false,
+L1974:       cfg: CHARACTER_REGISTRY[keithKey],
+L1975:       animationRenderer: null,
+L1976:     });
+L1977:     originalCharImages.set(keithKey, { atlasImg: keithImg, animImg: null });
+L1978:     await ensureCharacterLoaded('super-keith');
+L1979: 
+L1980:     
+L1981: 
+L1982:     // 2. Dynamic Opponent/Player Offset & Left/Right Synchronizer (immutable base values)
+
+=== ALL HIT INDEX (L1983+) ===
+  REF L2055: const keithEntry = loadedCharCache.get(keithKey);
+  REF L2056: if (keithEntry) applyBfSideOffsets(keithEntry, p2Id === keithKey || p2PartnerId === keithKey, false);
+  REF L2064: applyBfSideOffsets(loadedCharCache.get(keithKey), false, false);
+  REF L2073: if ((charId === 'boyfriend' || charId === charKey || charId === keithKey || charId === 'super-bf') && entry) {
+  REF L7813: // Keith / Verse 2 trade-off pocket (faster runs on odd chunks)
+  REF L8224: oppPartner: 'keith',
+  REF L8299: opp: 'keith',
+  GP  L8308: const config = window.GREEN_POWER_CONFIG;
+  GP  L8309: if (!config) throw new Error('Missing Green Power runtime configuration.');
+  GP  L8314: const audioKey = 'green-power-v1';
+  GP  L8322: if (!response.ok) throw new Error(`Missing Green Power audio stem: ${path}`);
+  REF L8328: decodeStem(config.audio.voicesKeith),
+  GP  L8341: if (!response.ok) throw new Error(`Missing Green Power chart: ${chartPath}`);
+  REF L8350: name === 'Change Character'
+  GP  L8367: title: 'Green Power',
+  REF L8370: opp: 'keith',
+  REF L8371: voiceOpp: 'keith',
+  REF L8376: midSongOpponentSwap: { character: 'super-keith' },
+  GP  L8381: showModToast(`MOD LOADED: ${cleanModName.toUpperCase()} + BOPEEBO (BOF MIX) + GREEN POWER`, '#A855F7');
+  GP  L8382: return `Secret mod "${cleanModName}" loaded! Green Power is now available in Freeplay. Phase-locked WSOLA vocals + native Opponent BF offsets active!`;
+  REF L13180: const offsetSourceKey = targetKey === 'super-keith' ? 'keith' : targetKey;
+  REF L13317: case 'Change Character': {
+  REF L13322: console.debug('Ignoring Change Character event with unsupported target or character:', value);
+  REF L15354: if (tagRole !== 'keith' && singer) singer.playAnim(dirToSingAnim[getSingAnimIndexForLane(n.dir)], true, false);
+  REF L15372: if (n._oppTagRole !== 'keith') oppSingingNow = true;
+
+=== CONTEXT SLICES (L1983+) ===
+  ---
+L2052:       if (bfEntry) applyBfSideOffsets(bfEntry, p2Id === 'boyfriend', false);
+L2053:       const bobEntry = loadedCharCache.get(charKey);
+L2054:       if (bobEntry) applyBfSideOffsets(bobEntry, p2Id === charKey, false);
+L2055:       const keithEntry = loadedCharCache.get(keithKey);
+L2056:       if (keithEntry) applyBfSideOffsets(keithEntry, p2Id === keithKey || p2PartnerId === keithKey, false);
+L2057:       const superBfEntry = window.__superBfCloneEntry || loadedCharCache.get('super-bf');
+L2058:       if (superBfEntry) applyBfSideOffsets(superBfEntry, p2Id === 'super-bf', false);
+L2059:     };
+L2060:     window.__syncBobfriendSideOffsets = syncAllBobfriendSideOffsets;
+L2061: 
+L2062:     // Initialize clones cleanly on player-side base offsets
+L2063:     applyBfSideOffsets(loadedCharCache.get(charKey), false, false);
+L2064:     applyBfSideOffsets(loadedCharCache.get(keithKey), false, false);
+L2065:     applyBfSideOffsets(loadedCharCache.get('super-bf'), false, false);
+L2066: 
+L2067:     if (typeof ensureCharacterLoaded === 'function') {
+L2068:       const baseEnsureCharacterLoaded = window.__origEnsureCharacterLoaded || ensureCharacterLoaded;
+L2069:       window.__origEnsureCharacterLoaded = baseEnsureCharacterLoaded;
+L2070:       ensureCharacterLoaded = async function patchedEnsureCharacterLoaded(charId, ...rest) {
+L2071:         
+L2072:         const entry = await baseEnsureCharacterLoaded.call(this, charId, ...rest);
+L2073:         if ((charId === 'boyfriend' || charId === charKey || charId === keithKey || charId === 'super-bf') && entry) {
+L2074:           const p2 = (typeof activeSongMeta !== 'undefined' && activeSongMeta?.opp)
+L2075:             || (typeof currentChart !== 'undefined' && currentChart?.player2)
+L2076:             || '';
+L2077:           const p2Partner = (typeof activeSongMeta !== 'undefined' && activeSongMeta?.oppPartner) || '';
+L2078:           const p1 = (typeof activeSongMeta !== 'undefined' && activeSongMeta?.bf)
+L2079:             || (typeof currentChart !== 'undefined' && currentChart?.player1)
+  ---
+L7810:           bfSings = sec % 2 === 1;
+L7811:           isHigh = true;
+L7812:         } else if (sec < 48) {
+L7813:           // Keith / Verse 2 trade-off pocket (faster runs on odd chunks)
+L7814:           bank = (sec >= 36 && sec < 44) ? motifs.fast : motifs.verse;
+L7815:           oppSings = sec % 2 === 0;
+L7816:           bfSings = sec % 2 === 1;
+L7817:           oppOctave = (sec % 4 >= 2) ? 0 : -12;
+L7818:           isHigh = true;
+L7819:         } else if (sec < 64) {
+  ---
+L8221:       stage: 'stage',
+L8222:       bf: 'boyfriend',
+L8223:       opp: charKey,
+L8224:       oppPartner: 'keith',
+L8225:       voiceOpp: 'opp',
+L8226:       bofMix: false,
+L8227:       hasErect: true,
+L8228:       superBfSwapMs: Math.round(64 * 4 * (60000 / 165)),
+L8229:       difficulties: ['Easy', 'Normal', 'Hard', 'Erect', 'Nightmare'],
+L8230:       customModGenerator: generateOutFunkedSongPackage,
+  ---
+L8296:       title: 'Train',
+L8297:       stage: 'stage',
+L8298:       bf: 'boyfriend',
+L8299:       opp: 'keith',
+L8300:       voiceOpp: 'opp',
+L8301:       bofMix: false,
+L8302:       hasErect: false,
+L8303:       difficulties: ['Easy', 'Normal', 'Hard'],
+L8304:       customModGenerator: generateTrainSongPackage,
+L8305:     }, true);
+L8306: 
+L8307:     const generateGreenPowerSongPackage = async (difficultyName = 'normal') => {
+L8308:       const config = window.GREEN_POWER_CONFIG;
+L8309:       if (!config) throw new Error('Missing Green Power runtime configuration.');
+L8310:       const diff = ['easy', 'normal', 'hard'].includes(String(difficultyName || 'normal').toLowerCase())
+L8311:         ? String(difficultyName || 'normal').toLowerCase()
+L8312:         : 'normal';
+L8313:       const keyCount = config.getKeyCount(diff);
+L8314:       const audioKey = 'green-power-v1';
+L8315: 
+L8316:       window.__secretModMasterAudio = window.__secretModMasterAudio || new Map();
+L8317:       let stems = window.__secretModMasterAudio.get(audioKey);
+L8318:       if (!stems) {
+L8319:         if (!window.__greenPowerAudioPromise) {
+L8320:           const decodeStem = async (path) => {
+L8321:             const response = await fetch(path.startsWith('./') ? path : `./${path}`);
+L8322:             if (!response.ok) throw new Error(`Missing Green Power audio stem: ${path}`);
+L8323:             return audioCtx.decodeAudioData(await response.arrayBuffer());
+L8324:           };
+L8325:           window.__greenPowerAudioPromise = Promise.all([
+L8326:             decodeStem(config.audio.inst),
+L8327:             decodeStem(config.audio.voicesBf),
+L8328:             decodeStem(config.audio.voicesKeith),
+L8329:           ]).then(([instBuf, pVoxBuf, oVoxBuf]) => ({ instBuf, pVoxBuf, oVoxBuf }))
+L8330:             .finally(() => { window.__greenPowerAudioPromise = null; });
+L8331:         }
+L8332:         stems = await window.__greenPowerAudioPromise;
+L8333:         window.__secretModMasterAudio.set(audioKey, stems);
+L8334:       }
+L8335: 
+L8336:       window.__greenPowerChartCache = window.__greenPowerChartCache || new Map();
+L8337:       let rawChart = window.__greenPowerChartCache.get(diff);
+L8338:       if (!rawChart) {
+L8339:         const chartPath = config.charts[diff];
+L8340:         const response = await fetch(chartPath.startsWith('./') ? chartPath : `./${chartPath}`);
+L8341:         if (!response.ok) throw new Error(`Missing Green Power chart: ${chartPath}`);
+L8342:         rawChart = await response.json();
+L8343:         window.__greenPowerChartCache.set(diff, rawChart);
+L8344:       }
+L8345: 
+L8346:       const chart = parseAnyChart(rawChart, null, diff, config.title, false, keyCount);
+L8347:       chart.events = (rawChart.song?.events || []).flatMap(([timeMs, eventRows]) => {
+L8348:         if (!Number.isFinite(Number(timeMs)) || !Array.isArray(eventRows)) return [];
+L8349:         return eventRows.flatMap(([name, target, character]) => (
+L8350:           name === 'Change Character'
+L8351:             ? [{
+L8352:                 time: Number(timeMs),
+L8353:                 name,
+L8354:                 value: { target, character },
+L8355:                 triggered: false,
+L8356:               }]
+L8357:             : []
+L8358:         ));
+L8359:       }).sort((a, b) => a.time - b.time);
+L8360: 
+L8361:       return { chart, ...stems, effectiveDiff: diff };
+L8362:     };
+L8363: 
+L8364:     registerModSong({
+L8365:       ...metaBase,
+L8366:       id: `secret_mod_${modSlug}_green_power`,
+L8367:       title: 'Green Power',
+L8368:       stage: 'stage',
+L8369:       bf: 'boyfriend',
+L8370:       opp: 'keith',
+L8371:       voiceOpp: 'keith',
+L8372:       bofMix: false,
+L8373:       hasErect: false,
+L8374:       hasPico: false,
+L8375:       difficulties: ['Easy', 'Normal', 'Hard'],
+L8376:       midSongOpponentSwap: { character: 'super-keith' },
+L8377:       customModGenerator: generateGreenPowerSongPackage,
+L8378:     }, true);
+L8379: 
+L8380:     if (typeof cachedFpKey !== 'undefined') cachedFpKey = '';
+L8381:     showModToast(`MOD LOADED: ${cleanModName.toUpperCase()} + BOPEEBO (BOF MIX) + GREEN POWER`, '#A855F7');
+L8382:     return `Secret mod "${cleanModName}" loaded! Green Power is now available in Freeplay. Phase-locked WSOLA vocals + native Opponent BF offsets active!`;
+L8383:   };
+L8384:   async function refreshOnlineLobbyList() {
+L8385:     onlineRefreshButton.disabled = true;
+L8386:     setOnlineStatus('Loading lobbies-');
+L8387:     try {
+L8388:       const { listLobbies } = await getOnlineModule();
+L8389:       const lobbies = await listLobbies();
+L8390:       onlineLobbyList.replaceChildren();
+L8391:       if (lobbies.length === 0) {
+L8392:         const emptyItem = document.createElement('li');
+L8393:         emptyItem.textContent = 'No open lobbies yet.';
+L8394:         onlineLobbyList.appendChild(emptyItem);
+L8395:       } else {
+L8396:         for (const lobby of lobbies) {
+L8397:           const item = document.createElement('li');
+L8398:           const label = document.createElement('span');
+L8399:           label.textContent =
+L8400:             `[${(lobby.mode || '1v1').toUpperCase()}] ${getOnlineSongLabel(lobby.songId, lobby.diffName)} - ${lobby.lobbyId} - ${lobby.playerCount}/${lobby.maxPlayers || 2}`;
+L8401:           const btnWrap = document.createElement('div');
+L8402:           btnWrap.style.display = 'flex';
+L8403:           btnWrap.style.gap = '8px';
+L8404: 
+  ---
+L13177:   }
+L13178: 
+L13179:   async function changeOpponentCharacter(targetKey) {
+L13180:     const offsetSourceKey = targetKey === 'super-keith' ? 'keith' : targetKey;
+L13181:     if (typeof window.__syncBobfriendSideOffsets === 'function') {
+L13182:       window.__syncBobfriendSideOffsets(activePlayerId, offsetSourceKey);
+L13183:     }
+L13184: 
+L13185:     const [entry, offsetSourceEntry] = await Promise.all([
+L13186:       ensureCharacterLoaded(targetKey),
+  ---
+L13314:         target.playAnim(value.anim, true, true);
+L13315:         break;
+L13316:       }
+L13317:       case 'Change Character': {
+L13318:         const targetName = String(value?.target || '').toLowerCase();
+L13319:         const opponentTargets = ['dad', 'opponent', String(activeOpponentId).toLowerCase()];
+L13320:         const character = String(value?.character || '').trim();
+L13321:         if (!opponentTargets.includes(targetName) || !character) {
+L13322:           console.debug('Ignoring Change Character event with unsupported target or character:', value);
+L13323:           return;
+L13324:         }
+L13325:         changeOpponentCharacter(character).catch((error) => {
+L13326:           console.error('Could not apply chart opponent character change:', error);
+L13327:         });
+L13328:         break;
+  ---
+L15351:             if (n.side === 'opponent' && opponentPartner) {
+L15352:               const tagRole = getOppTagTeamMode(n.time);
+L15353:               n._oppTagRole = tagRole;
+L15354:               if (tagRole !== 'keith' && singer) singer.playAnim(dirToSingAnim[getSingAnimIndexForLane(n.dir)], true, false);
+L15355:               if (tagRole !== 'bof') opponentPartner.playAnim(dirToSingAnim[getSingAnimIndexForLane(n.dir)], true, false);
+L15356:             } else if (singer) {
+L15357:               singer.playAnim(dirToSingAnim[getSingAnimIndexForLane(n.dir)], true, false);
+L15358:             }
+L15359:             triggerBlazinBrawlAnimations(n, n.side);
+L15360:             const cpuStrums = getStrumsForSide(n.side);
+  ---
+L15369:           if (n.oppTriggered && songTime <= n.time + n.sustain) {
+L15370:             if (n.side === 'player') boyfriendSingingNow = true;
+L15371:             else if (opponentPartner && n._oppTagRole) {
+L15372:               if (n._oppTagRole !== 'keith') oppSingingNow = true;
+L15373:               if (n._oppTagRole !== 'bof') oppPartnerSingingNow = true;
+L15374:             } else oppSingingNow = true;
+L15375:           }
+L15376:         } else {
+L15377:           const isBotplayActive = Boolean(prefs.botplay) && !onlineMatch && fpReturnMode !== 'online';
+L15378:           if (isBotplayActive && n.side === localSide) {
+
+=== END OF game-controller.js ===
+L15772:         if (volume > 0) lastNonZeroVolume = volume;
+L15773:       }
+L15774:       applyVolume();
+L15775:       showHud();
+L15776:       playTick(520 + Math.round(getEffectiveVolume() * 320));
+L15777:     } else if (key === '-' || key === '_' || code === 'Minus' || code === 'NumpadSubtract') {
+L15778:       e.preventDefault();
+L15779:       muted = false;
+L15780:       volume = Math.max(0, Math.round((volume - 0.1) * 10) / 10);
+L15781:       if (volume > 0) lastNonZeroVolume = volume;
+L15782:       applyVolume();
+L15783:       showHud();
+L15784:       playTick(520 + Math.round(getEffectiveVolume() * 320));
+L15785:     } else if (key === '0' || code === 'Digit0' || code === 'Numpad0') {
+L15786:       e.preventDefault();
+L15787:       muted = !muted;
+L15788:       if (!muted && volume === 0) {
+L15789:         volume = lastNonZeroVolume > 0 ? lastNonZeroVolume : 0.5;
+L15790:       }
+L15791:       applyVolume();
+L15792:       showHud();
+L15793:       if (!muted) playTick(680);
+L15794:     }
+L15795:   });
+L15796: })();
+L15797: 
+L15798: 
+L15799: 
+L15800: 
+L15801: 
+L15802: 
+L15803: 
+L15804: 
+L15805: 
+L15806: 
+L15807: 
+
+=== OTHER JS FILES CHECK ===
+FILE: main.js (no hits)
+FILE: renderers.js (no hits)
+FILE: game-data.js (no hits)
+FILE: notes.js (no hits)
+FILE: game-state.js (no hits)
+
+=== KEITH ASSETS CHECK ===
+  characters\keith
+  characters\keith\KEITH.png
+  characters\keith\KEITH.xml
+  characters\super-keith
+  characters\super-keith\SUPER_KEITH.png
+  characters\super-keith\SUPER_KEITH.xml
+  assets\icons\icon-keith.png
+  assets\icons\icon-super-keith.png

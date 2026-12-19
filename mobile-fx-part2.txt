@@ -1,0 +1,454 @@
+
+=== 1. TOUCH/POINTER HANDLERS (game-controller.js L12945-L13085) ===
+L12945:         }
+L12946:         for (const [cKey, cEntry] of Array.from(loadedCharCache.entries())) {
+L12947:           await applyCostumePaletteToEntry(cKey, cEntry);
+L12948:         }
+L12949:         if (activeStageId && activeStageId !== 'stage') {
+L12950:           await loadStageBundle(activeStageId);
+L12951:         }
+L12952:         showStatusBanner(prefs.potatoMode ? 'POTATO MODE: ON (CRUNCHY)' : 'POTATO MODE: OFF', '#FFD838', 2.0);
+L12953:       } else if (rel === 20 && dir === 0) {
+L12954:         noteColorHubSelection = 0;
+L12955:         gameState = 'note_colors_hub';
+L12956:       } else if (rel === 21 && dir === 0) {
+L12957:         openCostumesHub();
+L12958:       } else if (rel === 22 && dir === 0) {
+L12959:         rebindingBotplayKey = false;
+L12960:         exitOptionsMenu();
+L12961:       }
+L12962:     }
+L12963:   }
+L12964: 
+L12965:   function getCanvasCoords(clientX, clientY) {
+L12966:     const rect = canvas.getBoundingClientRect();
+L12967:     return {
+L12968:       x: ((clientX - rect.left) / rect.width) * CANVAS_WIDTH,
+L12969:       y: ((clientY - rect.top) / rect.height) * CANVAS_HEIGHT,
+L12970:     };
+L12971:   }
+L12972: 
+L12973:   canvas.addEventListener('pointerdown', (e) => {
+L12974:     if (e.target && typeof e.target.closest === 'function' && e.target.closest('#online-panel')) return;
+L12975:     const { x: mx, y: my } = getCanvasCoords(e.clientX, e.clientY);
+L12976: 
+L12977:     const fsRect = getFullscreenButtonRect();
+L12978:     if (fsRect && mx >= fsRect.x && mx <= fsRect.x + fsRect.w && my >= fsRect.y && my <= fsRect.y + fsRect.h) {
+L12979:       suppressNextClick = true;
+L12980:       toggleFullscreenMode();
+L12981:       return;
+L12982:     }
+L12983: 
+L12984:     if (gameState === 'title') {
+L12985:       titleEntered = true;
+L12986:       titleFlashAlpha = 1.0;
+L12987:       enterMainMenu();
+L12988:       return;
+L12989:     }
+L12990: 
+L12991:     const isTouchInput = e.pointerType === 'touch' || e.pointerType === 'pen' || ('ontouchstart' in window && navigator.maxTouchPoints > 0);
+L12992:     if ((gameState === 'playing' || gameState === 'countdown') && (prefs.layout === 'vslice' || isTouchInput)) {
+L12993:       // Top-right mobile pause button hit area
+L12994:       if (isTouchInput && mx >= CANVAS_WIDTH - 96 && my <= 84) {
+L12995:         pauseGameplay();
+L12996:         return;
+L12997:       }
+L12998:       const lane = getDirectTouchLane(mx, my);
+L12999:       if (lane === -1) return;
+L13000:       activeTouches.set(e.pointerId, lane);
+L13001:       heldDirs[lane] = true;
+L13002:       if (gameState === 'playing') triggerNoteHit(lane);
+L13003:       else getStrumsForSide(getLocalSide()).setState(lane, 'press');
+L13004:       return;
+L13005:     }
+L13006: 
+L13007:     if (isTouchInput && ['freeplay', 'story', 'options', 'paused'].includes(gameState)) {
+L13008:       touchScrollState = {
+L13009:         pointerId: e.pointerId,
+L13010:         startY: my,
+L13011:         lastY: my,
+L13012:         accumY: 0,
+L13013:         moved: false,
+L13014:       };
+L13015:     }
+L13016: 
+L13017:     if (gameState === 'offsets' && onComboMenu) {
+L13018:       const baseX = CANVAS_WIDTH * 0.35;
+L13019:       const baseY = CANVAS_HEIGHT * 0.5;
+L13020:       const ratingX = baseX - 40 + prefs.comboOffset[0];
+L13021:       const ratingY = baseY - 60 - prefs.comboOffset[1];
+L13022:       const numsX = baseX - 90 + prefs.comboOffset[2];
+L13023:       const numsY = baseY + 80 - prefs.comboOffset[3];
+L13024: 
+L13025:       if (Math.abs(mx - ratingX) <= 130 && Math.abs(my - ratingY) <= 65) {
+L13026:         draggingComboTarget = 'rating';
+L13027:         dragStartMouse = { x: mx, y: my };
+L13028:         dragStartOffset = { x: prefs.comboOffset[0], y: prefs.comboOffset[1] };
+L13029:       } else if (Math.abs(mx - numsX) <= 120 && Math.abs(my - numsY) <= 60) {
+L13030:         draggingComboTarget = 'nums';
+L13031:         dragStartMouse = { x: mx, y: my };
+L13032:         dragStartOffset = { x: prefs.comboOffset[2], y: prefs.comboOffset[3] };
+L13033:       }
+L13034:     }
+L13035:   });
+L13036: 
+L13037:   canvas.addEventListener('pointermove', (e) => {
+L13038:     const { x: mx, y: my } = getCanvasCoords(e.clientX, e.clientY);
+L13039: 
+L13040:     if (touchScrollState.pointerId === e.pointerId) {
+L13041:       const dy = my - touchScrollState.lastY;
+L13042:       touchScrollState.lastY = my;
+L13043:       if (Math.abs(my - touchScrollState.startY) > 14) {
+L13044:         touchScrollState.moved = true;
+L13045:         suppressNextClick = true;
+L13046:       }
+L13047:       if (touchScrollState.moved) {
+L13048:         touchScrollState.accumY += dy;
+L13049:         const stepPx = 58;
+L13050:         while (Math.abs(touchScrollState.accumY) >= stepPx) {
+L13051:           const dir = touchScrollState.accumY > 0 ? -1 : 1;
+L13052:           touchScrollState.accumY -= (touchScrollState.accumY > 0 ? stepPx : -stepPx);
+L13053:           if (gameState === 'freeplay') {
+L13054:             const list = getFilteredFreeplayItems();
+L13055:             fpSelected = (fpSelected + dir + list.length) % list.length;
+L13056:             updateFreeplayPreview();
+L13057:           } else if (gameState === 'story') {
+L13058:             storyWeekIdx = (storyWeekIdx + dir + STORY_WEEKS.length) % STORY_WEEKS.length;
+L13059:           } else if (gameState === 'options' && rebindingDir === -1 && !rebindingBotplayKey) {
+L13060:             optionSelection = (optionSelection + dir + 33) % 33;
+L13061:           } else if (gameState === 'paused') {
+L13062:             const count = fpReturnMode === 'online' ? 3 : 5;
+L13063:             pauseSelection = (pauseSelection + dir + count) % count;
+L13064:           }
+L13065:         }
+L13066:         return;
+L13067:       }
+L13068:     }
+L13069: 
+L13070:     if ((gameState === 'playing' || gameState === 'countdown') && activeTouches.has(e.pointerId)) {
+L13071:       const prevLane = activeTouches.get(e.pointerId);
+L13072:       const nextLane = getDirectTouchLane(mx, my);
+L13073:       if (nextLane === -1) {
+L13074:         activeTouches.delete(e.pointerId);
+L13075:         releaseTouchLaneIfUnused(prevLane, e.pointerId);
+L13076:       } else if (nextLane !== prevLane) {
+L13077:         activeTouches.set(e.pointerId, nextLane);
+L13078:         releaseTouchLaneIfUnused(prevLane, e.pointerId);
+L13079:         heldDirs[nextLane] = true;
+L13080:         if (gameState === 'playing') triggerNoteHit(nextLane);
+L13081:         else getStrumsForSide(getLocalSide()).setState(nextLane, 'press');
+L13082:       }
+L13083:       return;
+L13084:     }
+L13085: 
+
+=== 2. getDirectTouchLane (game-controller.js) ===
+  ---
+L9092:     function getDirectTouchLane(mx, my) {
+L9093:     const localStrums = getStrumsForSide(getLocalSide());
+L9094:     if (localStrums && Array.isArray(localStrums.receptors) && localStrums.receptors.length > 0) {
+L9095:       const halfW = localStrums.receptors.length > 1
+L9096:         ? Math.max(28, Math.min(72, localStrums.spacing * 0.48))
+L9097:         : 76;
+L9098:       const halfH = 68;
+L9099:       let bestLane = -1;
+L9100:       let bestDist = Infinity;
+L9101:       for (let i = 0; i < localStrums.receptors.length; i++) {
+L9102:         const rec = localStrums.receptors[i];
+L9103:         if (!rec) continue;
+L9104:         const dx = Math.abs(mx - rec.x);
+L9105:         const dy = Math.abs(my - rec.y);
+L9106:         if (dx <= halfW && dy <= halfH && dx < bestDist) {
+L9107:           bestDist = dx;
+L9108:           bestLane = i;
+L9109:         }
+L9110:       }
+L9111:       return bestLane;
+L9112:     }
+L9113:     return -1;
+L9114:   }
+L9115: 
+L9116:   function releaseTouchLaneIfUnused(lane, ignorePointerId = null) {
+L9117:     for (const [pid, activeLane] of activeTouches.entries()) {
+L9118:       if (pid !== ignorePointerId && activeLane === lane) return;
+L9119:     }
+L9120:     heldDirs[lane] = false;
+L9121:     getStrumsForSide(getLocalSide()).setState(lane, 'static');
+L9122:   }
+L9123: 
+L9124:   function drawFullscreenButton() {
+L9125:     const rect = getFullscreenButtonRect();
+L9126:     if (!rect) return;
+L9127:     const isFs = isAnyFullscreenActive();
+L9128:     ctx.save();
+L9129:     drawRoundedRect(rect.x, rect.y, rect.w, rect.h, 10);
+L9130:     ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+L9131:     ctx.fill();
+L9132:     ctx.strokeStyle = isFs ? '#4ADE80' : 'rgba(255, 255, 255, 0.45)';
+L9133:     ctx.lineWidth = 2;
+L9134:     ctx.stroke();
+
+=== 3. LANE PRESS & GHOST TAP (game-controller.js L10375-L10430) ===
+L10375:       }
+L10376: 
+L10377:       localStrums.setState(dir, 'confirm');
+L10378:       if (localStrums.receptors[dir]) localStrums.receptors[dir].squishTimer = 0.18;
+L10379:       if (prefs.hitsounds && audioCtx) {
+L10380:         try {
+L10381:           const hsNow = audioCtx.currentTime;
+L10382:           const hsOsc = audioCtx.createOscillator();
+L10383:           const hsGain = audioCtx.createGain();
+L10384:           hsOsc.type = 'triangle';
+L10385:           hsOsc.frequency.setValueAtTime(1320, hsNow);
+L10386:           hsOsc.frequency.exponentialRampToValueAtTime(420, hsNow + 0.032);
+L10387:           hsGain.gain.setValueAtTime(0.22, hsNow);
+L10388:           hsGain.gain.exponentialRampToValueAtTime(0.001, hsNow + 0.036);
+L10389:           hsOsc.connect(hsGain);
+L10390:           hsGain.connect(audioCtx.destination);
+L10391:           hsOsc.start(hsNow);
+L10392:           hsOsc.stop(hsNow + 0.04);
+L10393:         } catch {}
+L10394:       }
+L10395:       if (!onlineMatch && prefs.playAs === 'both') {
+L10396:         const oppSinger = getSingerForSide('opponent');
+L10397:         if (targetNote.bothSides) {
+L10398:           if (boyfriend) boyfriend.playAnim(dirToSingAnim[getSingAnimIndexForLane(dir)], true, false);
+L10399:           if (oppSinger) oppSinger.playAnim(dirToSingAnim[getSingAnimIndexForLane(dir)], true, false); if (!onlineMatch && opponentPartner) opponentPartner.playAnim(dirToSingAnim[getSingAnimIndexForLane(dir)], true, false);
+L10400:         } else if (targetNote.origSide === 'opponent') {
+L10401:           if (oppSinger) oppSinger.playAnim(dirToSingAnim[getSingAnimIndexForLane(dir)], true, false); if (!onlineMatch && opponentPartner) opponentPartner.playAnim(dirToSingAnim[getSingAnimIndexForLane(dir)], true, false);
+L10402:         } else if (boyfriend) {
+L10403:           boyfriend.playAnim(dirToSingAnim[getSingAnimIndexForLane(dir)], true, false);
+L10404:         }
+L10405:       } else if (localSinger) {
+L10406:         localSinger.playAnim(dirToSingAnim[getSingAnimIndexForLane(dir)], true, false);
+L10407:       }
+L10408:       triggerBlazinBrawlAnimations(targetNote, localSide);
+L10409:       if (onlineMatch) {
+L10410:         getOnlineModule()
+L10411:           .then(({ publishLobbyNote }) => publishLobbyNote(onlineSession, targetNoteIndex, dir))
+L10412:           .catch((error) => setOnlineStatus(`Could not send note: ${error.message}`));
+L10413:       }
+L10414: 
+L10415:       combo++;
+L10416:       if (combo > maxCombo) maxCombo = combo;
+L10417:       totalNotesJudged++;
+L10418: 
+L10419:       const sideSign = (onlineMatch && localSide === 'opponent') ? -1 : 1;
+L10420:       const clampOnlineHealth = (v) => (onlineMatch ? Math.max(0.04, Math.min(1.96, v)) : Math.max(0, Math.min(2, v)));
+L10421: 
+L10422:       if (bestAbsDiff <= 0.045) {
+L10423:         score += 350;
+L10424:         accuracySum += 1.0;
+L10425:         health = clampOnlineHealth(health + 0.045 * sideSign);
+L10426:         ratingPopup = { text: 'SICK!!', timer: 0.65 };
+L10427:       } else if (bestAbsDiff <= 0.095) {
+L10428:         score += 200;
+L10429:         accuracySum += 0.8;
+L10430:         health = clampOnlineHealth(health + 0.025 * sideSign);
+
+=== 4. BF & OPPONENT DRAW CALLS (game-controller.js L13535-L13605) ===
+L13535:       const event = activeChartState.events[activeChartState.nextEventIndex];
+L13536:       activeChartState.nextEventIndex += 1;
+L13537:       if (event.triggered) continue;
+L13538:       event.triggered = true;
+L13539:       dispatchChartEvent(event, bpm);
+L13540:     }
+L13541:   }
+L13542: 
+L13543:   function drawStageLayer(img, x, y, scrollFactor, flipX = false, scaleX = 1, scaleY = null) {
+L13544:     if (!img) return;
+L13545:     const sy = scaleY !== null ? scaleY : scaleX;
+L13546:     const w = Math.round(img.width * scaleX);
+L13547:     const h = Math.round(img.height * sy);
+L13548:     const drawX = Math.round(x - camera.scrollX * scrollFactor);
+L13549:     const drawY = Math.round(y - camera.scrollY * scrollFactor);
+L13550: 
+L13551:     if (!flipX) {
+L13552:       ctx.drawImage(img, drawX, drawY, w, h);
+L13553:       return;
+L13554:     }
+L13555:     ctx.save();
+L13556:     ctx.translate(drawX + w, drawY);
+L13557:     ctx.scale(-1, 1);
+L13558:     ctx.drawImage(img, 0, 0, w, h);
+L13559:     ctx.restore();
+L13560:   }
+L13561: 
+L13562:   function renderWorld(dt) {
+L13563:     camera.update(dt);
+L13564: 
+L13565:     ctx.fillStyle = '#1b1528';
+L13566:     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+L13567: 
+L13568:     const flipWorld = Boolean(prefs.upsideDown) && !(fpReturnMode === 'online' && onlineSession) && (gameState === 'playing' || gameState === 'countdown' || gameState === 'paused');
+L13569:     ctx.save();
+L13570:     ctx.translate(CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2);
+L13571:     ctx.scale(flipWorld ? -camera.drawZoom : camera.drawZoom, flipWorld ? -camera.drawZoom : camera.drawZoom);
+L13572:     ctx.translate(-CANVAS_WIDTH / 2, -CANVAS_HEIGHT / 2);
+L13573: 
+L13574:     const stg = loadedStages.get(activeStageId);
+L13575:     const activeComposite = (stg && stg.composite) ? stg.composite : baseStageComposite;
+L13576:     const usingPhillyStage = Boolean(stg?.stageRenderer?.hasVisualAssets);
+L13577:     const usingBaseStage = !usingPhillyStage && activeComposite === baseStageComposite;
+L13578: 
+L13579:     if (usingPhillyStage) {
+L13580:       stg.stageRenderer.draw(ctx, camera.scrollX, camera.scrollY, performance.now() / 1000);
+L13581:     } else {
+L13582:       const compScale = activeComposite._bakeScale || stageBakeScale;
+L13583:       ctx.drawImage(
+L13584:         activeComposite,
+L13585:         Math.round(-600 - camera.scrollX * 0.9),
+L13586:         Math.round(-350 - camera.scrollY * 0.9),
+L13587:         Math.round(activeComposite.width / compScale),
+L13588:         Math.round(activeComposite.height / compScale)
+L13589:       );
+L13590:     }
+L13591: 
+L13592:     ctx.save();
+L13593:     ctx.translate(Math.round(-camera.scrollX), Math.round(-camera.scrollY));
+L13594:     if (girlfriend) girlfriend.draw(ctx);
+L13595:     if (opponentChar) opponentChar.draw(ctx);
+L13596:     if (opponentPartner) opponentPartner.draw(ctx);
+L13597:     if (boyfriendPartner) boyfriendPartner.draw(ctx);
+L13598:     if (activePlayerId === 'super-bf') {
+L13599:       let auraCanvas = window.__superBfAuraCanvas;
+L13600:       if (!auraCanvas) {
+L13601:         auraCanvas = document.createElement('canvas');
+L13602:         auraCanvas.width = 512;
+L13603:         auraCanvas.height = 512;
+L13604:         const actx = auraCanvas.getContext('2d');
+L13605:         const g = actx.createRadialGradient(256, 256, 30, 256, 256, 250);
+
+=== 4b. opponentChar.draw CHECK (game-controller.js) ===
+  ---
+L13585:         Math.round(-600 - camera.scrollX * 0.9),
+L13586:         Math.round(-350 - camera.scrollY * 0.9),
+L13587:         Math.round(activeComposite.width / compScale),
+L13588:         Math.round(activeComposite.height / compScale)
+L13589:       );
+L13590:     }
+L13591: 
+L13592:     ctx.save();
+L13593:     ctx.translate(Math.round(-camera.scrollX), Math.round(-camera.scrollY));
+L13594:     if (girlfriend) girlfriend.draw(ctx);
+L13595:     if (opponentChar) opponentChar.draw(ctx);
+L13596:     if (opponentPartner) opponentPartner.draw(ctx);
+L13597:     if (boyfriendPartner) boyfriendPartner.draw(ctx);
+L13598:     if (activePlayerId === 'super-bf') {
+L13599:       let auraCanvas = window.__superBfAuraCanvas;
+L13600:       if (!auraCanvas) {
+L13601:         auraCanvas = document.createElement('canvas');
+L13602:         auraCanvas.width = 512;
+L13603:         auraCanvas.height = 512;
+L13604:         const actx = auraCanvas.getContext('2d');
+L13605:         const g = actx.createRadialGradient(256, 256, 30, 256, 256, 250);
+
+=== 5. ctx.filter CONTEXT (game-controller.js L14865-L14895) ===
+L14865:     const hasTouchScreen = ('ontouchstart' in window) && navigator.maxTouchPoints > 0;
+L14866:     if (hasTouchScreen) {
+L14867:       drawRoundedRect(CANVAS_WIDTH - 82, 16, 64, 52, 12);
+L14868:       ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
+L14869:       ctx.fill();
+L14870:       ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+L14871:       ctx.lineWidth = 2;
+L14872:       ctx.stroke();
+L14873:       ctx.fillStyle = '#FFFFFF';
+L14874:       ctx.fillRect(CANVAS_WIDTH - 60, 29, 7, 26);
+L14875:       ctx.fillRect(CANVAS_WIDTH - 45, 29, 7, 26);
+L14876:     }
+L14877: 
+L14878:     const onlineMatch = fpReturnMode === 'online' && onlineSession;
+L14879:     const isOfflineMode = !onlineMatch;
+L14880:     const localPlaySide = getLocalSide();
+L14881:     const activeModchart = isOfflineMode ? (prefs.modchart || 'off') : 'off';
+L14882:     const curSecBpm = Number(activeChart?.sections?.[secScanStart]?.bpm) || Number(activeChart?.bpm) || 120;
+L14883:     const beatPos = Math.max(0, songTime) / (60 / curSecBpm);
+L14884: 
+L14885:     for (const strumSet of [opponentStrums, playerStrums]) {
+L14886:       const recs = strumSet.receptors;
+L14887:       for (let rIdx = 0; rIdx < recs.length; rIdx++) {
+L14888:         const r = recs[rIdx];
+L14889:         if (typeof r.baseX !== 'number') r.baseX = r.x;
+L14890:         if (typeof r.baseY !== 'number') r.baseY = r.y;
+L14891:         if (r.squishTimer > 0) r.squishTimer = Math.max(0, r.squishTimer - dt);
+L14892:         if (activeModchart === 'off' || gameState !== 'playing') {
+L14893:           r.x = r.baseX;
+L14894:           r.y = r.baseY;
+L14895:         } else if (activeModchart === 'tipsy') {
+
+=== 6. DEVICE_PROFILE & STAGE SCALE (game-state.js) ===
+
+=== 7. getTrimmedFrameCanvas (asset-loader.js) ===
+  ---
+L389: export function getTrimmedFrameCanvas(atlas, frame) {
+L390: if (frame.baked) return frame.baked;
+L391: const off = document.createElement('canvas');
+L392: if (frame.rotated) {
+L393: off.width = Math.max(1, frame.height);
+L394: off.height = Math.max(1, frame.width);
+L395: const octx = off.getContext('2d');
+L396: octx.translate(0, frame.width);
+L397: octx.rotate(-Math.PI / 2);
+L398: octx.drawImage(atlas.image, frame.x, frame.y, frame.width, frame.height, 0, 0, frame.width, frame.height);
+L399: } else {
+L400: off.width = Math.max(1, frame.width);
+L401: off.height = Math.max(1, frame.height);
+L402: const octx = off.getContext('2d');
+L403: octx.drawImage(atlas.image, frame.x, frame.y, frame.width, frame.height, 0, 0, frame.width, frame.height);
+L404: }
+L405: frame.baked = off;
+L406: return off;
+L407: }
+L408: 
+L409: export function drawSparrowFrame(ctx, atlas, frame, x, y, options = {}) {
+L410: if (!atlas || !frame) return;
+L411: const {
+L412: scale = 1,
+L413: flipX = false,
+L414: center = false,
+L415: alpha = 1,
+L416: overrideCanvas = null,
+L417: pixelArt = false,
+L418: } = options;
+L419: 
+L420: let srcImg = overrideCanvas;
+L421: let sx = 0;
+L422: let sy = 0;
+L423: 
+L424: const srcW = frame.rotated ? frame.height : frame.width;
+L425: const srcH = frame.rotated ? frame.width : frame.height;
+L426: 
+L427: if (!srcImg) {
+L428: if (atlas.useTrimmedCache || frame.rotated) {
+L429:   srcImg = getTrimmedFrameCanvas(atlas, frame);
+L430: } else {
+L431:   srcImg = atlas.image;
+L432:   sx = frame.x;
+L433:   sy = frame.y;
+L434: }
+
+=== 8. MENU HOOKS FOR MOBILE secretM0d (game-controller.js) ===
+  ---
+L13832:   function renderTitleScreen(now) {
+L13833:     hoverBoxes = [{ x: 0, y: 0, w: CANVAS_WIDTH, h: CANVAS_HEIGHT, index: 0 }];
+L13834:     ctx.fillStyle = '#000000';
+L13835:     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+L13836: 
+L13837:     const gfFrames = getAtlasAnimFramesMulti(gfTitleAtlas, ['gfDance', 'GF Dancing']);
+L13838:     if (gfFrames.length > 0) {
+  ---
+L13875:   function renderMainMenu(dt, now) {
+L13876:     hoverBoxes = [];
+L13877:     if (menuConfirmTimer > 0) menuConfirmTimer = Math.max(0, menuConfirmTimer - dt);
+L13878: 
+L13879:     const targetBgScrollY = (menuSelection - (menuButtonSets.length - 1) / 2) * 44;
+L13880:     menuBgScrollY += (targetBgScrollY - menuBgScrollY) * Math.min(1, dt * 7.5);
+L13881: 
+  ---
+L14647:   function renderOptionsMenu(now) {
+L14648:     const dt = Math.min(0.05, Math.max(0.001, (now - lastOptionsRenderTime) / 1000));
+L14649:     lastOptionsRenderTime = now;
+L14650:     hoverBoxes = [];
+L14651: 
+L14652:     if (menuBgImg || menuDesatImg) {
+L14653:       ctx.drawImage(menuBgImg || menuDesatImg, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);

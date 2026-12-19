@@ -1,0 +1,16 @@
+{
+  "songId": "autonomous",
+  "displayName": "Autonomous",
+  "bpm": 112.0,
+  "audio": {
+    "inst": "songs/autonomous/Inst.ogg",
+    "voices": "songs/autonomous/Voices.ogg",
+    "voicesPlayer": "songs/autonomous/Voices-BF.ogg",
+    "voicesOpponent": "songs/autonomous/Voices-Keith.ogg"
+  },
+  "charts": {
+    "easy": { "path": "charts/autonomous/autonomous-easy.json", "keyCount": 4 },
+    "normal": { "path": "charts/autonomous/autonomous-normal.json", "keyCount": 5 },
+    "hard": { "path": "charts/autonomous/autonomous-hard.json", "keyCount": 6 }
+  }
+}
