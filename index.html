@@ -493,12 +493,192 @@
       background: #1e293b;
       color: #cbd5e1;
     }
-  </style>
+    :fullscreen,
+    :-webkit-full-screen {
+      width: 100vw;
+      width: 100dvw;
+      height: 100vh;
+      height: 100dvh;
+      margin: 0 !important;
+      padding: 0 !important;
+      overflow: hidden !important;
+      background: #000 !important;
+    }
+
+    :fullscreen body,
+    :-webkit-full-screen body {
+      width: 100%;
+      height: 100%;
+      margin: 0 !important;
+      padding: 0 !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      overflow: hidden !important;
+      background: #000 !important;
+    }
+
+    :fullscreen #game-wrapper,
+    :-webkit-full-screen #game-wrapper {
+      width: min(100vw, calc(100vh * 16 / 9)) !important;
+      height: min(100vh, calc(100vw * 9 / 16)) !important;
+      width: min(100dvw, calc(100dvh * 16 / 9)) !important;
+      height: min(100dvh, calc(100dvw * 9 / 16)) !important;
+      max-width: 100% !important;
+      max-height: 100% !important;
+    }
+
+    :fullscreen canvas,
+    :-webkit-full-screen canvas {
+      width: 100% !important;
+      height: 100% !important;
+      display: block !important;
+    }
+  
+    #hud-overlay-controls {
+      position: absolute;
+      inset: 0;
+      z-index: 40;
+      pointer-events: none;
+    }
+
+    #hud-overlay-controls [hidden] {
+      display: none !important;
+    }
+
+    #hud-fs-btn,
+    #hud-emote-btn {
+      position: absolute;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      margin: 0;
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.82);
+      border: 2px solid rgba(255, 255, 255, 0.45);
+      color: #FFFFFF;
+      cursor: pointer;
+      pointer-events: auto;
+      touch-action: manipulation;
+      overflow: hidden;
+    }
+
+    #hud-fs-btn:active,
+    #hud-emote-btn:active {
+      transform: scale(0.94);
+    }
+
+    #hud-fs-btn.is-active {
+      border-color: #4ADE80;
+      color: #4ADE80;
+    }
+
+    #hud-fs-btn svg {
+      width: 52%;
+      height: 52%;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2.5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      pointer-events: none;
+    }
+
+    #hud-emote-btn.is-open {
+      background: rgba(84, 56, 131, 0.94);
+      border-color: #73BCE8;
+    }
+
+    #hud-emote-btn.is-cooldown {
+      border-color: rgba(148, 163, 184, 0.55);
+    }
+
+    #hud-emote-btn img {
+      width: 78%;
+      height: 78%;
+      object-fit: contain;
+      pointer-events: none;
+    }
+
+    #hud-emote-btn.is-cooldown img {
+      opacity: 0.4;
+    }
+
+    #hud-emote-cd {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(15, 23, 42, 0.55);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: clamp(10px, 1.3vw, 15px);
+      pointer-events: none;
+    }
+
+    #hud-emote-picker {
+      position: absolute;
+      display: grid;
+      gap: clamp(3px, 0.6vw, 8px);
+      padding: clamp(3px, 0.6vw, 8px);
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.94);
+      border: 2px solid #73BCE8;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+      pointer-events: auto;
+      touch-action: manipulation;
+    }
+
+    .hud-emote-item {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      min-width: 0;
+      min-height: 0;
+      padding: 4px;
+      border-radius: 8px;
+      background: rgba(51, 65, 85, 0.92);
+      border: 1.5px solid rgba(255, 255, 255, 0.4);
+      cursor: pointer;
+      pointer-events: auto;
+      touch-action: manipulation;
+    }
+
+    .hud-emote-item img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      pointer-events: none;
+    }
+
+    .hud-emote-item:disabled {
+      opacity: 0.45;
+      background: rgba(30, 41, 59, 0.7);
+      border-color: rgba(148, 163, 184, 0.35);
+      cursor: default;
+    }
+</style>
 </head>
 <body>
   <h1 style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;">Multi Funk – Online Multiplayer Friday Night Funkin' Rhythm Game</h1>
   <div id="game-wrapper">
     <canvas id="gameCanvas" width="1280" height="720"></canvas>
+    <div id="hud-overlay-controls" aria-label="Game controls">
+      <button id="hud-fs-btn" type="button" hidden aria-label="Toggle fullscreen" title="Fullscreen">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path id="hud-fs-icon-path" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+        </svg>
+      </button>
+      <button id="hud-emote-btn" type="button" hidden aria-label="Emotes" title="Emotes">
+        <img src="emotes/button.svg" alt="" draggable="false" />
+        <span id="hud-emote-cd" hidden></span>
+      </button>
+      <div id="hud-emote-picker" hidden role="menu" aria-label="Choose an emote"></div>
+    </div>
     <div id="mobile-fs-modal" hidden role="dialog" aria-modal="true" aria-label="Fullscreen prompt">
       <div class="mobile-fs-card">
         <h3>PLAY IN FULLSCREEN?</h3>
@@ -585,7 +765,7 @@
   <div id="secret-mod-modal" hidden role="dialog" aria-modal="true" aria-label="Secret mod loader">
     <div class="secret-mod-card">
       <h3>SECRET MOD</h3>
-      <input id="secret-mod-input" type="text" placeholder="Bobfriend" autocomplete="off" autocapitalize="none" spellcheck="false" />
+      <input id="secret-mod-input" type="text" placeholder="Enter code..." autocomplete="off" autocapitalize="none" spellcheck="false" />
       <div id="secret-mod-status"></div>
       <div class="secret-mod-btns">
         <button id="secret-mod-load" type="button">Load</button>

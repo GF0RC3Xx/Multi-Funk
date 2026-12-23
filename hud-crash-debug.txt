@@ -1,0 +1,144 @@
+=== renderGameplayHUD CRASH (L15525-L15595) ===
+     L15525:     drawStrumSetWithFx(playerStrums);
+     L15526: 
+     L15527:     const speedMult = onlineMatch ? 1.0 : (Number(prefs.scrollSpeed) || 1.0);
+     L15528:     const scrollSpeed = (activeChart ? activeChart.speed : 2.3) * 450 * speedMult;
+     L15529:     const useBouncy = isOfflineMode && Boolean(prefs.bouncyNotes);
+     L15530: 
+     L15531:     if (activeChart) {
+     L15532:       const notes = activeChart.notes;
+     L15533:       if (typeof noteRenderStart !== 'number' || noteRenderStart < noteScanStart) noteRenderStart = noteScanStart;
+     L15534:       while (noteRenderStart < notes.length) {
+     L15535:         const first = notes[noteRenderStart];
+     L15536:         if ((first.hit && first.sustain <= 0.05) || (first.hit && songTime > first.time + first.sustain) || (first.time + first.sustain < songTime - 0.35)) {
+     L15537:           noteRenderStart++;
+     L15538:         } else {
+     L15539:           break;
+     L15540:         }
+     L15541:       }
+     L15542:       for (let i = noteRenderStart; i < notes.length; i++) {
+     L15543:         const note = notes[i];
+     L15544:         if (note.time > songTime + 2.5) break;
+     L15545:         if (note.side === 'opponent' && !showOpponentNotes) continue;
+     L15546:         if (note.missed) continue;
+     L15547:         if (note.hit && note.sustain <= 0.05) continue;
+     L15548:         if (note.hit && songTime > note.time + note.sustain) continue;
+     L15549: 
+     L15550:         const strum = getStrumsForSide(note.side);
+     L15551:         const noteDownscroll = (strum === playerStrums) ? pDownscroll : false;
+     L15552:         const scrollDir = noteDownscroll ? -1 : 1;
+     L15553:         const receptor = strum.receptors[note.dir];
+     L15554: 
+     L15555:         const effectiveTime = note.holding ? Math.max(note.time, songTime) : note.time;
+     L15556:         const timeDelta = effectiveTime - songTime;
+     L15557:         const bounceOffset = (useBouncy && !note.holding && timeDelta > 0)
+     L15558:           ? Math.abs(Math.sin(beatPos * Math.PI + note.dir * 0.6)) * Math.min(60, timeDelta * 180)
+     L15559:           : 0;
+ >>> L15560:         const headY = receptor.y + (timeDelta * scrollSpeed + bounceOffset) * scrollDir;
+     L15561:         const tailY = receptor.y + ((note.time + note.sustain - songTime) * scrollSpeed + bounceOffset) * scrollDir;
+     L15562: 
+     L15563:         const minY = Math.min(headY, tailY);
+     L15564:         const maxY = Math.max(headY, tailY);
+     L15565: 
+     L15566:         if (note.time > songTime && (maxY < -140 || minY > CANVAS_HEIGHT + 140)) {
+     L15567:           break;
+     L15568:         }
+     L15569:         if (maxY < -140 || minY > CANVAS_HEIGHT + 140) continue;
+     L15570: 
+     L15571:         const drawScale = strum.scale * nScaleMult;
+     L15572:         const trailAlpha = note.holdReleased ? 0.35 : 0.88;
+     L15573:         if (note.sustain > 0.05) {
+     L15574:           noteRenderer.drawHoldTrail(
+     L15575:             ctx,
+     L15576:             receptor.dir,
+     L15577:             receptor.x,
+     L15578:             headY,
+     L15579:             tailY,
+     L15580:             drawScale,
+     L15581:             noteDownscroll,
+     L15582:             trailAlpha
+     L15583:           );
+     L15584:         }
+     L15585: 
+     L15586:         if (!note.hit) {
+     L15587:           noteRenderer.drawNote(ctx, receptor.dir, receptor.x, headY, drawScale, 1);
+     L15588:         }
+     L15589:       }
+     L15590:     }
+     L15591: 
+     L15592:     if (useDisco) {
+     L15593:       ctx.restore();
+     L15594:     }
+     L15595: 
+
+=== loop CALLER (L15970-L15995) ===
+     L15970: 
+     L15971:       if (beatHitBanner.alpha > 0) {
+     L15972:         beatHitBanner.y += beatHitBanner.vy * dt;
+     L15973:         beatHitBanner.vy += 250 * dt;
+     L15974:         beatHitBanner.alpha = Math.max(0, beatHitBanner.alpha - dt);
+     L15975:       }
+     L15976: 
+     L15977:       boyfriend.update(dt, false);
+     L15978:       if (opponentChar) opponentChar.update(dt, false);
+     L15979:       if (girlfriend) girlfriend.update(dt, false);
+     L15980:       renderWorld(dt);
+     L15981:       renderOffsetCalibrator();
+     L15982:     } else if (gameState === 'paused' && fpReturnMode !== 'online') {
+     L15983:       renderWorld(0);
+ >>> L15984:       renderGameplayHUD(0);
+     L15985:       renderPauseMenu(now);
+     L15986:     } else if ((gameState === 'playing' || (gameState === 'paused' && fpReturnMode === 'online')) && activeChart) {
+     L15987:       const activePlaybackRate = (fpReturnMode === 'online' && onlineSession) ? 1.0 : (Number(prefs.playbackRate) || 1.0);
+     L15988:       songTime = (audioCtx.currentTime - audioStartTime) * activePlaybackRate - (prefs.noteOffset / 1000);
+     L15989: 
+     L15990:       while (
+     L15991:         secScanStart < activeChart.sections.length - 1 &&
+     L15992:         songTime >= activeChart.sections[secScanStart].endTime
+     L15993:       ) {
+     L15994:         secScanStart++;
+     L15995:       }
+
+=== MISPLACED pillRect CHECK (L9180-L9215) ===
+     L9180:       const inZone = i === zones.length - 1
+     L9181:         ? (mx >= z.left && mx <= z.right)
+     L9182:         : (mx >= z.left && mx < z.right);
+     L9183:       // Strict single lane per finger prevents accidental double hits
+     L9184:       if (inZone) return [z.lane];
+     L9185:     }
+     L9186:     return [];
+     L9187:   }
+     L9188: 
+     L9189:   function getDirectTouchLane(mx, my) {
+     L9190:       const pillRect = typeof getTouchModePillRect === 'function' ? getTouchModePillRect() : null;
+     L9191:       if (pillRect && mx >= pillRect.x && mx <= pillRect.x + pillRect.w && my >= pillRect.y && my <= pillRect.y + pillRect.h) {
+     L9192:         e.preventDefault();
+     L9193:         e.stopPropagation();
+     L9194:         toggleTouchHitboxMode();
+     L9195:         return;
+     L9196:       }
+     L9197:     const lanes = getDirectTouchLanes(mx, my);
+     L9198:     return lanes.length > 0 ? lanes[0] : -1;
+     L9199:   }
+     L9200: 
+     L9201:   function releaseMultiTouchLaneIfUnused(lane, ignorePointerId = null) {
+     L9202:     for (const [pid, laneSet] of activeTouchLanes.entries()) {
+     L9203:       if (pid !== ignorePointerId && laneSet.has(lane)) return;
+     L9204:     }
+     L9205:     for (const [pid, activeLane] of activeTouches.entries()) {
+     L9206:       if (pid !== ignorePointerId && activeLane === lane) return;
+     L9207:     }
+     L9208:     heldDirs[lane] = false;
+     L9209:     const localStrums = getStrumsForSide(getLocalSide());
+     L9210:     if (localStrums) localStrums.setState(lane, 'static');
+     L9211:   }
+     L9212: 
+     L9213:   function clearMultiTouchPointer(e) {
+     L9214:     const pid = e?.pointerId;
+     L9215:     if (pid === undefined || !activeTouchLanes.has(pid)) return;
+
+=== ALL getDirectTouchLanes(mx, my) CALLS ===
+  L9175:   function getDirectTouchLanes(mx, my) {
+  L9197:     const lanes = getDirectTouchLanes(mx, my);
+  L13283:       const lanes = getDirectTouchLanes(mx, my);
+  L13366:       const nextSet = new Set(getDirectTouchLanes(mx, my));

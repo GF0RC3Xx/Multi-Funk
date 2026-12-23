@@ -426,6 +426,60 @@ export function watchLobbyNotes(lobbyId, playerUid, callback, onError) {
   );
 }
 
+const EMOTE_CODE_RE = /^_[a-z0-9_]{1,22}_$/;
+const emoteCleanupRegistered = new Set();
+const emoteClearTimers = new Map();
+
+export async function publishLobbyEmote(session, code) {
+  if (!session?.lobbyId || !session?.uid) throw new Error('Not in an online lobby.');
+  const cleanCode = String(code || '').trim();
+  if (!EMOTE_CODE_RE.test(cleanCode)) throw new Error('Invalid emote code.');
+
+  const emoteRef = ref(database, `lobbies/${session.lobbyId}/emotes/${session.uid}`);
+  await set(emoteRef, {
+    code: cleanCode,
+    sentAt: serverTimestamp(),
+  });
+
+  if (!emoteCleanupRegistered.has(session.uid)) {
+    await onDisconnect(emoteRef).remove();
+    emoteCleanupRegistered.add(session.uid);
+  }
+
+  const prevTimer = emoteClearTimers.get(session.uid);
+  if (prevTimer) window.clearTimeout(prevTimer);
+  const timer = window.setTimeout(() => {
+    emoteClearTimers.delete(session.uid);
+    remove(emoteRef).catch((error) => {
+      console.error('Could not remove expired lobby emote:', error);
+    });
+  }, 3500);
+  emoteClearTimers.set(session.uid, timer);
+}
+
+export function watchLobbyEmote(lobbyId, playerUid, callback, onError) {
+  let initialized = false;
+  let lastSentAt = 0;
+  return onValue(
+    ref(database, `lobbies/${lobbyId}/emotes/${playerUid}`),
+    (snapshot) => {
+      const val = snapshot.val();
+      if (!initialized) {
+        initialized = true;
+        if (!val) return;
+        lastSentAt = Number(val.sentAt) || 0;
+        return;
+      }
+      if (!val || typeof val.code !== 'string') return;
+      const sentAt = Number(val.sentAt) || 0;
+      if (sentAt && sentAt === lastSentAt) return;
+      lastSentAt = sentAt;
+      callback(val);
+    },
+    onError,
+  );
+}
+
 export async function leaveLobby(session) {
   const playerRef = ref(database, `lobbies/${session.lobbyId}/players/${session.uid}`);
   const disconnectRef = ref(
@@ -439,6 +493,15 @@ export async function leaveLobby(session) {
   await onDisconnect(eventsRef).cancel();
   eventCleanupRegistered.delete(session.uid);
 
+  const emoteRef = ref(database, `lobbies/${session.lobbyId}/emotes/${session.uid}`);
+  const prevEmoteTimer = emoteClearTimers.get(session.uid);
+  if (prevEmoteTimer) {
+    window.clearTimeout(prevEmoteTimer);
+    emoteClearTimers.delete(session.uid);
+  }
+  await onDisconnect(emoteRef).cancel();
+  emoteCleanupRegistered.delete(session.uid);
+
   if (session.isHost) {
     const lobbyRef = ref(database, `lobbies/${session.lobbyId}`);
     await set(lobbyRef, null);
@@ -446,6 +509,7 @@ export async function leaveLobby(session) {
   }
 
   await remove(eventsRef);
+  await remove(emoteRef);
   await set(playerRef, null);
   await runTransaction(ref(database, `lobbies/${session.lobbyId}`), (current) => {
     if (!current) return;

@@ -1636,7 +1636,7 @@ export async function init() {
   function watchCurrentLobby(session) {
     onlineLobbyUnsubscribe = null;
     getOnlineModule()
-      .then(({ watchLobby, watchLobbyNotes, scheduleLobbyStart }) => {
+      .then(({ watchLobby, watchLobbyNotes, watchLobbyEmote, scheduleLobbyStart }) => {
         if (onlineSession !== session) return;
         onlineLobbyUnsubscribe = watchLobby(
           session.lobbyId,
@@ -1646,6 +1646,7 @@ export async function init() {
               if (onlineLobbyUnsubscribe) onlineLobbyUnsubscribe();
               for (const unsub of onlineNotesUnsubscribers.values()) unsub();
               onlineNotesUnsubscribers.clear();
+              clearAllOnlineEmoteState();
               onlineLobbyUnsubscribe = null;
               onlineSession = null;
               onlineStartHandled = false;
@@ -1682,6 +1683,13 @@ export async function init() {
                 onlineNotesUnsubscribers.delete(uid);
               }
             }
+            const activeEmotePeerSet = new Set(activePeerUids);
+            for (const [trackedUid, emUnsub] of onlineEmoteUnsubscribers.entries()) {
+              if (!activeEmotePeerSet.has(trackedUid)) {
+                emUnsub();
+                onlineEmoteUnsubscribers.delete(trackedUid);
+              }
+            }
             for (const peerUid of activePeerUids) {
               if (!onlineNotesUnsubscribers.has(peerUid)) {
                 const unsub = watchLobbyNotes(
@@ -1691,6 +1699,15 @@ export async function init() {
                   (error) => setOnlineStatus(`Note connection error: ${error.message}`),
                 );
                 onlineNotesUnsubscribers.set(peerUid, unsub);
+              }
+              if (!onlineEmoteUnsubscribers.has(peerUid)) {
+                const emUnsub = watchLobbyEmote(
+                  session.lobbyId,
+                  peerUid,
+                  (ev) => handleRemoteLobbyEmote(ev, peerUid),
+                  (error) => setOnlineStatus(`Emote connection error: ${error.message}`),
+                );
+                onlineEmoteUnsubscribers.set(peerUid, emUnsub);
               }
             }
 
@@ -9027,11 +9044,23 @@ export async function init() {
       }
       if (!fsEl) {
         const target = document.documentElement;
-        if (target.requestFullscreen) await target.requestFullscreen();
-        else if (target.webkitRequestFullscreen) target.webkitRequestFullscreen();
-        if (screen.orientation?.lock) {
-          screen.orientation.lock('landscape').catch(() => {});
+        if (target.requestFullscreen) {
+          try {
+            await target.requestFullscreen({ navigationUI: 'hide' });
+          } catch {
+            await target.requestFullscreen();
+          }
+        } else if (target.webkitRequestFullscreen) {
+          target.webkitRequestFullscreen();
         }
+        setTimeout(() => {
+          if (screen.orientation?.lock) {
+            screen.orientation.lock('landscape').catch(() => {});
+          }
+        }, 120);
+        setTimeout(() => {
+          try { window.scrollTo(0, 0); } catch {}
+        }, 180);
       } else {
         if (document.exitFullscreen) await document.exitFullscreen();
         else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
@@ -9091,6 +9120,34 @@ export async function init() {
 
   const activeTouchLanes = new Map();
 
+  let touchHitboxMode = isMobileDevice ? 'full' : 'receptors';
+
+  window.__setTouchHitboxMode = function (mode) {
+    if (mode === 'full' || mode === 'receptors') {
+      touchHitboxMode = mode;
+      showStatusBanner(
+        mode === 'full' ? 'Touch zones: FULL SCREEN (4 wide lanes)' : 'Touch zones: ARROWS ONLY (no overlap)',
+        '#38BDF8',
+        1.8
+      );
+    }
+    return touchHitboxMode;
+  };
+
+  function toggleTouchHitboxMode() {
+    window.__setTouchHitboxMode(touchHitboxMode === 'full' ? 'receptors' : 'full');
+  }
+
+  function getTouchModePillRect() {
+    if (gameState !== 'playing' && gameState !== 'countdown') return null;
+    if (prefs.layout !== 'vslice' && !isMobileDevice) return null;
+    const fs = typeof getFullscreenButtonRect === 'function' ? getFullscreenButtonRect() : null;
+    if (fs && fs.x < CANVAS_WIDTH * 0.5 && fs.y < 120) {
+      return { x: fs.x, y: fs.y + fs.h + 8, w: 148, h: 30 };
+    }
+    return { x: 16, y: 16, w: 148, h: 30 };
+  }
+
   function getTouchLaneZones() {
     const localStrums = getStrumsForSide(getLocalSide());
     if (!localStrums || !Array.isArray(localStrums.receptors) || localStrums.receptors.length === 0) {
@@ -9098,18 +9155,30 @@ export async function init() {
     }
     const recs = localStrums.receptors;
     const count = recs.length;
+
+    // Full-screen mode: divide the entire screen width evenly with ZERO overlap
+    if (touchHitboxMode === 'full') {
+      const colW = CANVAS_WIDTH / count;
+      return recs.map((rec, i) => ({
+        lane: i,
+        cx: (i + 0.5) * colW,
+        left: i * colW,
+        right: (i + 1) * colW,
+        cy: typeof rec?.baseY === 'number' ? rec.baseY : (Number(rec?.y) || 0),
+      }));
+    }
+
+    // Arrows-only mode: strict midpoint split between adjacent receptors (ZERO overlap)
     const centers = recs.map((r) => (typeof r?.baseX === 'number' ? r.baseX : (Number(r?.x) || 0)));
     const rawSpacing = count > 1
       ? Math.abs(centers[1] - centers[0])
       : (Number(localStrums.spacing) || 112);
     const spacing = Math.max(24, rawSpacing || Number(localStrums.spacing) || 112);
-    // 0.65 * spacing overlaps adjacent lanes (~30% gap zone) so 1 finger hits doubles cleanly without hitting 3
-    const overlapHalf = spacing * 0.65;
-    const outerPad = spacing * 0.9;
+    const outerPad = spacing * 0.58;
     return recs.map((rec, i) => {
       const cx = centers[i];
-      const left = i === 0 ? cx - outerPad : cx - overlapHalf;
-      const right = i === count - 1 ? cx + outerPad : cx + overlapHalf;
+      const left = i === 0 ? Math.max(0, cx - outerPad) : (centers[i - 1] + cx) * 0.5;
+      const right = i === count - 1 ? Math.min(CANVAS_WIDTH, cx + outerPad) : (cx + centers[i + 1]) * 0.5;
       return {
         lane: i,
         cx,
@@ -9123,30 +9192,20 @@ export async function init() {
   function getDirectTouchLanes(mx, my) {
     if (my < 0 || my > CANVAS_HEIGHT) return [];
     const zones = getTouchLaneZones();
-    const hits = [];
     for (let i = 0; i < zones.length; i++) {
       const z = zones[i];
-      if (mx >= z.left && mx <= z.right) hits.push(z.lane);
+      const inZone = i === zones.length - 1
+        ? (mx >= z.left && mx <= z.right)
+        : (mx >= z.left && mx < z.right);
+      // Strict single lane per finger prevents accidental double hits
+      if (inZone) return [z.lane];
     }
-    return hits;
+    return [];
   }
 
   function getDirectTouchLane(mx, my) {
-    if (my < 0 || my > CANVAS_HEIGHT) return -1;
-    const zones = getTouchLaneZones();
-    let bestLane = -1;
-    let bestDist = Infinity;
-    for (let i = 0; i < zones.length; i++) {
-      const z = zones[i];
-      if (mx >= z.left && mx <= z.right) {
-        const dx = Math.abs(mx - z.cx);
-        if (dx < bestDist) {
-          bestDist = dx;
-          bestLane = z.lane;
-        }
-      }
-    }
-    return bestLane;
+    const lanes = getDirectTouchLanes(mx, my);
+    return lanes.length > 0 ? lanes[0] : -1;
   }
 
   function releaseMultiTouchLaneIfUnused(lane, ignorePointerId = null) {
@@ -9188,39 +9247,54 @@ export async function init() {
       for (const lane of laneSet) heldByTouch.add(lane);
     }
     const laneColors = ['#C24B99', '#00FFFF', '#12FA05', '#F9393F'];
+    const arrowLabels = zones.length === 4 ? ['◄', '▼', '▲', '►'] : null;
+
     ctx.save();
     for (let i = 0; i < zones.length; i++) {
       const z = zones[i];
-      const next = zones[i + 1];
-      const colLeft = i === 0 ? Math.max(0, z.left) : (zones[i - 1].cx + z.cx) * 0.5;
-      const colRight = next ? (z.cx + next.cx) * 0.5 : Math.min(CANVAS_WIDTH, z.right);
-      const colW = Math.max(1, colRight - colLeft);
+      const colW = Math.max(1, z.right - z.left);
       const isActive = heldByTouch.has(z.lane);
       const color = zones.length === 4 ? laneColors[i] : '#38BDF8';
       if (isActive) {
         ctx.fillStyle = color;
         ctx.globalAlpha = 0.2;
-        ctx.fillRect(colLeft, 0, colW, CANVAS_HEIGHT);
-        ctx.globalAlpha = 0.55;
-        ctx.fillRect(colLeft, CANVAS_HEIGHT - 10, colW, 10);
+        ctx.fillRect(z.left, 0, colW, CANVAS_HEIGHT);
+        ctx.globalAlpha = 0.6;
+        ctx.fillRect(z.left, CANVAS_HEIGHT - 10, colW, 10);
       }
-      // Subtle bottom ticks showing full-height V-Slice columns and yellow gap-double zones
-      ctx.globalAlpha = 0.16;
+      // Subtle divider ticks showing exact non-overlapping lane boundaries
+      ctx.globalAlpha = touchHitboxMode === 'full' ? 0.2 : 0.16;
       ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(Math.round(colLeft), CANVAS_HEIGHT - 36, 1, 36);
-      if (next && z.right > next.left) {
-        ctx.fillStyle = '#FACC15';
-        ctx.globalAlpha = (heldByTouch.has(z.lane) && heldByTouch.has(next.lane)) ? 0.55 : 0.14;
-        ctx.fillRect(next.left, CANVAS_HEIGHT - 14, z.right - next.left, 14);
+      if (i > 0) ctx.fillRect(Math.round(z.left), CANVAS_HEIGHT - (touchHitboxMode === 'full' ? 70 : 38), 1, touchHitboxMode === 'full' ? 70 : 38);
+
+      if (touchHitboxMode === 'full') {
+        ctx.globalAlpha = isActive ? 0.85 : 0.28;
+        ctx.fillStyle = isActive ? color : '#FFFFFF';
+        ctx.font = 'bold 28px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(arrowLabels ? arrowLabels[i] : String(i + 1), z.cx, CANVAS_HEIGHT - 36);
       }
     }
-    const last = zones[zones.length - 1];
-    ctx.globalAlpha = 0.16;
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(Math.round(Math.min(CANVAS_WIDTH - 1, last.right)), CANVAS_HEIGHT - 36, 1, 36);
+
+    // Small toggle pill so you can switch FULL <-> ARROWS on desktop or phone
+    const pill = getTouchModePillRect();
+    if (pill) {
+      drawRoundedRect(pill.x, pill.y, pill.w, pill.h, 8);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.76)';
+      ctx.globalAlpha = 0.92;
+      ctx.fill();
+      ctx.strokeStyle = touchHitboxMode === 'full' ? '#38BDF8' : 'rgba(255,255,255,0.4)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = '#E2E8F0';
+      ctx.font = 'bold 12px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(touchHitboxMode === 'full' ? 'ZONES: FULL SCREEN' : 'ZONES: ARROWS', pill.x + pill.w / 2, pill.y + pill.h / 2 + 0.5);
+    }
     ctx.restore();
   }
-
   window.addEventListener('pointerup', clearMultiTouchPointer);
   window.addEventListener('pointercancel', clearMultiTouchPointer);
   window.addEventListener('blur', clearAllMultiTouchLanes);
@@ -9233,37 +9307,451 @@ export async function init() {
     getStrumsForSide(getLocalSide()).setState(lane, 'static');
   }
 
-  function drawFullscreenButton() {
-    const rect = getFullscreenButtonRect();
-    if (!rect) return;
-    const isFs = isAnyFullscreenActive();
-    ctx.save();
-    drawRoundedRect(rect.x, rect.y, rect.w, rect.h, 10);
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-    ctx.fill();
-    ctx.strokeStyle = isFs ? '#4ADE80' : 'rgba(255, 255, 255, 0.45)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
+  // === Online Emotes System ===
+  const ONLINE_EMOTE_DURATION_MS = 2000;
+  const ONLINE_EMOTE_COOLDOWN_MS = 1500;
+  const ONLINE_EMOTES = [
+    { code: '_laugh_', label: 'Laugh', src: 'emotes/laugh.svg' },
+    { code: '_grin_', label: 'Grin', src: 'emotes/grin.svg' },
+    { code: '_panik_', label: 'Panik', src: 'emotes/panik.svg' },
+    { code: '_oops_', label: 'Oops', src: 'emotes/oops.svg' },
+    { code: '_unimpressed_', label: 'Unimpressed', src: 'emotes/unimpressed.svg' },
+    { code: '_sad_', label: 'Sad', src: 'emotes/sad.svg' },
+    { code: '_good_', label: 'Good', src: 'emotes/good.svg' },
+  ];
+  const onlineEmoteButtonImg = new Image();
+  onlineEmoteButtonImg.src = 'emotes/button.svg';
+  const onlineEmoteImageMap = new Map();
+  for (const emoteDef of ONLINE_EMOTES) {
+    const img = new Image();
+    img.src = emoteDef.src;
+    onlineEmoteImageMap.set(emoteDef.code, img);
+  }
+  const onlineEmoteUnsubscribers = new Map();
+  const activeCharacterEmotes = new Map(); // `${side}:${slot}` -> { code, startMs, expiresAtMs }
+  let emotePickerOpen = false;
+  let emoteCooldownUntilMs = 0;
 
-    const cx = rect.x + rect.w / 2;
-    const cy = rect.y + rect.h / 2;
-    const b = 9;
-    ctx.strokeStyle = isFs ? '#4ADE80' : '#FFFFFF';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    if (!isFs) {
-      ctx.moveTo(cx - b - 4, cy - b + 2); ctx.lineTo(cx - b - 4, cy - b - 3); ctx.lineTo(cx - b + 1, cy - b - 3);
-      ctx.moveTo(cx + b - 1, cy - b - 3); ctx.lineTo(cx + b + 4, cy - b - 3); ctx.lineTo(cx + b + 4, cy - b + 2);
-      ctx.moveTo(cx - b - 4, cy + b - 2); ctx.lineTo(cx - b - 4, cy + b + 3); ctx.lineTo(cx - b + 1, cy + b + 3);
-      ctx.moveTo(cx + b - 1, cy + b + 3); ctx.lineTo(cx + b + 4, cy + b + 3); ctx.lineTo(cx + b + 4, cy + b - 2);
-    } else {
-      ctx.moveTo(cx - b + 1, cy - b - 3); ctx.lineTo(cx - b + 1, cy - b + 2); ctx.lineTo(cx - b - 4, cy - b + 2);
-      ctx.moveTo(cx + b - 1, cy - b - 3); ctx.lineTo(cx + b - 1, cy - b + 2); ctx.lineTo(cx + b + 4, cy - b + 2);
-      ctx.moveTo(cx - b + 1, cy + b + 3); ctx.lineTo(cx - b + 1, cy + b - 2); ctx.lineTo(cx - b - 4, cy + b - 2);
-      ctx.moveTo(cx + b - 1, cy + b + 3); ctx.lineTo(cx + b - 1, cy + b - 2); ctx.lineTo(cx + b + 4, cy + b - 2);
+  function isOnlineEmoteMatchActive() {
+    return (
+      fpReturnMode === 'online' &&
+      Boolean(onlineSession) &&
+      (gameState === 'playing' || gameState === 'countdown')
+    );
+  }
+
+  function clearAllOnlineEmoteState() {
+    for (const unsub of onlineEmoteUnsubscribers.values()) {
+      try { unsub(); } catch { /* ignore */ }
     }
-    ctx.stroke();
-    ctx.restore();
+    onlineEmoteUnsubscribers.clear();
+    activeCharacterEmotes.clear();
+    emotePickerOpen = false;
+    emoteCooldownUntilMs = 0;
+  }
+
+  function showCharacterEmote(side, slot, code) {
+    if (!onlineEmoteImageMap.has(code)) return;
+    const nowMs = performance.now();
+    activeCharacterEmotes.set(`${side}:${slot}`, {
+      code,
+      startMs: nowMs,
+      expiresAtMs: nowMs + ONLINE_EMOTE_DURATION_MS,
+    });
+  }
+
+  function handleRemoteLobbyEmote(event, peerUid) {
+    if (!isOnlineEmoteMatchActive() || !event || typeof event.code !== 'string') return;
+    if (!onlineEmoteImageMap.has(event.code)) return;
+    const norm = getNormalizedOnlinePlayers(onlineLobbyData);
+    const sender = norm.find((p) => p.uid === peerUid);
+    const senderSide = sender?.side || (onlineSession.side === 'player' ? 'opponent' : 'player');
+    const senderSlot = sender?.slot || 0;
+    showCharacterEmote(senderSide, senderSlot, event.code);
+  }
+
+  function triggerLocalEmote(code) {
+    if (!isOnlineEmoteMatchActive()) return;
+    if (!onlineEmoteImageMap.has(code)) return;
+    const nowMs = performance.now();
+    if (nowMs < emoteCooldownUntilMs) return;
+
+    emoteCooldownUntilMs = nowMs + ONLINE_EMOTE_COOLDOWN_MS;
+    emotePickerOpen = false;
+    showCharacterEmote(onlineSession.side, onlineSession.slot || 0, code);
+
+    const sessionSnap = onlineSession;
+    getOnlineModule()
+      .then(({ publishLobbyEmote }) => publishLobbyEmote(sessionSnap, code))
+      .catch((error) => setOnlineStatus(`Could not send emote: ${error.message}`));
+  }
+
+  function getEmoteButtonRect() {
+    if (!isOnlineEmoteMatchActive()) return null;
+    const fs = getFullscreenButtonRect();
+    if (!fs) return null;
+    const w = 64;
+    return { x: fs.x - w - 8, y: fs.y, w, h: fs.h };
+  }
+
+  function getEmotePickerLayout() {
+    const btn = getEmoteButtonRect();
+    if (!btn || !emotePickerOpen) return null;
+    const pad = 8;
+    const gap = 8;
+    const itemW = 68;
+    const itemH = 52;
+    const cols = Math.min(4, Math.max(1, ONLINE_EMOTES.length));
+    const rows = Math.ceil(ONLINE_EMOTES.length / cols);
+    const panelW = pad * 2 + cols * itemW + (cols - 1) * gap;
+    const panelH = pad * 2 + rows * itemH + (rows - 1) * gap;
+    const panelX = Math.max(12, Math.min(CANVAS_WIDTH - panelW - 12, btn.x + btn.w - panelW));
+    const panelY = btn.y + btn.h + 8;
+
+    const items = ONLINE_EMOTES.map((emoteDef, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      return {
+        code: emoteDef.code,
+        label: emoteDef.label,
+        x: panelX + pad + col * (itemW + gap),
+        y: panelY + pad + row * (itemH + gap),
+        w: itemW,
+        h: itemH,
+      };
+    });
+
+    return { panelX, panelY, panelW, panelH, items };
+  }
+
+  function handleOnlineEmotePointerDown(mx, my) {
+    const btn = getEmoteButtonRect();
+    if (!btn) {
+      emotePickerOpen = false;
+      return false;
+    }
+
+    if (mx >= btn.x && mx <= btn.x + btn.w && my >= btn.y && my <= btn.y + btn.h) {
+      emotePickerOpen = !emotePickerOpen;
+      return true;
+    }
+
+    if (emotePickerOpen) {
+      const layout = getEmotePickerLayout();
+      if (layout) {
+        for (const item of layout.items) {
+          if (mx >= item.x && mx <= item.x + item.w && my >= item.y && my <= item.y + item.h) {
+            triggerLocalEmote(item.code);
+            return true;
+          }
+        }
+        if (
+          mx >= layout.panelX &&
+          mx <= layout.panelX + layout.panelW &&
+          my >= layout.panelY &&
+          my <= layout.panelY + layout.panelH
+        ) {
+          return true;
+        }
+      }
+      // Close picker without blocking gameplay taps outside the menu
+      emotePickerOpen = false;
+    }
+
+    return false;
+  }
+
+  function drawSvgContain(img, x, y, w, h) {
+    if (!img || !img.complete || img.naturalWidth <= 0 || img.naturalHeight <= 0) return false;
+    const scale = Math.min(w / img.naturalWidth, h / img.naturalHeight);
+    const dw = img.naturalWidth * scale;
+    const dh = img.naturalHeight * scale;
+    ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+    return true;
+  }
+
+  function drawOnlineEmotesWorld() {
+    if (!isOnlineEmoteMatchActive() || activeCharacterEmotes.size === 0) return;
+    const nowMs = performance.now();
+
+    for (const [key, entry] of activeCharacterEmotes.entries()) {
+      if (nowMs >= entry.expiresAtMs) {
+        activeCharacterEmotes.delete(key);
+        continue;
+      }
+
+      const [side, slotStr] = key.split(':');
+      const slot = Number(slotStr) || 0;
+      const ch = getCharacterForSideAndSlot(side, slot);
+      if (!ch) continue;
+
+      const img = onlineEmoteImageMap.get(entry.code);
+      if (!img || !img.complete || img.naturalWidth <= 0) continue;
+
+      const elapsed = nowMs - entry.startMs;
+      const remaining = entry.expiresAtMs - nowMs;
+
+      let scale = 1;
+      if (elapsed < 160) {
+        const t = elapsed / 160;
+        scale = 0.3 + 0.85 * Math.sin(t * Math.PI * 0.65);
+      }
+      const alpha = remaining < 300 ? Math.max(0, remaining / 300) : 1;
+      const floatY = (elapsed / ONLINE_EMOTE_DURATION_MS) * 28;
+
+      let cx = ch.x;
+      let topY = ch.y - 280;
+      if (ch.anchorBottomCenter) {
+        const h = typeof getCharacterHeight === 'function' ? (Number(getCharacterHeight(ch)) || 0) : 0;
+        topY = ch.y - (h > 0 ? h : 320);
+      } else {
+        const frame = ch.currentAnim?.frames?.[ch.frameIndex] || ch.currentAnim?.frames?.[0];
+        const chScale = Number(ch.scale) || 1;
+        const w = frame ? frame.frameWidth * chScale : 420;
+        cx = ch.x + w / 2;
+        topY = ch.y;
+      }
+
+      const bubbleW = 112;
+      const bubbleH = 82;
+      const anchorX = cx;
+      const anchorY = topY - 18 - floatY;
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(anchorX, anchorY);
+      ctx.scale(scale, scale);
+
+      const bx = -bubbleW / 2;
+      const by = -bubbleH - 12;
+
+      drawRoundedRect(bx, by, bubbleW, bubbleH, 16);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+      ctx.fill();
+      ctx.strokeStyle = '#543883';
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(-10, by + bubbleH - 1);
+      ctx.lineTo(0, by + bubbleH + 12);
+      ctx.lineTo(10, by + bubbleH - 1);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-10, by + bubbleH);
+      ctx.lineTo(0, by + bubbleH + 12);
+      ctx.lineTo(10, by + bubbleH);
+      ctx.strokeStyle = '#543883';
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+
+      drawSvgContain(img, bx + 10, by + 8, bubbleW - 20, bubbleH - 16);
+      ctx.restore();
+    }
+  }
+
+  const hudOverlayState = {
+    bound: false,
+    fsBtn: null,
+    fsIconPath: null,
+    emoteBtn: null,
+    emoteCd: null,
+    pickerEl: null,
+    itemBtns: [],
+    lastRects: {},
+    lastFsActive: null,
+    lastEmoteOpen: null,
+    lastCooldown: null,
+    lastCdText: '',
+    lastCols: 0,
+  };
+
+  function setHudRect(el, key, x, y, w, h) {
+    const sig = `${x}|${y}|${w}|${h}`;
+    if (hudOverlayState.lastRects[key] === sig) return;
+    hudOverlayState.lastRects[key] = sig;
+    el.style.left = `${(x / CANVAS_WIDTH) * 100}%`;
+    el.style.top = `${(y / CANVAS_HEIGHT) * 100}%`;
+    el.style.width = `${(w / CANVAS_WIDTH) * 100}%`;
+    el.style.height = `${(h / CANVAS_HEIGHT) * 100}%`;
+  }
+
+  function ensureHudOverlayControls() {
+    if (hudOverlayState.bound) return true;
+    const fsBtn = document.getElementById('hud-fs-btn');
+    const fsIconPath = document.getElementById('hud-fs-icon-path');
+    const emoteBtn = document.getElementById('hud-emote-btn');
+    const emoteCd = document.getElementById('hud-emote-cd');
+    const pickerEl = document.getElementById('hud-emote-picker');
+    if (!fsBtn || !emoteBtn || !pickerEl) return false;
+
+    hudOverlayState.fsBtn = fsBtn;
+    hudOverlayState.fsIconPath = fsIconPath;
+    hudOverlayState.emoteBtn = emoteBtn;
+    hudOverlayState.emoteCd = emoteCd;
+    hudOverlayState.pickerEl = pickerEl;
+
+    fsBtn.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+    });
+    fsBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleFullscreenMode();
+    });
+
+    emoteBtn.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+    });
+    emoteBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!isOnlineEmoteMatchActive()) {
+        emotePickerOpen = false;
+        syncOnlineEmoteOverlay();
+        return;
+      }
+      emotePickerOpen = !emotePickerOpen;
+      syncOnlineEmoteOverlay();
+    });
+
+    pickerEl.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+    });
+    pickerEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+    });
+
+    pickerEl.textContent = '';
+    hudOverlayState.itemBtns = ONLINE_EMOTES.map((emoteDef) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'hud-emote-item';
+      btn.setAttribute('role', 'menuitem');
+      btn.setAttribute('aria-label', emoteDef.label);
+      btn.title = emoteDef.label;
+
+      const img = document.createElement('img');
+      img.src = emoteDef.src;
+      img.alt = emoteDef.label;
+      img.draggable = false;
+      btn.appendChild(img);
+
+      btn.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+      });
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        triggerLocalEmote(emoteDef.code);
+        syncOnlineEmoteOverlay();
+      });
+
+      pickerEl.appendChild(btn);
+      return btn;
+    });
+
+    hudOverlayState.bound = true;
+    return true;
+  }
+
+  function syncOnlineEmoteOverlay() {
+    if (!onlineSession && onlineEmoteUnsubscribers.size > 0) {
+      clearAllOnlineEmoteState();
+    }
+    if (!ensureHudOverlayControls()) return;
+    const { emoteBtn, emoteCd, pickerEl, itemBtns } = hudOverlayState;
+
+    if (!isOnlineEmoteMatchActive()) {
+      emotePickerOpen = false;
+      activeCharacterEmotes.clear();
+      if (!emoteBtn.hidden) emoteBtn.hidden = true;
+      if (!pickerEl.hidden) pickerEl.hidden = true;
+      return;
+    }
+
+    const rect = getEmoteButtonRect();
+    if (!rect) {
+      if (!emoteBtn.hidden) emoteBtn.hidden = true;
+      if (!pickerEl.hidden) pickerEl.hidden = true;
+      return;
+    }
+
+    if (emoteBtn.hidden) emoteBtn.hidden = false;
+    setHudRect(emoteBtn, 'emote', rect.x, rect.y, rect.w, rect.h);
+
+    const nowMs = performance.now();
+    const cooldownLeftMs = Math.max(0, emoteCooldownUntilMs - nowMs);
+    const onCooldown = cooldownLeftMs > 0;
+
+    if (hudOverlayState.lastEmoteOpen !== emotePickerOpen) {
+      hudOverlayState.lastEmoteOpen = emotePickerOpen;
+      emoteBtn.classList.toggle('is-open', emotePickerOpen);
+    }
+
+    if (hudOverlayState.lastCooldown !== onCooldown) {
+      hudOverlayState.lastCooldown = onCooldown;
+      emoteBtn.classList.toggle('is-cooldown', onCooldown);
+      for (const b of itemBtns) b.disabled = onCooldown;
+    }
+
+    if (emoteCd) {
+      if (onCooldown) {
+        const cdText = `${(cooldownLeftMs / 1000).toFixed(1)}s`;
+        if (emoteCd.hidden) emoteCd.hidden = false;
+        if (hudOverlayState.lastCdText !== cdText) {
+          hudOverlayState.lastCdText = cdText;
+          emoteCd.textContent = cdText;
+        }
+      } else if (!emoteCd.hidden) {
+        emoteCd.hidden = true;
+        hudOverlayState.lastCdText = '';
+      }
+    }
+
+    const layout = getEmotePickerLayout();
+    if (!layout) {
+      if (!pickerEl.hidden) pickerEl.hidden = true;
+      return;
+    }
+
+    if (pickerEl.hidden) pickerEl.hidden = false;
+    setHudRect(pickerEl, 'picker', layout.panelX, layout.panelY, layout.panelW, layout.panelH);
+    const cols = Math.min(4, Math.max(1, ONLINE_EMOTES.length));
+    if (hudOverlayState.lastCols !== cols) {
+      hudOverlayState.lastCols = cols;
+      pickerEl.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+    }
+  }
+
+  function drawOnlineEmoteButton() {
+    syncOnlineEmoteOverlay();
+  }
+
+  function drawFullscreenButton() {
+    if (!ensureHudOverlayControls()) return;
+    const { fsBtn, fsIconPath } = hudOverlayState;
+    const rect = getFullscreenButtonRect();
+    if (!rect) {
+      if (!fsBtn.hidden) fsBtn.hidden = true;
+      return;
+    }
+
+    if (fsBtn.hidden) fsBtn.hidden = false;
+    setHudRect(fsBtn, 'fs', rect.x, rect.y, rect.w, rect.h);
+
+    const isFs = isAnyFullscreenActive();
+    if (hudOverlayState.lastFsActive !== isFs) {
+      hudOverlayState.lastFsActive = isFs;
+      fsBtn.classList.toggle('is-active', isFs);
+      if (fsIconPath) {
+        fsIconPath.setAttribute(
+          'd',
+          isFs
+            ? 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5'
+            : 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'
+        );
+      }
+    }
   }
   const dirToSingAnim = ['singLEFT', 'singDOWN', 'singUP', 'singRIGHT'];
   const dirToMissAnim = ['singLEFTmiss', 'singDOWNmiss', 'singUPmiss', 'singRIGHTmiss'];
@@ -13077,6 +13565,8 @@ function renderNoteColorsMenu() {
 
   let secretTapCount = 0;
   let secretTapResetAt = 0;
+  let secretModalOpenedAt = 0;
+  let secretBackdropPointerDown = false;
   function openSecretModModal() {
     const modal = document.getElementById('secret-mod-modal');
     const input = document.getElementById('secret-mod-input');
@@ -13087,6 +13577,7 @@ function renderNoteColorsMenu() {
 
     const closeModal = () => {
       modal.hidden = true;
+      secretBackdropPointerDown = false;
       try { input.blur(); } catch {}
     };
     const submitMod = async () => {
@@ -13117,8 +13608,16 @@ function renderNoteColorsMenu() {
       modal.dataset.bound = '1';
       loadBtn.addEventListener('click', submitMod);
       cancelBtn.addEventListener('click', closeModal);
+      modal.addEventListener('pointerdown', (ev) => {
+        secretBackdropPointerDown = (ev.target === modal);
+      });
       modal.addEventListener('click', (ev) => {
-        if (ev.target === modal) closeModal();
+        const elapsed = performance.now() - secretModalOpenedAt;
+        // Guard against the lifting finger's ghost click closing the modal right after opening
+        if (ev.target === modal && secretBackdropPointerDown && elapsed > 450) {
+          closeModal();
+        }
+        secretBackdropPointerDown = false;
       });
       input.addEventListener('keydown', (ev) => {
         ev.stopPropagation();
@@ -13134,9 +13633,22 @@ function renderNoteColorsMenu() {
     }
 
     if (status) status.textContent = '';
+    secretModalOpenedAt = performance.now();
+    secretBackdropPointerDown = false;
     modal.hidden = false;
-    setTimeout(() => { try { input.focus(); } catch {} }, 40);
+    setTimeout(() => { try { input.focus(); } catch {} }, 120);
   }
+
+  // Desktop shortcut: press Shift + M while on the Main Menu
+  window.addEventListener('keydown', (ev) => {
+    if (gameState !== 'menu' || !ev.shiftKey || ev.ctrlKey || ev.altKey || ev.metaKey) return;
+    const tag = (ev.target?.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || ev.target?.isContentEditable) return;
+    if (ev.key === 'M' || ev.key === 'm') {
+      ev.preventDefault();
+      openSecretModModal();
+    }
+  });
   function getCanvasCoords(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     return {
@@ -13149,11 +13661,10 @@ function renderNoteColorsMenu() {
     if (e.target && typeof e.target.closest === 'function' && e.target.closest('#online-panel')) return;
     const { x: mx, y: my } = getCanvasCoords(e.clientX, e.clientY);
 
-    const fsRect = getFullscreenButtonRect();
-    if (fsRect && mx >= fsRect.x && mx <= fsRect.x + fsRect.w && my >= fsRect.y && my <= fsRect.y + fsRect.h) {
-      suppressNextClick = true;
-      toggleFullscreenMode();
-      return;
+    // Fullscreen & Emotes are real HTML overlay buttons (#hud-overlay-controls, z-index: 40)
+    // so they intercept taps above the canvas and never hit mobile note lanes.
+    if (emotePickerOpen) {
+      emotePickerOpen = false;
     }
 
     if (gameState === 'title') {
@@ -13164,22 +13675,25 @@ function renderNoteColorsMenu() {
     }
 
     // Hidden mobile/desktop trigger: tap bottom-right corner of Main Menu 7 times
-    if (gameState === 'menu' && mx >= CANVAS_WIDTH - 170 && my >= CANVAS_HEIGHT - 120) {
+    if (gameState === 'menu' && mx >= CANVAS_WIDTH - 220 && my >= CANVAS_HEIGHT - 150) {
+      e.preventDefault();
+      e.stopPropagation();
+      suppressNextClick = true;
       const tapNow = performance.now();
       if (tapNow > secretTapResetAt) secretTapCount = 0;
       secretTapCount += 1;
-      secretTapResetAt = tapNow + 2500;
-      if (secretTapCount === 5 || secretTapCount === 6) {
-        suppressNextClick = true;
-        showStatusBanner(`${7 - secretTapCount} more tap${secretTapCount === 6 ? '' : 's'}...`, '#C084FC', 0.9);
+      secretTapResetAt = tapNow + 3500;
+      if (secretTapCount >= 4 && secretTapCount < 7) {
+        const left = 7 - secretTapCount;
+        showStatusBanner(`${left} more tap${left === 1 ? '' : 's'}...`, '#C084FC', 1.0);
         return;
       }
       if (secretTapCount >= 7) {
         secretTapCount = 0;
-        suppressNextClick = true;
         openSecretModModal();
         return;
       }
+      return;
     }
 
     const isTouchInput = e.pointerType === 'touch' || e.pointerType === 'pen' || ('ontouchstart' in window && navigator.maxTouchPoints > 0);
@@ -13187,6 +13701,13 @@ function renderNoteColorsMenu() {
       // Top-right mobile pause button hit area
       if (isTouchInput && mx >= CANVAS_WIDTH - 96 && my <= 84) {
         pauseGameplay();
+        return;
+      }
+      const pillRect = typeof getTouchModePillRect === 'function' ? getTouchModePillRect() : null;
+      if (pillRect && mx >= pillRect.x && mx <= pillRect.x + pillRect.w && my >= pillRect.y && my <= pillRect.y + pillRect.h) {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleTouchHitboxMode();
         return;
       }
       const lanes = getDirectTouchLanes(mx, my);
@@ -14098,6 +14619,7 @@ function renderNoteColorsMenu() {
     if (superBfBrightness > 1.01 && !superBfSwapped && window.__drawTransformBuildup) window.__drawTransformBuildup(ctx, boyfriend, superBfBrightness, __tfxNow);
     boyfriend.draw(ctx);
     if (window.__drawTransformFxWorld) window.__drawTransformFxWorld(ctx, __tfxNow, 'front');
+    drawOnlineEmotesWorld();
     ctx.restore();
 
     if (usingBaseStage) {
@@ -15457,9 +15979,17 @@ function renderNoteColorsMenu() {
         if (note.hit && songTime > note.time + note.sustain) continue;
 
         const strum = getStrumsForSide(note.side);
+        if (!strum || !Array.isArray(strum.receptors)) continue;
         const noteDownscroll = (strum === playerStrums) ? pDownscroll : false;
         const scrollDir = noteDownscroll ? -1 : 1;
         const receptor = strum.receptors[note.dir];
+        if (!receptor) {
+          if (!window.__warnedMissingReceptor) {
+            window.__warnedMissingReceptor = true;
+            console.warn('[HUD] Missing receptor for note:', { dir: note.dir, side: note.side, count: strum.receptors.length });
+          }
+          continue;
+        }
 
         const effectiveTime = note.holding ? Math.max(note.time, songTime) : note.time;
         const timeDelta = effectiveTime - songTime;
@@ -16222,6 +16752,7 @@ function renderNoteColorsMenu() {
 
     if (typeof drawVSliceTouchOverlay === 'function') drawVSliceTouchOverlay();
     drawFullscreenButton();
+    drawOnlineEmoteButton();
     ctx.imageSmoothingEnabled = !prefs.potatoMode;
     renderFpsCounter();
     requestAnimationFrame(loop);

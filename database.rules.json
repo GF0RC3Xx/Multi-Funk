@@ -89,6 +89,21 @@
             }
           }
         },
+        "emotes": {
+          "$uid": {
+            ".write": "auth != null && auth.uid == $uid && root.child('lobbies').child($lobbyId).exists() && (root.child('lobbies').child($lobbyId).child('players').child($uid).exists() || !newData.exists())",
+            ".validate": "!newData.exists() || (newData.hasChildren(['code', 'sentAt']) && newData.child('code').isString() && newData.child('code').val().matches(/^_[a-z0-9_]{1,22}_$/) && newData.child('sentAt').isNumber() && newData.child('sentAt').val() === now && (!data.exists() || now - data.child('sentAt').val() >= 800))",
+            "code": {
+              ".validate": "newData.isString()"
+            },
+            "sentAt": {
+              ".validate": "newData.isNumber()"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
         "$other": {
           ".validate": false
         }
