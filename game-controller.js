@@ -905,6 +905,40 @@ export async function init() {
           { img: ring, x: -600, y: 136, sx: 0.9 },
         ]);
       }
+    } else if (stageId === 'room') {
+      bundle.defaultZoom = 0.8;
+      bundle.characters = {
+        bf: { position: [1100, 100], cameraOffsets: [0, 0] },
+        gf: { position: [400, 130], cameraOffsets: [0, 0] },
+        dad: { position: [100, 200], cameraOffsets: [0, 0] },
+      };
+      const [outside, roomBg] = await Promise.all([
+        loadOptionalImage('./stages/nonsense/Outside.png'),
+        loadOptionalImage('./stages/nonsense/BACKGROUND.png'),
+      ]);
+      if (outside || roomBg) {
+        bundle.composite = bakeStageComposite([
+          { img: outside, x: -600, y: 40, sx: 0.8 },
+          { img: roomBg, x: -800, y: -370, sx: 0.9 },
+        ], 2700, 1500);
+      }
+    } else if (stageId === 'room-space') {
+      bundle.defaultZoom = 0.8;
+      bundle.characters = {
+        bf: { position: [1100, 100], cameraOffsets: [0, 0] },
+        gf: { position: [400, 130], cameraOffsets: [0, 0] },
+        dad: { position: [-100, -50], cameraOffsets: [0, 0] },
+      };
+      const [spaceOut, spaceRoomFrame] = await Promise.all([
+        loadOptionalImage('./stages/nonsense/Outside_Space.png'),
+        loadOptionalImage('./stages/nonsense/BACKGROUND_space_frame0.png'),
+      ]);
+      if (spaceOut || spaceRoomFrame) {
+        bundle.composite = bakeStageComposite([
+          { img: spaceOut, x: -800, y: -370, sx: 0.8 },
+          { img: spaceRoomFrame, x: -800, y: -370, sx: 0.9 },
+        ], 2700, 1500);
+      }
     }
 
     loadedStages.set(stageId, bundle);
@@ -9811,10 +9845,217 @@ export async function init() {
     return 'bf';
   }
 
+  let __activeStoryWeekId = null;
+  let __lastStartedSongId = null;
+  let __pendingCutsceneSrc = null;
+  let __activeCutsceneCleanup = null;
+
+  const ONLINE_CUTSCENES = {
+    'common-sense': { src: './cutscenes/nonsense/common-sense/Cutscene1.webm', durationMs: 9500 },
+    'highlights':   { src: './cutscenes/nonsense/highlights/Cutscene2.webm',   durationMs: 7700 },
+    'context':      { src: './cutscenes/nonsense/context/Cutscene3.webm',      durationMs: 16700 },
+    'nonsense':     { src: './cutscenes/nonsense/nonsense/Cutscene4.webm',     durationMs: 15200 },
+  };
+
+  function getCutsceneAccuracy() {
+    if (typeof totalNotesJudged === 'number' && typeof accuracySum === 'number' && totalNotesJudged > 0) {
+      return (accuracySum / totalNotesJudged) * 100;
+    }
+    return 100;
+  }
+
+  function playCutscene(videoSrc, onComplete, options = {}) {
+    const allowSkip = options.allowSkip !== false;
+    if (typeof __activeCutsceneCleanup === 'function') {
+      __activeCutsceneCleanup(false);
+    }
+    stopAllAudio();
+    gameState = 'cutscene';
+
+    const resolvedUrl = new URL(videoSrc, document.baseURI).href;
+    const host = document.fullscreenElement || document.body;
+    const overlay = document.createElement('div');
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#000;display:flex;align-items:center;justify-content:center;overflow:hidden;';
+
+    const video = document.createElement('video');
+    video.src = resolvedUrl;
+    video.playsInline = true;
+    video.preload = 'auto';
+    video.disablePictureInPicture = true;
+    video.style.cssText = 'width:100%;height:100%;object-fit:contain;background:#000;';
+
+    const gameCanvas = document.querySelector('canvas');
+    const prevCanvasVis = gameCanvas ? gameCanvas.style.visibility : '';
+    if (gameCanvas) gameCanvas.style.visibility = 'hidden';
+
+    const openedAt = performance.now();
+    let skipUnlocked = false;
+    let unlockTimer = null;
+    let activeBlobUrl = null;
+    let triedBlobFallback = false;
+    let finished = false;
+    let unmuteBtn = null;
+    let maxTimer = null;
+
+    const onEnded = () => finish(true);
+
+    const onError = () => {
+      const err = video.error;
+      const codeNames = { 1: 'ABORTED', 2: 'NETWORK', 3: 'DECODE', 4: 'SRC_NOT_SUPPORTED' };
+      console.warn(
+        'Cutscene failed to load:',
+        resolvedUrl,
+        '| code:', err ? `${err.code} (${codeNames[err.code] || 'UNKNOWN'})` : 'none',
+        '| msg:', err?.message || '(empty)',
+        '| networkState:', video.networkState,
+        '| readyState:', video.readyState,
+        '| blobFallback:', triedBlobFallback,
+      );
+      if (finished) return;
+      if (!triedBlobFallback) {
+        triedBlobFallback = true;
+        fetch(resolvedUrl, { cache: 'no-store' })
+          .then((r) => {
+            console.warn(
+              'Cutscene fallback fetch:',
+              r.status,
+              r.headers.get('content-type'),
+              '| ranges:', r.headers.get('accept-ranges'),
+              '| len:', r.headers.get('content-length'),
+            );
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return r.blob();
+          })
+          .then((blob) => {
+            if (finished) return;
+            activeBlobUrl = URL.createObjectURL(blob);
+            video.src = activeBlobUrl;
+            video.load();
+            tryPlayVideo();
+          })
+          .catch((fallbackErr) => {
+            console.warn('Cutscene fallback failed:', fallbackErr);
+            finish(true);
+          });
+        return;
+      }
+      finish(true);
+    };
+
+    const cleanupMediaListeners = () => {
+      video.removeEventListener('ended', onEnded);
+      video.removeEventListener('error', onError);
+    };
+
+    const finish = (runCallback = true) => {
+      if (finished) return;
+      finished = true;
+      if (unlockTimer !== null) clearTimeout(unlockTimer);
+      if (maxTimer !== null) clearTimeout(maxTimer);
+      window.removeEventListener('keydown', onKeyDown, true);
+      cleanupMediaListeners();
+      try {
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+      } catch {}
+      if (activeBlobUrl) {
+        try { URL.revokeObjectURL(activeBlobUrl); } catch {}
+        activeBlobUrl = null;
+      }
+      overlay.remove();
+      if (gameCanvas) gameCanvas.style.visibility = prevCanvasVis;
+      __activeCutsceneCleanup = null;
+      if (runCallback && typeof onComplete === 'function') onComplete();
+    };
+    __activeCutsceneCleanup = finish;
+
+    const onKeyDown = (e) => {
+      if (e.code === 'Enter' || e.code === 'Escape' || e.code === 'Space') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!allowSkip || !skipUnlocked || e.repeat || performance.now() - openedAt < 700) return;
+        finish(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+
+    const tryPlayVideo = () => {
+      const playPromise = video.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch((playErr) => {
+          if (finished || playErr?.name === 'AbortError') return;
+          console.warn('Cutscene play() rejected:', playErr?.name, playErr?.message);
+          video.muted = true;
+          if (!unmuteBtn) {
+            unmuteBtn = document.createElement('button');
+            unmuteBtn.type = 'button';
+            unmuteBtn.textContent = 'TAP FOR SOUND';
+            unmuteBtn.style.cssText = 'position:fixed;left:20px;bottom:20px;z-index:100000;padding:8px 14px;background:rgba(0,0,0,0.65);color:#fff;border:1px solid rgba(255,255,255,0.45);border-radius:6px;font:700 13px monospace;cursor:pointer;';
+            unmuteBtn.addEventListener('click', (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              video.muted = false;
+              video.play().catch(() => {});
+              unmuteBtn.remove();
+              unmuteBtn = null;
+            });
+            overlay.appendChild(unmuteBtn);
+          }
+          video.play().catch((err2) => {
+            if (!finished && err2?.name !== 'AbortError') {
+              console.warn('Cutscene muted play() also failed:', err2?.name, err2?.message);
+              finish(true);
+            }
+          });
+        });
+      }
+    };
+
+    video.addEventListener('ended', onEnded);
+    video.addEventListener('error', onError);
+
+    overlay.appendChild(video);
+    if (allowSkip) {
+      const skipBtn = document.createElement('button');
+      skipBtn.type = 'button';
+      skipBtn.textContent = 'SKIP (ENTER)';
+      skipBtn.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:100000;padding:8px 14px;background:rgba(0,0,0,0.65);color:#fff;border:1px solid rgba(255,255,255,0.45);border-radius:6px;font:700 13px monospace;letter-spacing:0.06em;cursor:pointer;opacity:0.45;transition:opacity 0.2s;';
+      skipBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (performance.now() - openedAt < 300) return;
+        finish(true);
+      });
+      unlockTimer = setTimeout(() => {
+        skipUnlocked = true;
+        skipBtn.style.opacity = '1';
+      }, 700);
+      overlay.appendChild(skipBtn);
+    }
+    host.appendChild(overlay);
+    if (
+      typeof options.maxDurationMs === 'number' &&
+      Number.isFinite(options.maxDurationMs) &&
+      options.maxDurationMs > 0
+    ) {
+      maxTimer = setTimeout(() => finish(true), options.maxDurationMs);
+    }
+    tryPlayVideo();
+  }
+
   function triggerGameOver() {
     if (fpReturnMode === 'online') return;
-    if (gameState === 'gameover') return;
+    if (gameState === 'gameover' || gameState === 'cutscene') return;
     stopAllAudio();
+    if (
+      fpReturnMode === 'story' &&
+      __activeStoryWeekId === 'nonsense' &&
+      (__lastStartedSongId === 'nonsense' || __lastStartedSongId === 'nonsensical')
+    ) {
+      playCutscene('./cutscenes/nonsense/credits/Credits_dieOP.webm', () => returnFromGameplay());
+      return;
+    }
     const variant = getGameOverAudioVariant();
     playGameOverSfx(variant);
 
@@ -10189,12 +10430,28 @@ export async function init() {
     try {
       const beatSec = 60 / (activeChart.bpm || 150);
       const serverNowEstimate = Date.now() + (onlineStartTimeOffset || 0);
-      const songStartAt = onlineScheduledStartAt + 5000;
+      const onlineCutscene = ONLINE_CUTSCENES[__lastStartedSongId] || null;
+      const songStartAt = onlineScheduledStartAt + (onlineCutscene ? onlineCutscene.durationMs + 4000 : 5000);
       const countdownStartAt = songStartAt - beatSec * 4 * 1000;
-      const waitSeconds = Math.max(0, (countdownStartAt - serverNowEstimate) / 1000);
       const pkg = onlinePreparedPkg;
       onlinePreparedPkg = null;
-      beginSongCountdown(pkg, waitSeconds);
+      const remainingUntilCountdownMs = countdownStartAt - serverNowEstimate;
+
+      if (onlineCutscene && remainingUntilCountdownMs > 1500) {
+        const launchCountdown = () => {
+          if (!onlineSession || !activeChart) return;
+          const nowEst = Date.now() + (onlineStartTimeOffset || 0);
+          const syncedWait = Math.max(0, (countdownStartAt - nowEst) / 1000);
+          beginSongCountdown(pkg, syncedWait);
+        };
+        playCutscene(onlineCutscene.src, launchCountdown, {
+          allowSkip: false,
+          maxDurationMs: Math.max(500, remainingUntilCountdownMs - 150),
+        });
+      } else {
+        const waitSeconds = Math.max(0, remainingUntilCountdownMs / 1000);
+        beginSongCountdown(pkg, waitSeconds);
+      }
     } catch (error) {
       onlineCountdownStarted = false;
       console.error('Could not synchronize the online song start:', error);
@@ -10401,6 +10658,11 @@ export async function init() {
       waitForOnlineStart = false,
       onlineSkins = null,
     } = options;
+    __lastStartedSongId = songId;
+    if (returnMode !== 'story') {
+      __activeStoryWeekId = null;
+      __pendingCutsceneSrc = null;
+    }
 
     const songMeta = SONG_CATALOG.find((s) => s.id === songId) || SONG_CATALOG[0];
     const isBlazin = Boolean(songMeta.blazin);
@@ -10873,7 +11135,18 @@ export async function init() {
         loadState.stepText = 'READY - LOCK IN!';
         loadState.lockInReady = true;
         loadState.lockInTimer = 1.0;
-        loadState.pendingStartFn = () => beginSongCountdown(pkg);
+        const __queuedCutscene = returnMode === 'story' ? __pendingCutsceneSrc : null;
+        __pendingCutsceneSrc = null;
+        let __launchFired = false;
+        loadState.pendingStartFn = () => {
+          if (__launchFired) return;
+          __launchFired = true;
+          if (__queuedCutscene) {
+            playCutscene(__queuedCutscene, () => beginSongCountdown(pkg));
+          } else {
+            beginSongCountdown(pkg);
+          }
+        };
       }
     } catch (err) {
       console.error(err);
@@ -10890,6 +11163,9 @@ export async function init() {
   }
 
   function returnFromGameplay(disconnectOnline = false, customOnlineMsg = '') {
+    if (typeof __activeCutsceneCleanup === 'function') __activeCutsceneCleanup(false);
+    __activeStoryWeekId = null;
+    __pendingCutsceneSrc = null;
     stopAllAudio();
     activeChart = null;
     activeStateAudioPkg = null;
@@ -11425,8 +11701,12 @@ function getDirFromCode(code) {
     const wk = STORY_WEEKS[wkIdx];
     const diff = ((wk.tracks || []).includes('dadbattle') ? ['easy', 'normal', 'hard', 'hell'] : ['easy', 'normal', 'hard'])[Math.min(storyDiffIdx, (wk.tracks || []).includes('dadbattle') ? 3 : 2)];
     storyWeekScore = 0;
+    __activeStoryWeekId = wk.id;
     storyPlaylist = [...wk.tracks];
     const firstId = storyPlaylist.shift();
+    __pendingCutsceneSrc = (wk.id === 'nonsense' && firstId === 'common-sense')
+      ? './cutscenes/nonsense/common-sense/Cutscene1.webm'
+      : null;
     startSong({ songId: firstId, diffName: diff, charVariation: wk.charVariation || 'bf', returnMode: 'story' });
   }
 
@@ -16284,6 +16564,11 @@ function renderNoteColorsMenu() {
 
   function loop(now) {
     if (window.__mfLoopToken !== loopToken) return;
+    if (gameState === 'cutscene') {
+      lastTime = now;
+      requestAnimationFrame(loop);
+      return;
+    }
 
     const cap = Number(prefs.fpsCap) || 0;
     const elapsed = now - lastTime;
@@ -16704,6 +16989,22 @@ function renderNoteColorsMenu() {
         if (fpReturnMode === 'story' && storyPlaylist.length > 0) {
           storyWeekScore += score;
           const nextSongId = storyPlaylist.shift();
+          const isGoodRun = getCutsceneAccuracy() > 75;
+          if (__activeStoryWeekId === 'nonsense' && nextSongId === 'highlights') {
+            __pendingCutsceneSrc = isGoodRun
+              ? './cutscenes/nonsense/highlights/Cutscene2.webm'
+              : './cutscenes/nonsense/highlights/Cutscene2_bad.webm';
+          } else if (__activeStoryWeekId === 'nonsense' && nextSongId === 'context') {
+            __pendingCutsceneSrc = isGoodRun
+              ? './cutscenes/nonsense/context/Cutscene3.webm'
+              : './cutscenes/nonsense/context/Cutscene3_bad.webm';
+          } else if (__activeStoryWeekId === 'nonsense' && nextSongId === 'nonsense') {
+            __pendingCutsceneSrc = isGoodRun
+              ? './cutscenes/nonsense/nonsense/Cutscene4.webm'
+              : './cutscenes/nonsense/nonsense/Cutscene4_badOP.webm';
+          } else {
+            __pendingCutsceneSrc = null;
+          }
           startSong({
             songId: nextSongId,
             diffName: activeDiffName,
@@ -16712,7 +17013,13 @@ function renderNoteColorsMenu() {
           });
         } else {
           if (fpReturnMode === 'story') storyWeekScore += score;
-          gameState = 'results';
+          if (fpReturnMode === 'story' && __activeStoryWeekId === 'nonsense') {
+            playCutscene('./cutscenes/nonsense/credits/Credits_good.webm', () => {
+              gameState = 'results';
+            });
+          } else {
+            gameState = 'results';
+          }
         }
       }
     } else if (gameState === 'results') {

@@ -1,0 +1,15 @@
+{
+  "name": "Nonsense",
+  "flipX": false,
+  "singTime": 4,
+  "offsets": [0, 0],
+  "cameraOffsets": [0, 0],
+  "scale": 1,
+  "animations": [
+    { "name": "idle", "prefix": "Idle", "offsets": [0, 0], "fps": 24, "looped": false },
+    { "name": "singLEFT", "prefix": "NoteLeft", "offsets": [7, -18], "fps": 24, "looped": false },
+    { "name": "singDOWN", "prefix": "NoteDown", "offsets": [-2, -52], "fps": 24, "looped": false },
+    { "name": "singUP", "prefix": "NoteUp", "offsets": [14, 17], "fps": 24, "looped": false },
+    { "name": "singRIGHT", "prefix": "NoteRight", "offsets": [20, -10], "fps": 24, "looped": false }
+  ]
+}

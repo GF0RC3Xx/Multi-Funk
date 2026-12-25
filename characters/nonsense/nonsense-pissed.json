@@ -1,0 +1,15 @@
+{
+  "name": "Nonsense (Pissed)",
+  "flipX": false,
+  "singTime": 4,
+  "offsets": [0, 0],
+  "cameraOffsets": [0, 0],
+  "scale": 1,
+  "animations": [
+    { "name": "idle", "prefix": "Idle pissed", "offsets": [0, 0], "fps": 24, "looped": false },
+    { "name": "singLEFT", "prefix": "Right Pissed", "offsets": [20, -13], "fps": 24, "looped": false },
+    { "name": "singDOWN", "prefix": "Pissed Down", "offsets": [19, -50], "fps": 24, "looped": false },
+    { "name": "singUP", "prefix": "Up Pissed", "offsets": [5, 21], "fps": 24, "looped": false },
+    { "name": "singRIGHT", "prefix": "pissed left", "offsets": [-6, -7], "fps": 24, "looped": false }
+  ]
+}

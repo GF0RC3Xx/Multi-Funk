@@ -1,0 +1,15 @@
+{
+  "name": "Nonsense (God)",
+  "flipX": false,
+  "singTime": 4,
+  "offsets": [0, 0],
+  "cameraOffsets": [0, 0],
+  "scale": 1,
+  "animations": [
+    { "name": "idle", "prefix": "idle god", "offsets": [1, 1], "fps": 24, "looped": false },
+    { "name": "singLEFT", "prefix": "left god", "offsets": [0, 0], "fps": 24, "looped": false },
+    { "name": "singDOWN", "prefix": "God down", "offsets": [0, 0], "fps": 24, "looped": false },
+    { "name": "singUP", "prefix": "god up long note", "offsets": [0, 6], "fps": 24, "looped": false },
+    { "name": "singRIGHT", "prefix": "god right", "offsets": [0, 0], "fps": 24, "looped": false }
+  ]
+}
