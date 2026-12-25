@@ -399,6 +399,30 @@ export const CHARACTER_REGISTRY = {
     icon: './assets/icons/icon-nonsense-god.png',
     color: '#A855F7',
   },
+  whitty: {
+    label: 'Whitty',
+    json: './characters/whitty/whitty.json',
+    xml: './characters/whitty/whitty.xml',
+    img: './characters/whitty/whitty.png',
+    icon: './assets/icons/icon-whitty.png',
+    color: '#1D1E35',
+  },
+  'whitty-crazy': {
+    label: 'Whitty (Ballistic)',
+    json: './characters/whitty/whitty-crazy.json',
+    xml: './characters/whitty/whittyCrazy.xml',
+    img: './characters/whitty/whittyCrazy.png',
+    icon: './assets/icons/icon-whittyCrazy.png',
+    color: '#CE002C',
+  },
+  'gf-whitty': {
+    label: 'GF (Whitty)',
+    json: './characters/whitty/gf-whitty.json',
+    xml: './characters/whitty/gfWhitty.xml',
+    img: './characters/whitty/gfWhitty.png',
+    icon: './assets/icons/icon-gf.png',
+    color: '#A5004D',
+  },
   matt: {
     label: 'Matt',
     json: './characters/matt/mattnew.json',
@@ -464,7 +488,7 @@ export const CHARACTER_REGISTRY = {
   },
 };
 
-export const OPPONENT_KEYS = ['dad', 'spooky', 'pico', 'darnell', 'darnell-blazin', 'mom', 'parents', 'monster', 'senpai', 'spirit', 'tankman', 'matt', 'boxingmatt', 'swordmatt', 'nonsense', 'nonsense-pissed', 'nonsense-god'];
+export const OPPONENT_KEYS = ['dad', 'spooky', 'pico', 'darnell', 'darnell-blazin', 'mom', 'parents', 'monster', 'senpai', 'spirit', 'tankman', 'matt', 'boxingmatt', 'swordmatt', 'nonsense', 'nonsense-pissed', 'nonsense-god', 'whitty', 'whitty-crazy'];
 
 export const SONG_CATALOG = [
   { id: 'tutorial', title: 'Tutorial', week: 0, album: 'FNF OST VOL 1', stage: 'stage', bf: 'boyfriend', gf: 'gf', opp: 'gf', voiceOpp: 'gf', hasErect: false, hasPico: false, gfIsOpponent: true },
@@ -506,6 +530,9 @@ export const SONG_CATALOG = [
   { id: 'context', title: 'Context', week: 'nonsense', album: 'VS NONSENSE', stage: 'room', bf: 'boyfriend', gf: 'gf', opp: 'nonsense-pissed', voiceOpp: 'nonsense-pissed', hasErect: false, hasPico: false },
   { id: 'nonsense', title: 'Nonsense', week: 'nonsense', album: 'VS NONSENSE', stage: 'room-space', bf: 'boyfriend', gf: 'gf', opp: 'nonsense-god', voiceOpp: 'nonsense-god', hasErect: false, hasPico: false },
   { id: 'nonsensical', title: 'Nonsensical', week: 'nonsense', album: 'VS NONSENSE', stage: 'room-space', bf: 'boyfriend', gf: 'gf', opp: 'nonsense-god', voiceOpp: 'nonsense-god', hasErect: false, hasPico: false },
+  { id: 'lo-fight', title: 'Lo-Fight', week: 'whitty', album: 'VS WHITTY', stage: 'alley', bf: 'boyfriend', gf: 'gf-whitty', opp: 'whitty', voiceOpp: 'whitty', hasErect: true, hasPico: false, singleVoice: true, erectSingleVoice: true },
+  { id: 'overhead', title: 'Overhead', week: 'whitty', album: 'VS WHITTY', stage: 'alley', bf: 'boyfriend', gf: 'gf-whitty', opp: 'whitty', voiceOpp: 'whitty', hasErect: true, hasPico: false, singleVoice: true, erectSingleVoice: true },
+  { id: 'ballistic', title: 'Ballistic', week: 'whitty', album: 'VS WHITTY', stage: 'alley-ballistic', bf: 'boyfriend', gf: 'gf-whitty', opp: 'whitty-crazy', voiceOpp: 'whitty-crazy', hasErect: true, hasPico: false, singleVoice: true, erectSingleVoice: true },
 ];
 
 export const STORY_WEEKS = [
@@ -520,5 +547,6 @@ export const STORY_WEEKS = [
   { id: 'wiik1', title: 'WIIK 1', tracks: ['light-it-up', 'ruckus', 'target-practice'], opp: 'matt', bf: 'bfmii' },
   { id: 'wiik2', title: 'WIIK 2', tracks: ['sporting', 'boxing-match'], opp: 'boxingmatt', bf: 'boxing_bf' },
   { id: 'wiikz', title: 'WIIK Z', tracks: ['shimmy', 'combat', 'one-hit'], opp: 'swordmatt', bf: 'bfmii', hideGf: true },
-  { id: 'nonsense', title: 'VS NONSENSE', tracks: ['common-sense', 'highlights', 'context', 'nonsense', 'nonsensical'], opp: 'nonsense' },
+  { id: 'nonsense', title: 'VS NONSENSE', tracks: ['common-sense', 'highlights', 'context', 'nonsense'], opp: 'nonsense' },
+  { id: 'whitty', title: 'VS WHITTY', tracks: ['lo-fight', 'overhead', 'ballistic'], opp: 'whitty', bf: 'boyfriend', gf: 'gf-whitty' },
 ];

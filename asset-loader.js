@@ -217,8 +217,12 @@ return null;
 }
 
 export function loadSongStem(audioCtx, songId, stemNames) {
-const urls = stemNames.map((stem) => `./songs/${songId}/${stem}.ogg`);
-return loadFirstAudioBuffer(audioCtx, urls);
+  const urls = [];
+  for (const stem of stemNames) {
+    urls.push(`./songs/${songId}/${stem}.ogg`);
+    urls.push(`./songs/${songId}/${stem}.mp3`);
+  }
+  return loadFirstAudioBuffer(audioCtx, urls);
 }
 
 const warmupCanvas = document.createElement('canvas');

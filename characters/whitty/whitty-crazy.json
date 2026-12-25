@@ -1,0 +1,66 @@
+{
+  "name": "Whitty (Ballistic)",
+  "flipX": false,
+  "singTime": 6.1,
+  "offsets": [
+    0,
+    0
+  ],
+  "cameraOffsets": [
+    -70,
+    -45
+  ],
+  "scale": 1,
+  "animations": [
+    {
+      "name": "singUP",
+      "prefix": "Up",
+      "offsets": [
+        50,
+        85
+      ],
+      "fps": 24,
+      "looped": false
+    },
+    {
+      "name": "idle",
+      "prefix": "Idle",
+      "offsets": [
+        50,
+        0
+      ],
+      "fps": 24,
+      "looped": false
+    },
+    {
+      "name": "singLEFT",
+      "prefix": "Left",
+      "offsets": [
+        50,
+        0
+      ],
+      "fps": 24,
+      "looped": false
+    },
+    {
+      "name": "singDOWN",
+      "prefix": "Down",
+      "offsets": [
+        75,
+        -150
+      ],
+      "fps": 24,
+      "looped": false
+    },
+    {
+      "name": "singRIGHT",
+      "prefix": "Right",
+      "offsets": [
+        100,
+        -75
+      ],
+      "fps": 24,
+      "looped": false
+    }
+  ]
+}

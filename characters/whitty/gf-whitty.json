@@ -1,0 +1,46 @@
+{
+  "name": "Girlfriend (Whitty)",
+  "flipX": false,
+  "singTime": 4,
+  "offsets": [
+    0,
+    0
+  ],
+  "cameraOffsets": [
+    -20,
+    80
+  ],
+  "scale": 1,
+  "animations": [
+    {
+      "name": "danceLeft",
+      "prefix": "Idle Left",
+      "offsets": [
+        -140,
+        -153
+      ],
+      "fps": 24,
+      "looped": false
+    },
+    {
+      "name": "danceRight",
+      "prefix": "Idle Right",
+      "offsets": [
+        -140,
+        -153
+      ],
+      "fps": 24,
+      "looped": false
+    },
+    {
+      "name": "sad",
+      "prefix": "Sad",
+      "offsets": [
+        -140,
+        -153
+      ],
+      "fps": 24,
+      "looped": false
+    }
+  ]
+}

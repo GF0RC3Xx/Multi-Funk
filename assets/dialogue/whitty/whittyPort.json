@@ -1,0 +1,38 @@
+{
+  "image": "whittyPort",
+  "dialogue_pos": "left",
+  "position": [
+    0,
+    0
+  ],
+  "scale": 1,
+  "animations": [
+    {
+      "anim": "normal",
+      "idle_name": "Whitty Portrait Normal instance",
+      "loop_name": "Whitty Portrait Normal instance",
+      "idle_offsets": [
+        0,
+        0
+      ]
+    },
+    {
+      "anim": "agitated",
+      "idle_name": "Whitty Portrait Agitated instance",
+      "loop_name": "Whitty Portrait Agitated instance",
+      "idle_offsets": [
+        0,
+        0
+      ]
+    },
+    {
+      "anim": "crazy",
+      "idle_name": "Whitty Portrait Crazy instance",
+      "loop_name": "Whitty Portrait Crazy instance",
+      "idle_offsets": [
+        0,
+        0
+      ]
+    }
+  ]
+}

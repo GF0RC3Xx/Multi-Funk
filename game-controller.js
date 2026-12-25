@@ -25,6 +25,8 @@ import {
   SONG_CATALOG,
   STORY_WEEKS,
 } from './game-data.js';
+import { playDialogue } from './dialogue-system.js';
+import { playWhittyCutscene } from './whitty-cutscenes.js';
 import {
   cachedScores,
   activeChartState,
@@ -904,6 +906,82 @@ export async function init() {
           { img: crowd3, x: -500, y: 366, sx: 1.8 },
           { img: ring, x: -600, y: 136, sx: 0.9 },
         ]);
+      }
+    } else if (stageId === 'alley') {
+      bundle.defaultZoom = 0.9;
+      bundle.characters = {
+        bf: { position: [770, 100], cameraOffsets: [0, 0] },
+        gf: { position: [400, 130], cameraOffsets: [-20, 80] },
+        dad: { position: [100, 100], cameraOffsets: [-70, -45] },
+      };
+      const [bg, front] = await Promise.all([
+        loadOptionalImage('./stages/alley/whittyBack.png'),
+        loadOptionalImage('./stages/alley/whittyFront.png'),
+      ]);
+      if (bg) {
+        bundle.composite = bakeStageComposite([
+          { img: bg, x: -500, y: -300, sx: 1 },
+          { img: front, x: -650, y: 600, sx: 1.1 },
+        ], 2800, 1600);
+      }
+    } else if (stageId === 'alley-ballistic') {
+      bundle.defaultZoom = 0.9;
+      bundle.characters = {
+        bf: { position: [770, 100], cameraOffsets: [0, 0] },
+        gf: { position: [400, 130], cameraOffsets: [-20, 80] },
+        dad: { position: [100, 100], cameraOffsets: [-70, -45] },
+      };
+      const grabSparrowFrame = async (xmlUrl, imgUrl, preferredPrefix) => {
+        try {
+          const xmlRes = await fetch(xmlUrl);
+          if (!xmlRes.ok) return null;
+          const xmlText = await xmlRes.text();
+          const img = await new Promise((res) => {
+            const el = new Image();
+            el.onload = () => res(el);
+            el.onerror = () => res(null);
+            el.src = imgUrl;
+          });
+          if (!img) return null;
+          const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
+          const nodes = Array.from(doc.getElementsByTagName('SubTexture'));
+          const pref = String(preferredPrefix || '').toLowerCase();
+          const node = (pref && nodes.find((n) => (n.getAttribute('name') || '').toLowerCase().startsWith(pref))) || nodes[0];
+          if (!node) return img;
+          const x = Number(node.getAttribute('x')) || 0;
+          const y = Number(node.getAttribute('y')) || 0;
+          const width = Number(node.getAttribute('width')) || 1;
+          const height = Number(node.getAttribute('height')) || 1;
+          const rotated = node.getAttribute('rotated') === 'true';
+          const fx = Number(node.getAttribute('frameX')) || 0;
+          const fy = Number(node.getAttribute('frameY')) || 0;
+          const fw = Math.max(1, Number(node.getAttribute('frameWidth')) || (rotated ? height : width));
+          const fh = Math.max(1, Number(node.getAttribute('frameHeight')) || (rotated ? width : height));
+          const c = document.createElement('canvas');
+          c.width = fw;
+          c.height = fh;
+          const cx = c.getContext('2d');
+          if (rotated) {
+            cx.translate(-fx + height, -fy);
+            cx.rotate(Math.PI / 2);
+            cx.drawImage(img, x, y, width, height, 0, 0, width, height);
+          } else {
+            cx.drawImage(img, x, y, width, height, -fx, -fy, width, height);
+          }
+          return c;
+        } catch {
+          return null;
+        }
+      };
+      const bg0 = await grabSparrowFrame(
+        './stages/alley-ballistic/ballisticBG.xml',
+        './stages/alley-ballistic/ballisticBG.png',
+        'Background Whitty Moving'
+      );
+      if (bg0) {
+        bundle.composite = bakeStageComposite([
+          { img: bg0, x: -600, y: -200, sx: 1 },
+        ], 2800, 1600);
       }
     } else if (stageId === 'room') {
       bundle.defaultZoom = 0.8;
@@ -9857,6 +9935,94 @@ export async function init() {
     'nonsense':     { src: './cutscenes/nonsense/nonsense/Cutscene4.webm',     durationMs: 15200 },
   };
 
+  const WHITTY_DIALOGUE_CONFIGS = {
+    'lo-fight': {
+      dialogueTxtUrl: './assets/dialogue/whitty/lo-fight/lo-fightDialogue.txt',
+      portraitDir: './assets/dialogue/whitty',
+      bubbleXml: './assets/dialogue/whitty/speech_bubble_talking.xml',
+      bubbleImg: './assets/dialogue/whitty/speech_bubble_talking.png',
+      speakerMap: { dad: 'whittyPort', bf: 'boyfriendPort' },
+      defaultPortraitExpressions: { whittyPort: 'normal', boyfriendPort: 'normal' },
+      speakerLabels: { whittyPort: 'WHITTY', boyfriendPort: 'BOYFRIEND' },
+      speakerBlips: { whittyPort: './assets/sounds/whitty/whitty.ogg', boyfriendPort: './assets/dialogue/dialogue.ogg' },
+      musicSrc: './assets/sounds/whitty/city.ogg',
+      musicVolume: 0.4,
+      backdropLayers: [
+        { img: './stages/alley/whittyBack.png', cover: true },
+      ],
+    },
+    overhead: {
+      dialogueTxtUrl: './assets/dialogue/whitty/overhead/overheadDialogue.txt',
+      portraitDir: './assets/dialogue/whitty',
+      bubbleXml: './assets/dialogue/whitty/speech_bubble_talking.xml',
+      bubbleImg: './assets/dialogue/whitty/speech_bubble_talking.png',
+      speakerMap: { dad: 'whittyPort', bf: 'boyfriendPort' },
+      defaultPortraitExpressions: { whittyPort: 'agitated', boyfriendPort: 'normal' },
+      speakerLabels: { whittyPort: 'WHITTY', boyfriendPort: 'BOYFRIEND' },
+      speakerBlips: { whittyPort: './assets/sounds/whitty/whitty.ogg', boyfriendPort: './assets/dialogue/dialogue.ogg' },
+      musicSrc: './assets/sounds/whitty/city.ogg',
+      musicVolume: 0.4,
+      backdropLayers: [
+        { img: './stages/alley/whittyBack.png', cover: true },
+      ],
+    },
+    ballistic: {
+      dialogueTxtUrl: './assets/dialogue/whitty/ballistic/ballisticDialogue.txt',
+      portraitDir: './assets/dialogue/whitty',
+      bubbleXml: './assets/dialogue/whitty/speech_bubble_talking.xml',
+      bubbleImg: './assets/dialogue/whitty/speech_bubble_talking.png',
+      speakerMap: { dad: 'whittyPort', bf: 'boyfriendPort' },
+      defaultPortraitExpressions: { whittyPort: 'crazy', boyfriendPort: 'normal' },
+      speakerLabels: { whittyPort: 'WHITTY', boyfriendPort: 'BOYFRIEND' },
+      speakerBlips: { whittyPort: './assets/sounds/whitty/ballistic.ogg', boyfriendPort: './assets/dialogue/dialogue.ogg' },
+      angryShake: true,
+      musicSrc: './assets/sounds/whitty/windLmao.ogg',
+      musicVolume: 0.35,
+      backdropLayers: [
+        { img: './stages/alley-ballistic/ballisticBG.png', xml: './stages/alley-ballistic/ballisticBG.xml', prefix: 'Background Whitty Moving', cover: true },
+        { img: './stages/alley-ballistic/thefunnyeffect.png', cover: true },
+      ],
+    },
+  };
+
+  function playWhittyIntroSequence(songId, onComplete, options = {}) {
+    if (typeof __activeCutsceneCleanup === 'function') {
+      __activeCutsceneCleanup(false);
+    }
+    stopAllAudio();
+    gameState = 'cutscene';
+
+    let active = true;
+    let currentCleanup = null;
+    const stopAll = (runFinal = false) => {
+      if (!active) return;
+      active = false;
+      const fn = currentCleanup;
+      currentCleanup = null;
+      if (__activeCutsceneCleanup === stopAll) __activeCutsceneCleanup = null;
+      if (typeof fn === 'function') fn(false);
+      if (runFinal && typeof onComplete === 'function') onComplete();
+    };
+    __activeCutsceneCleanup = stopAll;
+
+    const dlgCfg = WHITTY_DIALOGUE_CONFIGS[songId];
+    const startDialoguePhase = () => {
+      if (!active) return;
+      if (!dlgCfg) {
+        stopAll(true);
+        return;
+      }
+      currentCleanup = playDialogue(dlgCfg, () => stopAll(true), options);
+    };
+
+    if (songId === 'lo-fight' || songId === 'ballistic') {
+      currentCleanup = playWhittyCutscene(songId, startDialoguePhase, options);
+    } else {
+      startDialoguePhase();
+    }
+    return stopAll;
+  }
+
   function getCutsceneAccuracy() {
     if (typeof totalNotesJudged === 'number' && typeof accuracySum === 'number' && totalNotesJudged > 0) {
       return (accuracySum / totalNotesJudged) * 100;
@@ -10265,17 +10431,23 @@ export async function init() {
     const chartSuffixes = useBfMix
       ? ['chart-bf', 'chart']
       : (wantsErect
-        ? (isHellDiff ? ['chart-hell', 'hell', 'chart-erect', 'chart'] : ['chart-erect', 'chart'])
+        ? (isHellDiff
+          ? ['chart-hell', 'hell', 'chart-erect', 'erect', 'chart']
+          : (diffName === 'nightmare'
+            ? ['chart-erect', 'nightmare', 'erect', 'chart']
+            : ['chart-erect', 'erect', 'chart']))
         : (wantsPico
           ? ['chart-pico', 'pico-chart', 'pico', 'chart']
-          : ['chart', effectiveDiff, 'hard', 'legacy']));
+          : (effectiveDiff === 'normal'
+            ? ['chart', 'normal', '', 'hard', 'legacy']
+            : ['chart', effectiveDiff, 'hard', 'legacy'])));
     const metadataSuffixes = useBfMix
       ? ['metadata-bf', 'metadata']
       : (wantsErect
         ? ['metadata-erect', 'metadata']
         : (wantsPico ? ['metadata-pico', 'pico-metadata', 'metadata'] : ['metadata']));
     const chartCandidates = chartSuffixes.flatMap((suffix) =>
-      chartNames.map((name) => `./charts/${id}/${name}-${suffix}.json`)
+      chartNames.map((name) => (suffix ? `./charts/${id}/${name}-${suffix}.json` : `./charts/${id}/${name}.json`))
     );
     const metaCandidates = metadataSuffixes.flatMap((suffix) =>
       chartNames.map((name) => `./charts/${id}/${name}-${suffix}.json`)
@@ -10330,6 +10502,7 @@ export async function init() {
               'Voices-bf-car-erect',
               'Voices-bf-christmas-erect',
               'Voices-bf-pixel-erect',
+              'Voices-erect',
               'Voices-bf-car',
               'Voices-bf',
               'Voices-bf-bf',
@@ -10348,6 +10521,7 @@ export async function init() {
               'Voices-dad-erect',
               'Voices-dad-pico',
               'Voices-dad',
+              'Voices-erect',
               'Voices',
             ]
           : [
@@ -10374,11 +10548,16 @@ export async function init() {
             ]
           : [`Voices-${vOpp}-car`, `Voices-${vOpp}`, 'Voices-dad', 'Voices']));
 
-    const [instBuf, pVoxBuf, oVoxBuf] = await Promise.all([
+    const useSingleCombinedVoice = Boolean(
+      (wantsErect && songMeta.erectSingleVoice) ||
+      (!wantsErect && !wantsPico && !useBfMix && songMeta.singleVoice)
+    );
+    const [instBuf, pVoxBuf, rawOVoxBuf] = await Promise.all([
       loadSongStem(audioCtx, id, instStems),
       loadSongStem(audioCtx, id, playerVoxStems),
-      loadSongStem(audioCtx, id, oppVoxStems),
+      useSingleCombinedVoice ? Promise.resolve(null) : loadSongStem(audioCtx, id, oppVoxStems),
     ]);
+    const oVoxBuf = useSingleCombinedVoice ? pVoxBuf : rawOVoxBuf;
 
     if (isHellDiff && rawChart?.notes && !Array.isArray(rawChart.notes) && !rawChart.notes.hell) {
       rawChart.notes.hell = rawChart.notes.erect || rawChart.notes.hard || [];
@@ -11141,7 +11320,9 @@ export async function init() {
         loadState.pendingStartFn = () => {
           if (__launchFired) return;
           __launchFired = true;
-          if (__queuedCutscene) {
+          if (typeof __queuedCutscene === 'string' && __queuedCutscene.startsWith('whitty:')) {
+            playWhittyIntroSequence(__queuedCutscene.slice(7), () => beginSongCountdown(pkg));
+          } else if (__queuedCutscene) {
             playCutscene(__queuedCutscene, () => beginSongCountdown(pkg));
           } else {
             beginSongCountdown(pkg);
@@ -11706,7 +11887,9 @@ function getDirFromCode(code) {
     const firstId = storyPlaylist.shift();
     __pendingCutsceneSrc = (wk.id === 'nonsense' && firstId === 'common-sense')
       ? './cutscenes/nonsense/common-sense/Cutscene1.webm'
-      : null;
+      : (wk.id === 'whitty' && firstId === 'lo-fight')
+        ? 'whitty:lo-fight'
+        : null;
     startSong({ songId: firstId, diffName: diff, charVariation: wk.charVariation || 'bf', returnMode: 'story' });
   }
 
@@ -14341,19 +14524,14 @@ function renderNoteColorsMenu() {
     }
 
     if (comboCount > 0) {
-      const d0 = Math.floor(comboCount / 100) % 10;
-      const d1 = Math.floor(comboCount / 10) % 10;
-      const d2 = comboCount % 10;
-      const img0 = numImgs[d0];
-      const img1 = numImgs[d1];
-      const img2 = numImgs[d2];
+      const digitsStr = String(comboCount).padStart(3, '0');
+      const imgs = Array.from(digitsStr, (ch) => numImgs[Number(ch)]);
 
-      if (img0 && img1 && img2) {
+      if (imgs.every(Boolean)) {
         const numScale = 0.52;
         const digitW = 46 * numScale * 1.9;
-        const totalW = 3 * digitW;
-        const imgs = [img0, img1, img2];
-        for (let idx = 0; idx < 3; idx++) {
+        const totalW = imgs.length * digitW;
+        for (let idx = 0; idx < imgs.length; idx++) {
           const img = imgs[idx];
           const dw = img.width * numScale;
           const dh = img.height * numScale;
@@ -17002,6 +17180,8 @@ function renderNoteColorsMenu() {
             __pendingCutsceneSrc = isGoodRun
               ? './cutscenes/nonsense/nonsense/Cutscene4.webm'
               : './cutscenes/nonsense/nonsense/Cutscene4_badOP.webm';
+          } else if (__activeStoryWeekId === 'whitty' && (nextSongId === 'overhead' || nextSongId === 'ballistic')) {
+            __pendingCutsceneSrc = 'whitty:' + nextSongId;
           } else {
             __pendingCutsceneSrc = null;
           }

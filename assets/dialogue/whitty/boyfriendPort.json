@@ -1,0 +1,20 @@
+{
+  "image": "boyfriendPort",
+  "dialogue_pos": "right",
+  "position": [
+    0,
+    0
+  ],
+  "scale": 1,
+  "animations": [
+    {
+      "anim": "normal",
+      "idle_name": "BF portrait enter instance",
+      "loop_name": "BF portrait enter instance",
+      "idle_offsets": [
+        0,
+        0
+      ]
+    }
+  ]
+}

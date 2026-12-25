@@ -1,0 +1,66 @@
+{
+  "name": "Whitty",
+  "flipX": false,
+  "singTime": 6.1,
+  "offsets": [
+    0,
+    0
+  ],
+  "cameraOffsets": [
+    -70,
+    -45
+  ],
+  "scale": 1,
+  "animations": [
+    {
+      "name": "singUP",
+      "prefix": "Up",
+      "offsets": [
+        -6,
+        50
+      ],
+      "fps": 24,
+      "looped": false
+    },
+    {
+      "name": "idle",
+      "prefix": "Idle",
+      "offsets": [
+        0,
+        0
+      ],
+      "fps": 24,
+      "looped": false
+    },
+    {
+      "name": "singLEFT",
+      "prefix": "Left",
+      "offsets": [
+        -10,
+        10
+      ],
+      "fps": 24,
+      "looped": false
+    },
+    {
+      "name": "singDOWN",
+      "prefix": "Down",
+      "offsets": [
+        0,
+        -30
+      ],
+      "fps": 24,
+      "looped": false
+    },
+    {
+      "name": "singRIGHT",
+      "prefix": "Right",
+      "offsets": [
+        0,
+        27
+      ],
+      "fps": 24,
+      "looped": false
+    }
+  ]
+}
