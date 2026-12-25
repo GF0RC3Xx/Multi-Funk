@@ -12,3 +12,7 @@ songs/green-power/*.wav
 *.cs
 FILE_INVENTORY.md
 songs/autonomous/*.wav
+
+# Local backups & debug dumps
+_tmp_*/
+*-debug.txt
